@@ -1,0 +1,1155 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Keys · o cofre de projetos para Mac, de código aberto</title>
+<meta name="description" content="Contexto, variáveis de ambiente, acessos e senhas de cada projeto, num cofre cifrado no seu Mac que abre com Touch ID. Código aberto, licença MIT.">
+<meta name="theme-color" content="#0D0D0D">
+<link rel="canonical" href="https://keys.serkover.com/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://keys.serkover.com/">
+<meta property="og:title" content="Keys · tudo para retomar um projeto, num cofre só seu">
+<meta property="og:description" content="O cofre do desenvolvedor no Mac: contexto, .env, acessos e senhas de cada projeto, abertos com Touch ID. Código aberto, licença MIT.">
+<meta property="og:locale" content="pt_BR">
+<link rel="icon" href="/icone.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--ink:#0D0D0D;--paper:#FAFAFA}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+body{margin:0;background:var(--ink);color:var(--paper);font:16px/1.55 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+button,input,textarea,select{font:inherit;color:inherit}
+code,pre,.mono{font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace}
+pre,.scroll{overflow-x:auto}
+:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+svg.k{fill:currentColor;flex:none}
+
+/* Faixas: escuras e claras, como os dois visuais do app. Cada uma define as próprias cores. */
+.band{--bg:#0D0D0D;--fg:#FAFAFA;--mute:rgb(250 250 250/.6);--line:rgb(250 250 250/.1);--surf:rgb(250 250 250/.05);--panel:#171718;--kc:#7cb7ff;--vc:#f0b860;background:var(--bg);color:var(--fg);padding-block:clamp(64px,9vw,128px);padding-inline:max(5vw,16px)}
+.band.light{--bg:#FAFAFA;--fg:#0D0D0D;--mute:rgb(13 13 13/.6);--line:rgb(13 13 13/.1);--surf:rgb(13 13 13/.045);--panel:#fff;--kc:#1f63c4;--vc:#9a5a00}
+.wrap{max-width:1240px;margin-inline:auto}
+h1,h2,h3{font-weight:600;letter-spacing:-.025em;line-height:1.05;margin:0}
+h1{font-size:clamp(40px,6vw,76px);letter-spacing:-.035em}
+h2{font-size:clamp(32px,4.4vw,52px)}
+h3{font-size:19px;letter-spacing:-.01em;line-height:1.25}
+.lead{font-size:clamp(17px,1.5vw,20px);color:var(--mute);max-width:36em;margin:20px 0 0}
+.head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px 64px;align-items:end;margin-bottom:clamp(36px,5vw,56px)}
+.head .lead{margin:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 22px;border:0;border-radius:999px;background:var(--fg);color:var(--bg);font-weight:600;font-size:15px;text-decoration:none;white-space:nowrap;cursor:pointer;transition:opacity .2s}
+.btn:hover{opacity:.85}
+.btn.q{background:color-mix(in srgb,var(--fg) 12%,transparent);color:var(--fg)}
+.btn.sm{min-height:36px;padding:0 14px;font-size:13.5px}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.cap{margin:14px 0 0;font-size:13.5px;color:var(--mute)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px}
+/* A linha de detalhes no pé de cada faixa. */
+.points{list-style:none;margin:clamp(40px,5vw,64px) 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 32px}
+.points li{border-top:1px solid var(--line);padding-top:16px}
+.points b{display:block;font-weight:600;margin-bottom:4px}
+.points p{margin:0;color:var(--mute);font-size:15px}
+
+/* Topo */
+.top{position:sticky;top:0;z-index:20;background:rgb(13 13 13/.82);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border-bottom:1px solid rgb(250 250 250/.08)}
+.top .wrap{display:flex;align-items:center;gap:24px;height:60px;padding-inline:max(5vw,16px);max-width:calc(1240px + 10vw)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:19px;letter-spacing:-.02em;text-decoration:none}
+.brand svg{width:11px;height:24px}
+.top nav{display:flex;gap:4px;margin-left:auto;overflow-x:auto;scrollbar-width:none}
+.top nav a{flex:none;padding:8px 12px;border-radius:999px;font-size:14px;color:rgb(250 250 250/.66);text-decoration:none}
+.top nav a:hover{color:#FAFAFA;background:rgb(250 250 250/.07)}
+@media(max-width:1100px){.top nav{display:none}.top .btn{margin-left:auto}}
+
+/* Abertura */
+.hero{padding-top:clamp(56px,8vw,104px);padding-bottom:clamp(48px,7vw,96px);background:radial-gradient(70% 55% at 50% 100%,rgb(250 250 250/.07),transparent 70%),var(--bg)}
+.hero-top{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:32px 64px;align-items:end}
+.badge{display:inline-flex;align-items:center;gap:10px;margin:0 0 24px;padding:6px 14px 6px 10px;border:1px solid var(--line);border-radius:999px;font-size:14px;color:var(--mute)}
+.badge svg{width:8px;height:17px;color:var(--fg)}
+.hero .lead{margin:0 0 28px}
+
+/* A janela do app, com as medidas e as cores do Keys */
+.win{--side:236px;position:relative;margin-top:clamp(40px,6vw,72px);display:grid;grid-template-columns:var(--side) minmax(0,1fr);height:640px;overflow:hidden;border-radius:12px;background:#0D0D0D;color:#FAFAFA;box-shadow:0 0 0 1px rgb(250 250 250/.16),0 50px 120px -40px rgb(0 0 0/.9);font-size:13px;line-height:1.4}
+svg.f{width:15px;height:15px;fill:currentColor;flex:none}
+.side{background:#1f1f20;border-right:1px solid rgb(0 0 0/.6);display:flex;flex-direction:column;min-height:0}
+.tbar{display:flex;align-items:center;gap:4px;height:52px;padding-left:18px;flex:none}
+.lights{display:flex;gap:8px;align-items:center}
+.tbar .lights{margin-right:10px}
+.lights i{width:12px;height:12px;border-radius:50%;background:#ff5f57;box-shadow:inset 0 0 0 .5px rgb(0 0 0/.25)}.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.tb{display:grid;place-items:center;width:26px;height:26px;color:rgb(250 250 250/.7)}
+.tb svg{width:15px;height:15px}
+.rows{display:grid;align-content:start;gap:2px;padding:6px 10px;overflow-y:auto;scrollbar-width:none}
+.proj{position:relative;display:flex;align-items:center;gap:11px;width:100%;padding:6px 7px;border:0;border-radius:9px;background:none;text-align:left;cursor:pointer;color:inherit}
+.proj:hover{background:rgb(250 250 250/.04)}
+.proj[aria-current=true]{background:rgb(250 250 250/.09)}
+.proj.d1{margin-left:16px;width:calc(100% - 16px)}
+.proj>span:not(.tile){display:grid;flex:1;min-width:0}
+.proj b{font-size:14px;font-weight:400;color:rgb(250 250 250/.85);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.proj[aria-current=true] b{font-weight:600;color:#FAFAFA}
+.proj small{font-size:11.5px;color:rgb(250 250 250/.6);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.proj .chev{width:12px;height:12px;color:rgb(250 250 250/.45);rotate:90deg;margin-right:4px}
+.tile{display:grid;place-items:center;width:32px;height:32px;border-radius:9px;background:color-mix(in srgb,var(--t) 16%,#0D0D0D);color:var(--t);flex:none}
+.tile svg{width:15px;height:15px}
+.tile.home{color:rgb(250 250 250/.8);background:rgb(250 250 250/.08)}
+.main{display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.bar{display:flex;align-items:center;height:52px;padding:0 8px 0 20px;flex:none}
+.bar b{font-size:15px;font-weight:600;margin-right:auto}
+.glass{display:flex;padding:1px;border-radius:999px;background:rgb(250 250 250/.07);box-shadow:inset 0 0 0 .5px rgb(250 250 250/.12)}
+.gb{display:grid;place-items:center;width:36px;height:32px;border:0;border-radius:999px;background:none;color:rgb(250 250 250/.85);cursor:pointer}
+.gb:hover{background:rgb(250 250 250/.1)}
+.gb svg{width:17px;height:17px}
+.ib{display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:50%;background:none;color:rgb(250 250 250/.7);cursor:pointer;flex:none}
+button.ib:hover{background:rgb(250 250 250/.12);color:#fff}
+.ib svg{width:15px;height:15px}
+.body{flex:1;overflow-y:auto;padding:22px 20px 40px;scrollbar-width:thin}
+.ph{display:flex;gap:14px;align-items:flex-start}
+.ph .tile{width:46px;height:46px;border-radius:13px}.ph .tile svg{width:22px;height:22px}
+.ph .names{flex:1;min-width:0}
+.ph small{display:block;font-size:12px;color:rgb(250 250 250/.6)}
+.ph h3{font-size:22px;font-weight:700;letter-spacing:-.01em;margin:1px 0 3px;line-height:1.15}
+.ph p{margin:0;color:rgb(250 250 250/.85);font-size:13.5px}
+.tags{display:block;font-size:12px;color:rgb(250 250 250/.6)}
+.more{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:rgb(250 250 250/.08);color:rgb(250 250 250/.8);flex:none}
+.subs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0 60px}
+.subp{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:0;border-radius:999px;background:rgb(250 250 250/.08);font-size:12.5px;font-weight:500;cursor:pointer}
+.subp:hover{background:rgb(250 250 250/.14)}
+.subp svg{width:13px;height:13px}
+.tools{display:flex;align-items:center;gap:10px;margin:16px 0 18px}
+.chips{display:flex;gap:2px;padding:3px;border-radius:999px;background:rgb(250 250 250/.07);overflow-x:auto;scrollbar-width:none}
+.chip{flex:none;display:flex;gap:6px;align-items:baseline;padding:5px 11px;border:0;border-radius:999px;background:none;font-size:13px;font-weight:500;color:rgb(250 250 250/.8);cursor:pointer}
+.chip small{color:rgb(250 250 250/.45);font-size:11.5px}
+.chip[aria-pressed=true]{background:#FAFAFA;color:#0D0D0D}.chip[aria-pressed=true] small{color:rgb(13 13 13/.5)}
+.find{display:flex;align-items:center;gap:6px;margin-left:auto;width:190px;min-width:0;height:30px;padding:0 10px;border-radius:999px;background:rgb(250 250 250/.07);color:rgb(250 250 250/.5)}
+.find input{flex:1;min-width:0;border:0;background:none;outline:0;font-size:16px;color:#FAFAFA;transform:scale(.82);transform-origin:left;width:122%}
+.find input::placeholder{color:rgb(250 250 250/.5)}
+.find svg{width:13px;height:13px}
+.add{display:flex;align-items:center;gap:6px;flex:none;height:30px;padding:0 14px 0 11px;border-radius:999px;background:#FAFAFA;color:#0D0D0D;font-weight:600}
+.add svg{width:14px;height:14px}
+.tools .add:first-of-type{margin-left:auto}
+.find+.add{margin-left:0}
+.sec{margin:0 0 8px;font-size:13px;font-weight:600}
+.sec small{color:rgb(250 250 250/.45);font-weight:500;margin-left:4px}
+.list{padding:4px 12px;border-radius:12px;background:rgb(250 250 250/.045);margin-bottom:16px}
+.it{display:flex;align-items:center;gap:12px;padding:9px 0}
+.it+.it,.lnk+.lnk{border-top:1px solid rgb(250 250 250/.07)}
+.it .tile{width:28px;height:28px;border-radius:8px;background:rgb(250 250 250/.08);color:rgb(250 250 250/.8)}
+.it div{flex:1;overflow:hidden}
+.it b{display:block;font-weight:600;font-size:14px}
+.it small{display:block;color:rgb(250 250 250/.6);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.it .ib,.lnk .ib,.tools2 .ib{width:26px;height:26px}.it .ib svg,.lnk .ib svg,.tools2 .ib svg{width:14px;height:14px}
+.env{margin-bottom:14px}
+.env header{display:flex;align-items:center;gap:6px;margin-bottom:8px}
+.env header b{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:13px}
+.env header small{color:rgb(250 250 250/.45);font-size:12px;margin-right:auto}
+.vseg{display:flex;padding:2px;border-radius:999px;background:rgb(250 250 250/.07)}
+.vseg i{display:grid;place-items:center;width:26px;height:20px;border-radius:999px;color:rgb(250 250 250/.6)}
+.vseg i.on{background:rgb(250 250 250/.16);color:#FAFAFA}
+.vseg svg{width:12px;height:12px}
+.code{position:relative;border-radius:12px;background:rgb(250 250 250/.045);border:1px solid rgb(250 250 250/.08);padding:10px 14px;font-size:12.5px;line-height:1.75}
+.code>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.win .code>div{padding-right:84px}
+.tools2{position:absolute;top:6px;right:8px;display:flex;gap:2px}
+.code i{display:inline-block;width:22px;color:rgb(250 250 250/.3);font-style:normal}
+.k1{color:#6cb6ff}.v1{color:#f1b660}.eq{color:rgb(250 250 250/.45)}.dots{color:rgb(250 250 250/.55);letter-spacing:.06em}
+.lnk{display:flex;align-items:center;gap:12px;padding:9px 0}
+.field{flex:1;min-width:0;padding:6px 9px;border-radius:7px;background:rgb(250 250 250/.06);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}
+.field.mono{flex:1.6;font-size:12.5px}
+.field.none{color:rgb(250 250 250/.4)}
+.folder{display:flex;align-items:center;gap:6px;margin-bottom:12px;color:rgb(250 250 250/.6)}
+.folder>svg{width:16px;height:16px;margin-right:2px}
+.folder .field{color:#FAFAFA}
+.soft{flex:none;padding:5px 12px;border-radius:999px;background:rgb(250 250 250/.12);font-weight:500;font-size:12px;color:#FAFAFA}
+.ctxt{position:relative;margin:0;padding:12px 14px;border-radius:12px;background:rgb(250 250 250/.045);font-size:13px;line-height:1.6;white-space:pre-wrap;min-height:300px}
+.ctxt p{margin:0 0 10px;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;font-size:12.5px;color:rgb(250 250 250/.6);white-space:normal;max-width:460px}
+.ctxt .solid{display:inline-block;padding:5px 12px;border-radius:999px;background:#FAFAFA;color:#0D0D0D;font:500 12px -apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif}
+.empty{padding:28px;text-align:center;color:rgb(250 250 250/.6)}
+.hgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.hc{display:flex;flex-direction:column;gap:3px;min-height:100px;padding:14px;border:0;border-radius:14px;background:rgb(250 250 250/.06);color:inherit;font:inherit;text-align:left}
+button.hc{cursor:pointer}button.hc:hover{background:rgb(250 250 250/.09)}
+.hc.wide{grid-column:span 2}
+.hc small{font-size:12px;color:rgb(250 250 250/.6)}
+.hc b{font-size:15px;font-weight:700;line-height:1.25}
+.hc.warn small{color:#F2C66D}
+.hc big{font-size:22px;font-weight:700;margin-top:auto;line-height:1.1}
+.hc p{margin:0;font-size:12.5px;color:rgb(250 250 250/.6);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.hc .meta{margin-top:auto;padding-top:8px;font-size:12px;color:rgb(250 250 250/.6)}
+.hc .tile{margin-bottom:8px}
+.hrev{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:12px 14px;border-radius:14px;background:rgb(250 250 250/.06);font-weight:600}
+.hrev span{margin-left:auto;font-weight:400;color:rgb(250 250 250/.6)}
+.hrev svg{width:15px;height:15px}
+.lock{position:absolute;inset:0;z-index:5;display:grid;place-content:center;justify-items:center;gap:6px;background:#0D0D0D;text-align:center;transition:opacity .45s,visibility .45s}
+.lock .kmark{width:34px;height:74px;margin-bottom:14px}
+.lock h3{font-size:30px}
+.lock p{margin:0 0 22px;color:rgb(250 250 250/.55)}
+.lock .btn{background:#FAFAFA;color:#0D0D0D;min-height:40px;padding:0 22px 0 18px}
+.lock .lights{position:absolute;top:20px;left:18px}
+.lock .btn svg{width:22px;height:22px}
+.lock[hidden]{display:none}
+.lock.out{opacity:0}
+.lock.out .kmark{translate:0 -10px;scale:.9;transition:.38s}
+.kmark.drop{animation:drop .6s cubic-bezier(.3,1.5,.5,1) both}
+@keyframes drop{from{opacity:0;translate:0 -8px;scale:.8}}
+/* O pedido do Touch ID, no desenho do macOS: o ícone do app, o pedido, a digital e os dois botões. */
+.tid{position:absolute;z-index:8;left:50%;top:50%;width:min(290px,calc(100% - 32px));translate:-50% -46%;display:flex;flex-direction:column;align-items:center;gap:6px;padding:22px 18px 16px;border-radius:24px;background:#2a2a2d;border:1px solid rgb(255 255 255/.13);box-shadow:0 0 0 .5px #000,0 30px 70px -10px rgb(0 0 0/.75);text-align:center;color:#fff;opacity:0;visibility:hidden;scale:1.08;transition:opacity .2s,scale .32s cubic-bezier(.2,.9,.3,1.15),translate .32s,visibility .2s}
+.tid.on{opacity:1;visibility:visible;scale:1;translate:-50% -50%}
+.tid.ok{opacity:0;scale:.94;transition:opacity .25s,scale .25s}
+.app-ic{display:grid;place-items:center;width:58px;height:58px;margin-bottom:6px;border-radius:14px;background:#1A1A1A;box-shadow:inset 0 0 0 1px rgb(255 255 255/.12),0 6px 14px -6px #000}
+.app-ic svg{width:13px;height:28px;color:#FAFAFA}
+.tid b{font-size:14px;font-weight:600;line-height:1.3}
+.tid p{margin:0;font-size:13px;line-height:1.35;color:rgb(255 255 255/.62)}
+.fp{position:relative;width:52px;height:52px;margin:12px 0 14px;color:#ff375f}
+.fp[hidden],.pwd[hidden]{display:none}
+.fp svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.fp .base{transition:opacity .25s}
+.fp .ink path{stroke-dasharray:1;stroke-dashoffset:1}
+.tid.read .fp .base{opacity:.28}
+.tid.read .fp .ink path{animation:ink .7s ease-out forwards}
+.tid.read .fp .ink path:nth-child(even){animation-delay:.08s}
+@keyframes ink{to{stroke-dashoffset:0}}
+.pwd{display:flex;align-items:center;width:100%;height:36px;margin:12px 0 10px;padding:0 12px;border-radius:9px;background:rgb(255 255 255/.08);box-shadow:inset 0 0 0 2px #0a84ff;font-size:18px;letter-spacing:.1em;text-align:left}
+.pwd span::after{content:"";display:inline-block;width:1.5px;height:17px;margin-left:2px;vertical-align:-3px;background:#fff;animation:caret 1s steps(1) infinite}
+@keyframes caret{50%{opacity:0}}
+.tbtns{display:grid;gap:8px;width:100%;margin-top:2px}
+.tbtns button{min-height:34px;border:0;border-radius:999px;background:rgb(255 255 255/.12);font-size:13px;font-weight:500;cursor:pointer}
+.tbtns button:hover{background:rgb(255 255 255/.18)}
+.enter{animation:up .5s cubic-bezier(.2,.8,.2,1) both}
+@keyframes up{from{opacity:0;translate:0 10px}}
+.mpanel.drop{animation:menu .35s cubic-bezier(.2,.9,.3,1.1) both}
+@keyframes menu{from{opacity:0;translate:0 -6px;scale:.98}}
+.vr{animation:up .4s both}
+.vr:nth-child(3){animation-delay:.05s}.vr:nth-child(4){animation-delay:.1s}.vr:nth-child(5){animation-delay:.15s}.vr:nth-child(6){animation-delay:.2s}.vr:nth-child(7){animation-delay:.25s}
+.ans>*,.verdict>*,.detail>*{animation:up .4s both}
+.ans>:nth-child(2),.verdict>:nth-child(2),.detail>:nth-child(2){animation-delay:.05s}
+.ans>:nth-child(3),.verdict>:nth-child(3),.detail>:nth-child(3){animation-delay:.1s}
+.ans>:nth-child(4),.detail>:nth-child(4){animation-delay:.15s}
+/* As faixas entram ao rolar, onde o navegador sabe animar pela rolagem; nos outros, tudo já está lá. */
+@media(prefers-reduced-motion:no-preference){
+ .hero h1,.hero .badge,.hero .lead,.hero .row{animation:up .8s cubic-bezier(.2,.8,.2,1) both}
+ .hero .badge{animation-delay:.05s}.hero h1{animation-delay:.12s}.hero .lead{animation-delay:.22s}.hero .row{animation-delay:.3s}
+ .win{animation:rise 1s .35s cubic-bezier(.2,.8,.2,1) both}
+ @keyframes rise{from{opacity:0;translate:0 40px;scale:.97}}
+ @supports(animation-timeline:view()){
+  .head,.points li,.figs div,.layer,.ask,.split,.imp,.desk,.cases,.gen,.src,.faq details{animation:up linear both;animation-timeline:view();animation-range:entry 0% entry 55%}
+  .points li:nth-child(2),.figs div:nth-child(2),.layer:nth-child(2){animation-range:entry 8% entry 63%}
+  .points li:nth-child(3),.figs div:nth-child(3),.layer:nth-child(3){animation-range:entry 16% entry 71%}
+  .points li:nth-child(4),.figs div:nth-child(4),.layer:nth-child(4){animation-range:entry 24% entry 79%}
+ }
+}
+.mob{display:none}
+@media(max-width:760px){
+ .win{grid-template-columns:minmax(0,1fr);height:660px}
+ .side{display:none}
+ .bar{padding-left:16px}
+ .mob{display:flex;gap:6px;overflow-x:auto;padding:0 14px 10px;scrollbar-width:none}
+ .mob .proj{flex:none;width:auto;margin:0;padding:4px 12px 4px 4px;border-radius:999px;background:rgb(250 250 250/.06)}
+ .mob .proj[aria-current=true]{background:rgb(250 250 250/.16)}
+ .mob .proj small,.mob .proj .chev{display:none}
+ .mob .tile{width:26px;height:26px;border-radius:999px}
+ .mob .tile svg{width:13px;height:13px}
+ .body{padding:16px 14px 28px}
+ .tools{flex-wrap:wrap}
+ .find{order:3;width:100%;margin-left:0}
+ .tools .add:first-of-type,.find+.add{margin-left:auto}
+ .subs{margin-left:0}
+ .hgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .win .code>div{padding-right:0}
+ .tools2{position:static;justify-content:flex-end;margin:-4px -6px 2px}
+ .lnk{flex-wrap:wrap}.lnk .field.mono{flex-basis:100%;order:3}
+}
+
+/* Aviso de cópia */
+.toast{position:fixed;left:50%;bottom:24px;z-index:50;translate:-50% 20px;opacity:0;visibility:hidden;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 32px);padding:9px 16px 10px 14px;border-radius:999px;background:#171718;color:#FAFAFA;font-size:13px;font-weight:500;white-space:nowrap;box-shadow:inset 0 0 0 1px rgb(250 250 250/.1),0 10px 30px rgb(0 0 0/.5);transition:translate .3s cubic-bezier(.3,1.3,.5,1),opacity .25s,visibility .25s}
+.toast.on{translate:-50% 0;opacity:1;visibility:visible}
+.toast svg{width:14px;height:14px;color:rgb(250 250 250/.75)}
+.toast span{overflow:hidden;text-overflow:ellipsis}
+.toast u{position:absolute;left:16px;right:16px;bottom:3px;height:2px;border-radius:2px;background:rgb(250 250 250/.35);transform-origin:0 50%}
+.toast u.run{animation:drain linear forwards}
+@keyframes drain{from{scale:1 1}to{scale:0 1}}
+
+/* O problema */
+.ask{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:24px}
+.qs{display:grid;gap:8px;align-content:start}
+.qb{display:flex;align-items:center;gap:14px;width:100%;min-height:56px;padding:12px 18px;border:1px solid var(--line);border-radius:14px;background:var(--panel);text-align:left;font-size:17px;font-weight:500;cursor:pointer;transition:background .2s,color .2s}
+.qb svg{margin-left:auto;opacity:.4}
+.qb[aria-pressed=true]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.qb[aria-pressed=true] svg{opacity:1}
+.ans{background:#0D0D0D;color:#FAFAFA;border-radius:18px;padding:clamp(20px,3vw,32px);min-height:320px;display:flex;flex-direction:column;gap:16px;--vc:#f0b860}
+.ans small{color:rgb(250 250 250/.55);font-size:13.5px}
+.ans h3{font-size:22px}
+.ans .lst{border-radius:12px;background:rgb(250 250 250/.05)}
+.ans p.note{margin:auto 0 0;color:rgb(250 250 250/.65);font-size:15px}
+
+/* Projetos */
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+.tree{padding:14px}
+.node{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:6px 10px;border:0;border-radius:10px;background:none;text-align:left;cursor:pointer;font-size:15.5px}
+.node:hover{background:var(--surf)}
+.node[aria-current=true]{background:color-mix(in srgb,var(--fg) 12%,transparent)}
+.node .tile{width:26px;height:26px;border-radius:7px}
+.node small{margin-left:auto;color:var(--mute);font-size:13px}
+.d1{padding-left:34px}.d2{padding-left:58px}
+.detail{padding:clamp(20px,3vw,32px);display:flex;flex-direction:column;gap:14px}
+.crumb{color:var(--mute);font-size:14px}
+.detail h3{font-size:26px}
+.detail p{margin:0;color:var(--mute)}
+.arch{margin-top:auto;padding-top:14px;border-top:1px solid var(--line)}
+.arch h4{margin:0 0 8px;font-size:13.5px;font-weight:600;color:var(--mute)}
+.arch ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.arch li{display:flex;align-items:center;gap:10px;font-size:15px}
+.arch li .btn{margin-left:auto}
+
+/* Variáveis */
+.imp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+.paste{padding:18px;display:flex;flex-direction:column;gap:12px}
+.seg{display:flex;gap:2px;padding:3px;border-radius:999px;background:var(--surf);width:fit-content;max-width:100%;overflow-x:auto}
+.seg button{flex:none;min-height:38px;padding:0 14px;border:0;border-radius:999px;background:none;font-size:14px;font-weight:500;cursor:pointer;color:var(--mute)}
+.seg button[aria-pressed=true]{background:var(--fg);color:var(--bg)}
+textarea{width:100%;min-height:220px;resize:vertical;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--surf);font:14px/1.7 ui-monospace,"SF Mono",Menlo,monospace;outline:0}
+textarea:focus{border-color:var(--fg)}
+.result{padding:18px}
+.result h4{margin:0 0 12px;font-size:15px;font-weight:600}
+.vr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:10px 0;border-top:1px solid var(--line);font-size:13.5px}
+.vr .mono{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vr .key{color:var(--kc);font-weight:500}
+.vr .val{color:var(--mute);grid-column:1}
+.pills{display:flex;gap:6px;grid-row:1/3;grid-column:2;align-items:center}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:12.5px;font-weight:500;background:var(--surf);color:var(--mute)}
+.pill.s{background:var(--fg);color:var(--bg)}
+.pill svg{width:12px;height:12px}
+
+/* Barra de menus */
+.desk{position:relative;border-radius:20px;overflow:hidden;min-height:540px;background:radial-gradient(80% 70% at 75% 110%,#3a3a3f,transparent 70%),radial-gradient(60% 60% at 10% 0,#26262b,transparent 70%),#131315}
+.mbar{display:flex;align-items:center;justify-content:flex-end;gap:18px;height:30px;padding:0 16px;background:rgb(40 40 44/.7);font-size:13px;font-weight:500;color:rgb(250 250 250/.9)}
+.mbar .kbtn{display:grid;place-items:center;width:30px;height:24px;border:0;border-radius:6px;background:rgb(250 250 250/.2);cursor:pointer;color:#fff}
+.mbar .kbtn svg{width:8px;height:16px}
+.mbar span.fake{opacity:.65}
+.mpanel{position:absolute;top:38px;right:clamp(12px,8%,120px);width:min(360px,calc(100% - 24px));padding:16px;border-radius:16px;background:#171718;border:1px solid rgb(250 250 250/.1);box-shadow:0 30px 80px -20px rgb(0 0 0/.8);color:#FAFAFA;font-size:14px}
+.mpanel h3{display:flex;align-items:center;gap:10px;font-size:20px;margin-bottom:12px}
+.mpanel h3 svg{width:10px;height:22px}
+.mpanel input{width:100%;height:44px;padding:0 14px;border:0;border-radius:10px;background:rgb(250 250 250/.08);font-size:16px;outline:0}
+.mpanel input:focus{box-shadow:inset 0 0 0 1.5px rgb(250 250 250/.5)}
+.mhead{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.mhead[hidden]{display:none}
+.mhead b{flex:1;font-size:16px;font-weight:600}
+.mhead .tile{width:30px;height:30px}
+.mpanel input::placeholder{color:rgb(250 250 250/.55)}
+.mh{margin:14px 0 4px;font-size:13px;font-weight:500;color:rgb(250 250 250/.55)}
+.mr{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:6px 4px;border:0;border-radius:8px;background:none;text-align:left;color:inherit}
+button.mr{cursor:pointer}button.mr:hover,button.mr:focus-visible{background:rgb(250 250 250/.06)}
+.mr .t{flex:1;display:grid;min-width:0}
+.mr b{font-weight:500;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mr b.mono{font-size:13px}
+.mr small{font-size:12px;color:rgb(250 250 250/.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mr .tile{width:30px;height:30px}
+.cnt{display:flex;align-items:center;gap:4px;font-size:13px;color:rgb(250 250 250/.6)}
+.cnt svg{width:15px;height:15px}
+.mr>svg.i{width:13px;height:13px;opacity:.45}
+.mfoot{display:flex;gap:16px;margin-top:12px;padding-top:12px;border-top:1px solid rgb(250 250 250/.1);color:rgb(250 250 250/.55);font-size:13.5px}
+.mfoot span:last-child{margin-left:auto}
+
+/* Segurança */
+.layers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;counter-reset:l}
+.layer{position:relative;padding:22px 22px 24px;border:1px solid var(--line);background:var(--panel);margin-left:-1px}
+.layer:first-child{border-radius:18px 0 0 18px;margin-left:0}.layer:last-child{border-radius:0 18px 18px 0}
+.layer .ico{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--fg);color:var(--bg);margin-bottom:16px}
+.layer .ico svg{width:22px;height:22px}
+.layer b{display:block;font-size:17px;margin-bottom:6px}
+.layer p{margin:0;color:var(--mute);font-size:14.5px}
+.layer:not(:last-child)::after{content:"";position:absolute;z-index:1;right:-9px;top:40px;width:16px;height:16px;border-top:1px solid var(--line);border-right:1px solid var(--line);background:var(--panel);rotate:45deg}
+.cases{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:24px;margin-top:24px}
+.verdict{padding:clamp(20px,3vw,32px);display:flex;flex-direction:column;gap:10px}
+.verdict .pill{width:fit-content;font-size:13.5px;padding:5px 12px}
+.verdict h3{font-size:24px}
+.verdict p{margin:0;color:var(--mute)}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 32px;margin-top:clamp(40px,5vw,64px)}
+.figs div{border-top:1px solid var(--line);padding-top:16px}
+.figs b{display:block;font-size:clamp(34px,4vw,48px);font-weight:600;letter-spacing:-.03em;line-height:1.05;margin-bottom:6px}
+.figs p{margin:0;color:var(--mute);font-size:15px}
+
+/* Senhas */
+.gen{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:24px}
+.gbox{padding:clamp(18px,3vw,28px);display:flex;flex-direction:column;gap:18px}
+.pw{display:flex;align-items:center;gap:10px;padding:16px 18px;border-radius:14px;background:var(--surf);font-size:clamp(17px,2vw,22px);overflow-wrap:anywhere;min-height:72px}
+.pw span{flex:1;letter-spacing:.02em}
+.len{display:flex;align-items:center;gap:14px}
+.len label{font-weight:500;flex:none}
+.len output{font-variant-numeric:tabular-nums;width:2.4em;text-align:right;color:var(--mute)}
+input[type=range]{flex:1;accent-color:var(--fg);height:44px}
+.opts{display:flex;flex-wrap:wrap;gap:8px}
+.opt{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border-radius:999px;background:var(--surf);cursor:pointer;font-size:14.5px}
+.opt input{width:18px;height:18px;accent-color:var(--fg);margin:0}
+.rev{padding:clamp(18px,3vw,28px)}
+.rev h3{margin-bottom:4px}
+.rev>p{margin:0 0 12px;color:var(--mute);font-size:14.5px}
+.rr{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.rr div{flex:1}
+.rr b{display:block;font-weight:600;font-size:15px}
+.rr small{color:var(--mute);font-size:13.5px}
+.rr .done{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:500}
+.rr .done svg{width:16px;height:16px}
+
+/* Código aberto */
+.src{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:24px}
+.term{background:#0D0D0D;color:#FAFAFA;border-radius:18px;overflow:hidden}
+.term header{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid rgb(250 250 250/.08)}
+.term header .lights{height:auto;padding:0;margin-right:auto}
+.term pre{margin:0;padding:18px 20px 22px;font-size:14px;line-height:1.8}
+.term .c{color:rgb(250 250 250/.4)}
+.term .btn{background:rgb(250 250 250/.12);color:#FAFAFA}
+.facts{list-style:none;margin:0;padding:0}
+.facts li{display:flex;justify-content:space-between;gap:16px;padding:14px 0;border-top:1px solid var(--line);font-size:15.5px}
+.facts li span{color:var(--mute)}
+.facts li b{font-weight:600;text-align:right}
+
+/* Dúvidas */
+.faq{max-width:860px}
+.faq details{border-top:1px solid var(--line)}
+.faq details:last-child{border-bottom:1px solid var(--line)}
+.faq summary{display:flex;align-items:center;gap:12px;min-height:60px;padding:14px 0;cursor:pointer;font-size:18px;font-weight:500;list-style:none}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary svg{margin-left:auto;transition:rotate .2s;opacity:.6}
+.faq details[open] summary svg{rotate:90deg}
+.faq details p{margin:0 0 20px;color:var(--mute);max-width:44em}
+
+footer.band{padding-block:48px}
+.foot{display:flex;flex-wrap:wrap;align-items:center;gap:16px 32px;color:var(--mute);font-size:14.5px}
+.foot .brand{color:var(--fg)}
+.foot a{margin-left:auto}
+
+@media(max-width:900px){
+ .head,.hero-top,.ask,.split,.imp,.cases,.gen,.src{grid-template-columns:minmax(0,1fr)}
+ .points,.figs{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 24px}
+ .layers{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ .layer,.layer:first-child,.layer:last-child{border-radius:18px;margin-left:0}
+ .layer::after{display:none}
+}
+@media(max-width:520px){
+ .points,.figs{grid-template-columns:minmax(0,1fr)}
+ .layers{grid-template-columns:minmax(0,1fr)}
+ .desk{min-height:560px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="key" viewBox="58 24 64 138"><path fill-rule="evenodd" d="M58 56a32 32 0 1 0 64 0a32 32 0 1 0-64 0ZM82 43a8 8 0 1 0 16 0a8 8 0 1 0-16 0Z"/><rect x="78" y="70" width="24" height="92" rx="12"/><rect x="96" y="118" width="20" height="13" rx="4"/><rect x="96" y="137" width="15" height="13" rx="4"/></symbol>
+</defs></svg>
+
+<header class="top">
+	<div class="wrap">
+		<a class="brand" href="#inicio" aria-label="Keys, início"><svg class="k" aria-hidden="true"><use href="#key"/></svg>Keys</a>
+		<nav aria-label="Seções">
+			<a href="#retomar">Retomar</a>
+			<a href="#projetos">Projetos</a>
+			<a href="#variaveis">Variáveis</a>
+			<a href="#barra">Barra de menus</a>
+			<a href="#seguranca">Segurança</a>
+			<a href="#senhas">Senhas</a>
+			<a href="#codigo">Código aberto</a>
+			<a href="#duvidas">Dúvidas</a>
+		</nav>
+		<a class="btn sm" href="https://github.com/guilhermekollet/keys" target="_blank" rel="noopener">Ver no GitHub</a>
+	</div>
+</header>
+
+<main id="inicio">
+	<!-- 1. Abertura, com a janela do app para destrancar e usar -->
+	<section class="band hero">
+		<div class="wrap">
+			<div class="hero-top">
+				<div>
+					<p class="badge"><svg class="k" aria-hidden="true"><use href="#key"/></svg>App para Mac · código aberto · licença MIT</p>
+					<h1>Tudo para retomar um projeto, num cofre só seu.</h1>
+				</div>
+				<div>
+					<p class="lead">Contexto, variáveis de ambiente, acessos e senhas de cada projeto, cifrados no seu Mac e abertos com Touch ID. Sem conta, sem servidor, sem senha mestra.</p>
+					<div class="row">
+						<a class="btn" href="https://github.com/guilhermekollet/keys" target="_blank" rel="noopener">Ver o código no GitHub</a>
+						<a class="btn q" href="#app">Abrir o cofre de exemplo</a>
+					</div>
+				</div>
+			</div>
+
+			<div class="win" id="app" aria-label="Janela do Keys com um cofre de exemplo">
+				<aside class="side">
+					<div class="tbar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span class="tb" data-ic="sidebar" aria-hidden="true"></span><span class="tb" data-ic="search" aria-hidden="true"></span></div>
+					<div class="rows" id="side-list"></div>
+				</aside>
+				<div class="main">
+					<div class="bar"><b id="bar-name">Loja Aurora</b>
+						<span class="glass"><span class="gb" data-ic="plus" aria-hidden="true"></span><button class="gb" type="button" id="lock-btn" aria-label="Trancar o cofre" title="Trancar"></button></span>
+					</div>
+					<div class="mob" id="mob-list"></div>
+					<div class="body" id="app-body"></div>
+				</div>
+				<div class="lock" id="lock">
+					<span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+					<svg class="k kmark drop" aria-hidden="true"><use href="#key"/></svg>
+					<h3>Keys</h3>
+					<p>O cofre está trancado.</p>
+					<button class="btn" type="button" id="unlock"></button>
+				</div>
+				<div class="tid" id="tid" role="dialog" aria-modal="false" aria-labelledby="tid-t">
+					<span class="app-ic"><svg class="k" aria-hidden="true"><use href="#key"/></svg></span>
+					<b id="tid-t">“Keys” está tentando destrancar o cofre.</b>
+					<p id="tid-p">Toque no Touch ID ou digite sua senha para permitir.</p>
+					<span class="fp" id="tid-fp" aria-hidden="true"><svg class="base" viewBox="0 0 24 24"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg><svg class="ink" viewBox="0 0 24 24"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4" pathLength="1"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88" pathLength="1"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02" pathLength="1"/><path d="M2 12a10 10 0 0 1 18-6" pathLength="1"/><path d="M2 16h.01" pathLength="1"/><path d="M21.8 16c.2-2 .131-5.354 0-6" pathLength="1"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2" pathLength="1"/><path d="M8.65 22c.21-.66.45-1.32.57-2" pathLength="1"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2" pathLength="1"/></svg></span>
+					<span class="pwd" id="tid-pwd" hidden><span id="tid-dots"></span></span>
+					<span class="tbtns"><button type="button" id="tid-pass">Usar Senha…</button><button type="button" id="tid-cancel">Cancelar</button></span>
+				</div>
+			</div>
+			<p class="cap">Cofre de exemplo, o mesmo que vem no app para testes, com projetos e valores inventados. Nada sai desta página.</p>
+		</div>
+	</section>
+
+	<!-- 2. O problema: meses depois, chega um bug -->
+	<section class="band light" id="retomar">
+		<div class="wrap">
+			<div class="head">
+				<h2>Meses depois, chega um bug.</h2>
+				<p class="lead">É sempre a mesma lista de perguntas, e as respostas estavam espalhadas entre o terminal, um e-mail antigo e a memória de alguém. No Keys, cada projeto guarda as dele.</p>
+			</div>
+			<div class="ask">
+				<div class="qs" id="qs"></div>
+				<div class="ans" id="ans" aria-live="polite"></div>
+			</div>
+			<ul class="points">
+				<li><b>Um projeto por coisa que você mantém</b><p>Com símbolo, um resumo de uma linha e etiquetas.</p></li>
+				<li><b>Contexto em Markdown</b><p>Como rodar, como publicar, decisões e com quem falar, na aba Contexto. Um roteiro ajuda a começar.</p></li>
+				<li><b>A pasta no Mac</b><p>Ligada ao projeto e aberta no Finder ou no Terminal com um clique.</p></li>
+				<li><b>Links</b><p>Repositório, produção, painéis e documentação, ao lado do resto.</p></li>
+			</ul>
+		</div>
+	</section>
+
+	<!-- 3. Projetos dentro de projetos -->
+	<section class="band" id="projetos">
+		<div class="wrap">
+			<div class="head">
+				<h2>Projetos dentro de projetos.</h2>
+				<p class="lead">Uma empresa e os produtos dela, um produto e os serviços dele, até onde precisar. O que você não mantém mais vai para os arquivados, sem nada apagado.</p>
+			</div>
+			<div class="split">
+				<div class="card tree" id="tree" role="list"></div>
+				<div class="card detail" id="tree-detail"></div>
+			</div>
+			<p class="cap">Projetos de exemplo. Toque num projeto e arquive para ver aonde ele vai.</p>
+			<ul class="points">
+				<li><b>Arquivar não apaga</b><p>O projeto sai da lateral, das buscas e da barra de menus, e volta quando quiser.</p></li>
+				<li><b>Leva os subprojetos junto</b><p>Arquivar, trazer de volta ou apagar vale para o que está dentro.</p></li>
+				<li><b>Na ordem que você quiser</b><p>Arraste os projetos na lateral.</p></li>
+				<li><b>Duplicar e mover</b><p>Um acesso vai para outro projeto pelo menu do botão direito.</p></li>
+			</ul>
+		</div>
+	</section>
+
+	<!-- 4. Variáveis de ambiente -->
+	<section class="band light" id="variaveis">
+		<div class="wrap">
+			<div class="head">
+				<h2>Cole o .env. O Keys sabe o que é segredo.</h2>
+				<p class="lead">Um conjunto de variáveis por ambiente. Ao importar, o que já existe é atualizado, o que é novo entra, e nomes com cara de segredo já chegam escondidos.</p>
+			</div>
+			<div class="imp">
+				<div class="card paste">
+					<div class="seg" id="env-seg" role="group" aria-label="Ambiente"></div>
+					<label for="env-in" class="cap" style="margin:0">Cole ou edite um .env de exemplo</label>
+					<textarea id="env-in" spellcheck="false"># Loja Aurora
+NEXT_PUBLIC_SITE_URL=https://aurora.example.com
+DATABASE_URL=postgres://app:exemplo@db.example.com:5432/loja
+PAYMENTS_SECRET_KEY=sk_exemplo_9f3a2c71
+MAIL_API_TOKEN=tok_exemplo_51bd
+LOG_LEVEL=warn</textarea>
+					<div class="row"><button class="btn" type="button" id="env-go">Importar</button><button class="btn q" type="button" id="env-copy">Copiar como .env</button></div>
+				</div>
+				<div class="card result" id="env-out" aria-live="polite"></div>
+			</div>
+			<ul class="points">
+				<li><b>Segredo marcado na entrada</b><p>Nomes com SECRET, TOKEN, PASSWORD, KEY, AUTH, DSN ou DATABASE_URL.</p></li>
+				<li><b>Copiar o conjunto</b><p>Como .env, ou salvo como arquivo ao lado do código.</p></li>
+				<li><b>Arquivo só seu</b><p>O .env exportado nasce legível só pelo seu usuário do Mac.</p></li>
+				<li><b>Valores fora da busca</b><p>A busca olha nomes, nunca o valor de um segredo.</p></li>
+			</ul>
+		</div>
+	</section>
+
+	<!-- 5. Barra de menus -->
+	<section class="band" id="barra">
+		<div class="wrap">
+			<div class="head">
+				<h2>Sem abrir a janela.</h2>
+				<p class="lead">O Keys mora na barra de menus. Digite um pedaço do que procura, em qualquer projeto, e um clique copia. A cópia de um segredo some da área de transferência em 30 segundos.</p>
+			</div>
+			<div class="desk">
+				<div class="mbar"><span class="fake">Wi-Fi</span><button class="kbtn" type="button" id="mb-btn" aria-expanded="true" aria-label="Abrir o Keys na barra de menus"><svg class="k" aria-hidden="true"><use href="#key"/></svg></button><span>Seg 9:41</span></div>
+				<div class="mpanel" id="mpanel">
+					<h3><svg class="k" aria-hidden="true"><use href="#key"/></svg>Keys</h3>
+					<div class="mhead" id="mb-head" hidden></div>
+						<input id="mb-q" type="search" value="aurora prod" placeholder="Buscar acesso ou variável" aria-label="Buscar acesso ou variável" autocomplete="off">
+					<div id="mb-res"></div>
+					<div class="mfoot"><span>Abrir o Keys</span><span>Ajustes</span><span>Sair</span></div>
+				</div>
+			</div>
+			<p class="cap">Busca de exemplo. Tente “cobrancas staging” ou “vercel”, ou apague e toque num projeto.</p>
+			<ul class="points">
+				<li><b>⌘F na janela</b><p>A busca desce no topo da lateral; ↓ e ↑ andam pelos resultados e Esc fecha.</p></li>
+				<li><b>Cópia escondida</b><p>Segredos vão marcados como ocultos, e gerenciadores de área de transferência pulam.</p></li>
+				<li><b>Um projeto de cada vez</b><p>Ou toque num projeto e busque só nos acessos e variáveis dele.</p></li>
+				<li><b>Fica na barra</b><p>Fechar a janela mantém o Keys na barra de menus.</p></li>
+			</ul>
+		</div>
+	</section>
+
+	<!-- 6. Segurança -->
+	<section class="band light" id="seguranca">
+		<div class="wrap">
+			<div class="head">
+				<h2>Sem senha mestra. Sem conta. Sem servidor.</h2>
+				<p class="lead">O cofre é um arquivo cifrado no seu Mac. A chave que abre esse arquivo nasce dentro do chip de segurança do Mac e nunca sai de lá. Usar essa chave pede Touch ID ou a senha do Mac.</p>
+			</div>
+			<div class="layers">
+				<div class="layer"><span class="ico" data-i="finger"></span><b>Touch ID</b><p>Ou a senha do Mac, sem Touch ID ou com a tampa fechada.</p></div>
+				<div class="layer"><span class="ico" data-i="chip"></span><b>Chave do aparelho</b><p>Criada no Secure Enclave, que nunca a deixa sair. Inútil em outro Mac.</p></div>
+				<div class="layer"><span class="ico" data-i="keyline"></span><b>Chave do cofre</b><p>Aleatória, de 256 bits, guardada no arquivo e selada para a chave do aparelho.</p></div>
+				<div class="layer"><span class="ico" data-i="doc"></span><b>O cofre</b><p>Um arquivo só, cifrado com ChaCha20-Poly1305. Qualquer byte trocado é recusado.</p></div>
+			</div>
+			<div class="cases">
+				<div class="qs" id="cases"></div>
+				<div class="card verdict" id="verdict" aria-live="polite"></div>
+			</div>
+			<div class="figs">
+				<div><b>2 h</b><p>destrancado depois do Touch ID, por padrão. Dá para escolher de 15 minutos a 8 horas.</p></div>
+				<div><b>30 s</b><p>até a cópia de um segredo sumir da área de transferência.</p></div>
+				<div><b>20</b><p>cópias automáticas do cofre, tiradas antes da primeira mudança de cada sessão.</p></div>
+				<div><b>1.000.000</b><p>rodadas para derivar a chave de um backup exportado a partir da senha dele.</p></div>
+			</div>
+		</div>
+	</section>
+
+	<!-- 7. Senhas -->
+	<section class="band" id="senhas">
+		<div class="wrap">
+			<div class="head">
+				<h2>Senhas fortes, e um aviso quando não são.</h2>
+				<p class="lead">O gerador deixa de fora letras que se confundem e símbolos que quebram o terminal e o .env. A revisão aponta senhas fracas, repetidas, antigas e vazadas, e abre o acesso ali mesmo para trocar.</p>
+			</div>
+			<div class="gen">
+				<div class="card gbox">
+					<div class="pw mono"><span id="pw" aria-live="polite"></span><button class="ib" type="button" id="pw-copy" aria-label="Copiar a senha" title="Copiar"></button></div>
+					<div class="len"><label for="pw-len">Tamanho</label><input type="range" id="pw-len" min="8" max="64" value="24"><output id="pw-len-out" for="pw-len">24</output></div>
+					<div class="opts" id="pw-opts"></div>
+					<div class="row"><button class="btn" type="button" id="pw-new">Gerar outra</button></div>
+					<p class="cap" style="margin:0">Gerada aqui no navegador, com o mesmo conjunto de caracteres do app. Sem 0 e O, sem 1, l e I, sem aspas nem barra invertida.</p>
+				</div>
+				<div class="card rev">
+					<h3>Revisão de senhas</h3>
+					<p>Acessos de exemplo. Toque em Trocar.</p>
+					<div id="rev"></div>
+				</div>
+			</div>
+			<ul class="points">
+				<li><b>Vazadas, sem mandar a senha</b><p>Só os 5 primeiros caracteres do hash vão ao Have I Been Pwned; a comparação é feita no Mac.</p></li>
+				<li><b>A única ida à internet</b><p>Essa checagem vem ligada e pode ser desligada nos Ajustes.</p></li>
+				<li><b>Códigos de recuperação</b><p>Os de cada serviço ficam guardados no próprio acesso.</p></li>
+				<li><b>Desfazer</b><p>Cada ação diz o que fez, e o que foi apagado pode voltar.</p></li>
+			</ul>
+		</div>
+	</section>
+
+	<!-- 8. Código aberto -->
+	<section class="band light" id="codigo">
+		<div class="wrap">
+			<div class="head">
+				<h2>Aberto para ler, conferir e melhorar.</h2>
+				<p class="lead">Um app que guarda senhas precisa poder ser conferido. O código inteiro está no GitHub, sob a licença MIT, com testes e uma política de segurança que diz o que o Keys protege e o que não protege.</p>
+			</div>
+			<div class="src">
+				<div class="term">
+					<header><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><button class="btn sm" type="button" id="cmd-copy">Copiar</button></header>
+<pre id="cmd"><span class="c"># montar o app a partir do código</span>
+git clone https://github.com/guilhermekollet/keys.git
+cd keys
+scripts/create-signing-cert.sh
+./build.sh
+open build/Keys.app</pre>
+				</div>
+				<div>
+					<ul class="facts">
+						<li><span>Licença</span><b>MIT</b></li>
+						<li><span>Sistema</span><b>macOS 26 ou mais novo</b></li>
+						<li><span>Mac</span><b>Apple silicon, ou Intel com chip T2</b></li>
+						<li><span>Feito em</span><b>Swift 6.2 e SwiftUI</b></li>
+						<li><span>Idiomas</span><b>Português, inglês e espanhol</b></li>
+						<li><span>Instalador pronto</span><b>Ainda não: monta-se pelo código</b></li>
+					</ul>
+					<div class="row" style="margin-top:24px"><a class="btn" href="https://github.com/guilhermekollet/keys" target="_blank" rel="noopener">Abrir no GitHub</a></div>
+				</div>
+			</div>
+		</div>
+	</section>
+
+	<!-- 9. Dúvidas -->
+	<section class="band" id="duvidas">
+		<div class="wrap">
+			<div class="head"><h2>Dúvidas</h2></div>
+			<div class="faq" id="faq"></div>
+		</div>
+	</section>
+</main>
+
+<footer class="band">
+	<div class="wrap foot">
+		<span class="brand"><svg class="k" aria-hidden="true" style="width:10px;height:22px"><use href="#key"/></svg>Keys</span>
+		<span>Um projeto da Serkover, aberto sob a licença MIT.</span>
+		<a href="https://github.com/guilhermekollet/keys" target="_blank" rel="noopener">github.com/guilhermekollet/keys</a>
+	</div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+{
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const P = {
+	cart:'<circle cx="9" cy="20" r="1.3"/><circle cx="18" cy="20" r="1.3"/><path d="M2.5 3.5h2.6l2.4 11.5h11l2-8H6.3"/>',
+	building:'<rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1M10.5 21v-3h3v3"/>',
+	server:'<rect x="3.5" y="4" width="17" height="7" rx="1.5"/><rect x="3.5" y="13" width="17" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+	globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3Z"/>',
+	phone:'<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>',
+	brush:'<path d="M14.5 4.5 19.5 9.5 11 18l-5-5Z"/><path d="M6 13c-2 0-3 1.5-3 3.5 0 1.6-.5 2.8-1 3.5 3 0 7-.5 7-4"/>',
+	db:'<ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v13c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-13M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8"/>',
+	mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/>',
+	person:'<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/>',
+	keyline:'<circle cx="12" cy="7" r="4"/><path d="M12 11v10M12 16h3M12 19h2"/>',
+	copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+	eye:'<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/>',
+	eyeoff:'<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/>',
+	lock:'<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',
+	finger:'<path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/>',
+	chip:'<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5"/>',
+	doc:'<path d="M6 3h8l4 4v14H6Z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
+	folder:'<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5Z"/>',
+	terminal:'<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="m7 9.5 3 2.5-3 2.5M12.5 15h4.5"/>',
+	link:'<path d="M10 14a4 4 0 0 0 5.7 0l3.3-3.3a4 4 0 0 0-5.7-5.7L12 6.3M14 10a4 4 0 0 0-5.7 0L5 13.3A4 4 0 0 0 10.7 19l1.3-1.3"/>',
+	out:'<path d="M7 17 17 7M8 7h9v9"/>',
+	search:'<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+	chev:'<path d="m9 6 6 6-6 6"/>',
+	check:'<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+	archive:'<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>',
+	braces:'<path d="M8 4c-2 0-2.5 1-2.5 3v2c0 1.5-.8 2.5-2 3 1.2.5 2 1.5 2 3v2c0 2 .5 3 2.5 3M16 4c2 0 2.5 1 2.5 3v2c0 1.5.8 2.5 2 3-1.2.5-2 1.5-2 3v2c0 2-.5 3-2.5 3"/>',
+	sidebar:'<path d="M4 8.5h16M4 15.5h10"/>',
+	plus:'<path d="M12 5v14M5 12h14"/>',
+	card:'<rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M3 10h18M7 14.5h4"/>',
+	list:'<path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/>',
+	pencil:'<path d="m14.5 5.5 4 4L8 20H4v-4Z"/>',
+	trash:'<path d="M4 6.5h16M9 6.5V4.5h6v2M6.5 6.5l1 13.5h9l1-13.5"/>',
+	clip:'<rect x="6" y="4.5" width="12" height="16.5" rx="2"/><path d="M9.5 4.5V3h5v1.5M9.5 10h5M9.5 14h5"/>',
+	chevl:'<path d="m15 6-6 6 6 6"/>',
+	window:'<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 9h18"/>',
+	shield:'<path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z"/><path d="m9 12 2 2 4-4"/>',
+	refresh:'<path d="M20 11a8 8 0 0 0-14.3-4.9M4 13a8 8 0 0 0 14.3 4.9"/><path d="M5.5 2.5v3.8h3.8M18.5 21.5v-3.8h-3.8"/>'
+};
+const ic = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
+const F = {
+	house:'<path d="M3.5 10.8 12 3.6l8.5 7.2V20a1 1 0 0 1-1 1h-4.8v-6.2H9.3V21H4.5a1 1 0 0 1-1-1Z"/>',
+	dots:'<circle cx="6" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18" cy="12" r="1.7"/>'
+};
+const icf = (n) => `<svg class="f" viewBox="0 0 24 24" aria-hidden="true">${F[n]}</svg>`;
+const MASK = '••••••••';
+
+/* ---------- O aviso do app, com a barra que se esvazia nos 30 segundos ---------- */
+const toast = $('#toast');
+let tHide = 0;
+function say(text, secret, icon = 'check') {
+	clearTimeout(tHide);
+	toast.innerHTML = ic(icon) + `<span>${esc(text)}</span>` + (secret ? '<u class="run" style="animation-duration:30s"></u>' : '');
+	toast.classList.add('on');
+	tHide = setTimeout(() => toast.classList.remove('on'), secret ? 30000 : 2400);
+}
+// Como no app: um segredo copiado sai da área de transferência em 30 segundos, e o aviso diz isso.
+async function copy(text, label, secret) {
+	try { await navigator.clipboard.writeText(text); } catch (e) {}
+	say(secret ? 'Copiado. Sai da área de transferência em 30 s.' : 'Copiado', secret, 'clip');
+}
+
+/* ---------- O cofre de exemplo ---------- */
+const projects = [
+	{ id:'grupo', name:'Grupo Aurora', icon:'building', t:'#B8A4F8', summary:'A empresa e os produtos dela.', tags:['empresa'], folder:'', when:'ontem',
+	  ctx:['## Contatos','- Financeiro: Bia','- Infra: Rafa','','## Decisões','- Cada produto tem o próprio banco; o login é compartilhado.'],
+	  acc:[{ kind:'mail', title:'Google Workspace', user:'admin@example.com', addr:'admin.google.com', pass:'sample-password-4', url:true }],
+	  envs:[], links:[{ title:'Drive da empresa', url:'https://drive.example.com' }] },
+	{ id:'loja', parent:'grupo', name:'Loja Aurora', icon:'cart', t:'#F2C66D', summary:'E-commerce em Next.js com Supabase e pagamentos por Pix.', tags:['next.js','supabase','vercel'], folder:'~/Code/loja-aurora', when:'agora',
+	  ctx:['## Como rodar','npm install','npm run dev  # http://localhost:3000','','## Deploy','Push na main publica na Vercel. As migrations rodam com `supabase db push`.','','## Onde está o quê','- Pagamentos: app/api/checkout','- E-mails transacionais: emails/','','## Decisões','- O carrinho fica no banco, não no navegador, para recuperar carrinhos abandonados.','','## Contatos','- Design: Ana (Figma da loja)'],
+	  acc:[{ kind:'globe', title:'Vercel', user:'dev@example.com', addr:'vercel.com/login', pass:'sample-password-1', url:true }, { kind:'db', title:'Postgres de produção', user:'postgres', addr:'db.example.supabase.co:5432', pass:'sample-password-2' }],
+	  envs:[{ name:'development', vars:[['NEXT_PUBLIC_SUPABASE_URL','http://127.0.0.1:54321',0],['SUPABASE_SERVICE_ROLE_KEY','sample-service-role-key',1],['PIX_WEBHOOK_SECRET','sample-webhook-secret',1]] },
+	        { name:'production', vars:[['NEXT_PUBLIC_SUPABASE_URL','https://example.supabase.co',0],['SUPABASE_SERVICE_ROLE_KEY','sample-production-key',1],['PIX_WEBHOOK_SECRET','sample-production-secret',1]] }],
+	  links:[{ title:'Repositório', url:'https://github.com/example/loja-aurora' },{ title:'Produção', url:'https://aurora.example.com' },{ title:'Supabase', url:'https://supabase.com/dashboard/project/example' }] },
+	{ id:'cobrancas', parent:'grupo', name:'API de Cobranças', icon:'card', t:'#86DBBC', summary:'NestJS que emite boletos e assinaturas; só correções.', tags:['nestjs','postgres','docker'], folder:'~/Code/api-cobrancas', when:'há 3 dias',
+	  ctx:['## Como rodar','docker compose up -d','npm run start:dev','','## Armadilhas','- O webhook do gateway reenvia eventos: toda escrita precisa ser idempotente.'],
+	  acc:[{ kind:'server', title:'VPS de staging', user:'deploy', addr:'203.0.113.10', pass:'sample-password-3' }, { kind:'keyline', title:'Gateway (sandbox)', user:'', label:'Chave de API', addr:'sandbox.example.com', pass:'sample-api-key', url:true }],
+	  envs:[{ name:'development', vars:[['DATABASE_URL','postgres://postgres:postgres@localhost:5432/cobrancas',1],['GATEWAY_API_KEY','sample-sandbox-key',1]] },{ name:'staging', vars:[['GATEWAY_API_KEY','sample-staging-key',1]] }],
+	  links:[{ title:'Repositório', url:'https://github.com/example/api-cobrancas' }] },
+	{ id:'site', name:'Site institucional', icon:'globe', t:'#8CC4F7', summary:'Astro, publicado no GitHub Pages.', tags:['astro'], folder:'', when:'mês passado', ctx:[], acc:[], envs:[], links:[] }
+];
+const byId = Object.fromEntries(projects.map((p) => [p.id, p]));
+const S = { cur:'loja', chip:'all', q:'', show:{} };
+const kidsOf = (id) => projects.filter((x) => x.parent === id);
+const nVars = (p) => p.envs.reduce((s, e) => s + e.vars.length, 0);
+const tile = (p) => `<span class="tile" style="--t:${p.t}">${ic(p.icon)}</span>`;
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+for (const el of document.querySelectorAll('[data-ic]')) el.innerHTML = ic(el.dataset.ic);
+function sideList() {
+	const home = `<button class="proj" type="button" data-p="home" aria-current="${S.cur === 'home'}"><span class="tile home">${icf('house')}</span><span><b>Início</b></span></button>`;
+	const row = (p) => `<button class="proj${p.parent ? ' d1' : ''}" type="button" data-p="${p.id}" aria-current="${p.id === S.cur}">${tile(p)}<span><b>${esc(p.name)}</b><small>${esc(p.summary)}</small></span>${kidsOf(p.id).length ? ic('chev').replace('class="i"', 'class="i chev"') : ''}</button>`;
+	const html = home + projects.map(row).join('');
+	$('#side-list').innerHTML = html; $('#mob-list').innerHTML = html;
+}
+function md(lines) {
+	let out = '', list = false;
+	for (const l of lines) {
+		if (!l) continue;
+		if (l.startsWith('- ')) { if (!list) { out += '<ul>'; list = true; } out += `<li>${code(l.slice(2))}</li>`; continue; }
+		if (list) { out += '</ul>'; list = false; }
+		out += l.startsWith('## ') ? `<h5>${esc(l.slice(3))}</h5>` : `<p class="mono" style="font-size:12.5px">${code(l)}</p>`;
+	}
+	return out + (list ? '</ul>' : '');
+}
+function code(s) { return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>'); }
+// O Início do app: o resumo do cofre e um cartão por projeto.
+function home() {
+	const nAcc = projects.reduce((s, p) => s + p.acc.length, 0), nVar = projects.reduce((s, p) => s + nVars(p), 0);
+	const hour = new Date().getHours(), hi = hour >= 5 && hour < 12 ? 'Bom dia' : hour >= 12 && hour < 18 ? 'Boa tarde' : 'Boa noite';
+	const noCtx = projects.filter((p) => !p.ctx.length).length;
+	const meta = (p) => [p.acc.length && plural(p.acc.length, 'acesso', 'acessos'), nVars(p) && plural(nVars(p), 'variável', 'variáveis'), p.links.length && plural(p.links.length, 'link', 'links')].filter(Boolean).join(' · ') || 'Vazio por enquanto';
+	const card = (p) => `<button class="hc" type="button" data-p="${p.id}">${tile(p)}${p.parent ? `<small>${esc(byId[p.parent].name)}</small>` : ''}<b>${esc(p.name)}</b><p>${esc(p.summary)}</p><span class="meta">${meta(p)} · ${esc(p.when)}</span></button>`;
+	$('#app-body').innerHTML = `<div class="hgrid"><div class="hc wide"><small>${hi}</small><b>${projects.length} projetos, ${nAcc} acessos e ${nVar} variáveis</b></div><div class="hc"><small>Sem senha</small><span class="meta">Todos com senha</span></div><div class="hc warn"><small>Sem contexto</small><big>${noCtx}</big><small style="color:rgb(250 250 250/.6)">${noCtx === 1 ? 'projeto' : 'projetos'}</small></div><div class="hrev">${ic('shield')}Revisão de senhas<span>Tudo em ordem</span></div>${projects.map(card).join('')}</div>`;
+	$('#bar-name').textContent = 'Início';
+}
+function body() {
+	if (S.cur === 'home') return home();
+	const p = byId[S.cur], words = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+	const hit = (...f) => words.every((w) => f.join(' ').toLowerCase().includes(w));
+	const acc = p.acc.filter((a) => hit(a.title, a.user, a.addr));
+	const envs = p.envs.map((e) => ({ name:e.name, vars:e.vars.filter((v) => hit(v[0], e.name)) })).filter((e) => e.vars.length);
+	const links = p.links.filter((l) => hit(l.title, l.url));
+	const nVar = nVars(p), total = p.acc.length + nVar + p.links.length;
+	const chips = [['all','Tudo',total],['acc','Acessos',p.acc.length],['var','Variáveis',nVar],['link','Links',p.links.length],['ctx','Contexto',p.ctx.length ? '•' : '']];
+	let h = `<div class="ph">${tile(p)}<div class="names">${p.parent ? `<small>${esc(byId[p.parent].name)} ›</small>` : ''}<h3>${esc(p.name)}</h3><p>${esc(p.summary)}</p>${p.tags.length ? `<span class="tags">${p.tags.map(esc).join(', ')}</span>` : ''}</div><span class="more" aria-hidden="true">${icf('dots')}</span></div>`;
+	const kids = kidsOf(p.id).sort((a, b) => a.name.localeCompare(b.name, 'pt'));
+	if (kids.length) h += `<div class="subs">${kids.map((k) => `<button class="subp" type="button" data-p="${k.id}">${ic(k.icon)}${esc(k.name)}</button>`).join('')}</div>`;
+	h += `<div class="tools"><div class="chips" role="group" aria-label="Mostrar">${chips.map(([k, l, n]) => `<button class="chip" type="button" data-chip="${k}" aria-pressed="${S.chip === k}">${l}<small>${n}</small></button>`).join('')}</div>`
+		+ (S.chip === 'ctx' ? '' : `<label class="find">${ic('search')}<input id="app-q" type="search" placeholder="Buscar no projeto" value="${esc(S.q)}" aria-label="Buscar no projeto"></label>`)
+		+ `<span class="add" aria-hidden="true">${ic('plus')}Adicionar</span></div>`;
+	if (S.chip === 'ctx') {
+		h += `<div class="folder">${ic('folder')}<span class="field mono${p.folder ? '' : ' none'}">${esc(p.folder || 'Pasta do projeto neste Mac')}</span><span class="soft">Escolher…</span><button class="ib" type="button" data-say="No app, abre ${esc(p.folder || 'a pasta')} no Finder" title="Abrir no Finder" aria-label="Abrir no Finder">${ic('folder')}</button><button class="ib" type="button" data-say="No app, abre ${esc(p.folder || 'a pasta')} no Terminal" title="Abrir no Terminal" aria-label="Abrir no Terminal">${ic('terminal')}</button></div>`;
+		h += p.ctx.length ? `<pre class="ctxt mono">${esc(p.ctx.join('\n'))}</pre>`
+			: `<div class="ctxt"><p>Tudo o que você vai querer saber quando voltar a este projeto: como rodar, como publicar, onde está cada coisa, por que foi feito assim e com quem falar.</p><span class="solid">Começar com um roteiro</span></div>`;
+		$('#app-body').innerHTML = h; $('#bar-name').textContent = p.name;
+		return;
+	}
+	const all = S.chip === 'all', show = (k) => all || S.chip === k;
+	let any = false;
+	if (show('acc') && acc.length) { any = true;
+		h += (all ? `<p class="sec">Acessos<small>${acc.length}</small></p>` : '') + `<div class="list">${acc.map((a) => `<div class="it"><span class="tile">${ic(a.kind)}</span><div><b>${esc(a.title)}</b><small>${esc(a.user || a.label)}</small></div>`
+			+ (a.user ? `<button class="ib" type="button" data-cu="${esc(a.user)}" title="Copiar usuário" aria-label="Copiar o usuário de ${esc(a.title)}">${ic('person')}</button>` : '')
+			+ `<button class="ib" type="button" data-cp="${esc(a.pass)}" title="Copiar senha" aria-label="Copiar a senha de ${esc(a.title)}">${ic('keyline')}</button>`
+			+ (a.url ? `<button class="ib" type="button" data-say="No app, abre ${esc(a.addr)} no navegador" title="Abrir" aria-label="Abrir ${esc(a.addr)}">${ic('out')}</button>` : '') + '</div>').join('')}</div>`; }
+	if (show('var') && envs.length) { any = true;
+		h += (all ? `<p class="sec">Variáveis<small>${nVar}</small></p>` : '') + envs.map((e) => { const k = p.id + e.name, on = S.show[k];
+			return `<div class="env"><header><b>${esc(e.name)}</b><small>${e.vars.length}</small><span class="vseg" aria-hidden="true"><i>${ic('list')}</i><i class="on">${ic('doc')}</i></span><span class="ib" aria-hidden="true">${icf('dots')}</span></header>`
+				+ `<div class="code mono"><span class="tools2"><button class="ib" type="button" data-eye="${k}" aria-label="${on ? 'Ocultar' : 'Mostrar'} os valores secretos" title="${on ? 'Ocultar' : 'Mostrar'} os valores secretos">${ic(on ? 'eyeoff' : 'eye')}</button><button class="ib" type="button" data-env="${p.id}|${esc(e.name)}" aria-label="Copiar ${esc(e.name)} como .env" title="Copiar">${ic('copy')}</button><span class="ib" aria-hidden="true">${ic('pencil')}</span></span>`
+				+ `${e.vars.map((v, i) => `<div><i>${i + 1}</i><span class="k1">${esc(v[0])}</span><span class="eq">=</span>${v[2] && !on ? `<span class="dots">${MASK}</span>` : `<span class="v1">${esc(v[1])}</span>`}</div>`).join('')}</div></div>`; }).join(''); }
+	if (show('link') && links.length) { any = true;
+		h += (all ? `<p class="sec">Links<small>${links.length}</small></p>` : '') + `<div class="list">${links.map((l) => `<div class="lnk"><span class="field">${esc(l.title)}</span><span class="field mono">${esc(l.url)}</span><button class="ib" type="button" data-cl="${esc(l.url)}" title="Copiar" aria-label="Copiar o link ${esc(l.title)}">${ic('copy')}</button><button class="ib" type="button" data-say="No app, abre ${esc(l.url)} no navegador" title="Abrir" aria-label="Abrir ${esc(l.title)}">${ic('out')}</button><span class="ib" aria-hidden="true">${ic('trash')}</span></div>`).join('')}</div>`; }
+	if (!any) h += `<p class="empty">${words.length ? 'Nada com esse nome neste projeto. A busca olha nomes, usuários e endereços, nunca os valores.' : total ? 'Nada deste tipo neste projeto ainda.' : 'Nada por aqui ainda. Os acessos, as variáveis de ambiente e os links do projeto aparecem aqui.'}</p>`;
+	$('#app-body').innerHTML = h; $('#bar-name').textContent = p.name;
+}
+function render(enter) {
+	sideList(); body();
+	if (!enter || still) return;
+	const rows = [...document.querySelectorAll('#side-list .proj, #mob-list .proj'), ...$('#app-body').children];
+	rows.forEach((el, i) => { el.style.animationDelay = `${Math.min(i, 12) * 40}ms`; el.classList.add('enter'); el.addEventListener('animationend', () => el.classList.remove('enter'), { once:true }); });
+}
+const app = $('#app');
+app.addEventListener('click', (e) => {
+	const t = e.target.closest('button'); if (!t) return;
+	if (t.dataset.p) { S.cur = t.dataset.p; S.chip = 'all'; S.q = ''; render(); $('#app-body').scrollTop = 0; return; }
+	if (t.dataset.chip) { S.chip = t.dataset.chip; body(); return; }
+	if (t.dataset.eye) { S.show[t.dataset.eye] = !S.show[t.dataset.eye]; body(); return; }
+	if (t.dataset.cu) return copy(t.dataset.cu, '', false);
+	if (t.dataset.cp) return copy(t.dataset.cp, '', true);
+	if (t.dataset.cl) return copy(t.dataset.cl, '', false);
+	if (t.dataset.say) return say(t.dataset.say, false);
+	if (t.dataset.env) { const [pid, name] = t.dataset.env.split('|'); const env = byId[pid].envs.find((x) => x.name === name);
+		return copy(env.vars.map((v) => `${v[0]}=${v[1]}`).join('\n') + '\n', '', true); }
+});
+app.addEventListener('input', (e) => { if (e.target.id !== 'app-q') return; S.q = e.target.value; const pos = e.target.selectionStart; body(); const f = $('#app-q'); f.focus(); f.setSelectionRange(pos, pos); });
+const lock = $('#lock'), unlockBtn = $('#unlock');
+unlockBtn.innerHTML = ic('finger') + 'Destrancar com Touch ID';
+unlockBtn.classList.add('sm');
+$('#lock-btn').innerHTML = ic('lock');
+const tid = $('#tid'), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let seq = [], autoT = 0, inView = false, declined = false;
+const at = (ms, f) => seq.push(setTimeout(f, still ? Math.min(ms, 300) : ms));
+const stop = () => { seq.forEach(clearTimeout); seq = []; };
+function ask() {
+	if (lock.hidden || tid.classList.contains('on')) return;
+	stop(); clearTimeout(autoT);
+	$('#tid-fp').hidden = false; $('#tid-pwd').hidden = true; $('#tid-p').textContent = 'Toque no Touch ID ou digite sua senha para permitir.';
+	tid.className = 'tid on';
+	at(1400, () => { tid.classList.add('read'); at(850, opened); });
+}
+function opened() {
+	tid.classList.add('ok');
+	at(260, () => {
+		tid.className = 'tid';
+		lock.classList.add('out');
+		at(380, () => { lock.hidden = true; lock.classList.remove('out'); render(true); });
+	});
+}
+function relock() {
+	stop(); tid.className = 'tid'; lock.hidden = false; declined = false;
+	const k = lock.querySelector('.kmark'); k.classList.remove('drop'); void k.offsetWidth; k.classList.add('drop');
+	S.show = {}; body(); arm();
+}
+function arm() { clearTimeout(autoT); if (inView && !lock.hidden && !declined) autoT = setTimeout(ask, 3000); }
+unlockBtn.addEventListener('click', () => { declined = false; ask(); });
+$('#tid-cancel').addEventListener('click', () => { stop(); tid.className = 'tid'; declined = true; unlockBtn.focus({ preventScroll:true }); });
+$('#tid-pass').addEventListener('click', () => {
+	stop(); tid.classList.remove('read');
+	$('#tid-fp').hidden = true; $('#tid-pwd').hidden = false; $('#tid-p').textContent = 'Digite sua senha para permitir.';
+	const dots = $('#tid-dots'); dots.textContent = '';
+	for (let i = 1; i <= 9; i++) at(160 + i * 95, () => { dots.textContent = '•'.repeat(i); });
+	at(1400, opened);
+});
+$('#lock-btn').addEventListener('click', () => { relock(); unlockBtn.focus({ preventScroll:true }); });
+const seeApp = new IntersectionObserver(([e]) => { inView = e.isIntersecting; if (inView) arm(); else clearTimeout(autoT); }, { threshold:0.55 });
+seeApp.observe(app);
+render();
+
+/* ---------- Meses depois, chega um bug ---------- */
+const L = byId.loja;
+const questions = [
+	{ q:'Onde está o código?', where:'Contexto e links', title:'A pasta no Mac e o repositório',
+	  html:`<div class="lst list" style="margin:0"><div class="it"><span class="tile">${ic('folder')}</span><div><b>Pasta do projeto</b><small class="mono">~/Code/loja-aurora</small></div></div><div class="it"><span class="tile">${ic('link')}</span><div><b>Repositório</b><small>github.com/example/loja-aurora</small></div></div></div>`,
+	  note:'A pasta fica na aba Contexto e abre no Finder ou no Terminal com um clique.' },
+	{ q:'Como roda?', where:'Contexto', title:'Como rodar, no contexto do projeto',
+	  html:`<div class="md" style="display:block;padding:0">${md(L.ctx.slice(0, 3))}</div>`, note:'O contexto é um texto em Markdown, na aba Contexto do projeto.' },
+	{ q:'Qual .env a produção usou?', where:'Variáveis', title:'O conjunto de production',
+	  html:`<div class="code mono">${L.envs[1].vars.map((v, i) => `<div><i>${i + 1}</i><span class="k1">${esc(v[0])}</span><span class="eq">=</span>${v[2] ? `<span class="dots">${MASK}</span>` : `<span class="v1">${esc(v[1])}</span>`}</div>`).join('')}</div>`,
+	  note:'Um conjunto por ambiente, para copiar inteiro como .env.' },
+	{ q:'Qual era a senha do banco?', where:'Acessos', title:'Postgres de produção',
+	  html:`<div class="lst list" style="margin:0"><div class="it"><span class="tile">${ic('db')}</span><div><b>Postgres de produção</b><small>postgres</small></div><span class="dots mono">${MASK}</span></div></div>`,
+	  note:'Usuário, senha, endereço e notas. A senha copiada some em 30 segundos.' },
+	{ q:'Por que foi feito assim?', where:'Contexto', title:'As decisões tomadas',
+	  html:`<div class="md" style="display:block;padding:0">${md(L.ctx.slice(11, 13))}</div>`, note:'Decisões, pegadinhas e com quem falar, escritas enquanto ainda se lembra.' }
+];
+let qi = 0;
+function drawQ() {
+	$('#qs').innerHTML = questions.map((x, i) => `<button class="qb" type="button" data-q="${i}" aria-pressed="${i === qi}">${esc(x.q)}${ic('chev')}</button>`).join('');
+	const x = questions[qi];
+	$('#ans').innerHTML = `<small>Loja Aurora › ${esc(x.where)}</small><h3>${esc(x.title)}</h3>${x.html}<p class="note">${esc(x.note)}</p>`;
+}
+$('#qs').addEventListener('click', (e) => { const b = e.target.closest('[data-q]'); if (!b) return; qi = +b.dataset.q; drawQ(); });
+drawQ();
+
+/* ---------- Projetos dentro de projetos ---------- */
+const tree = [
+	{ id:'g', name:'Grupo Aurora', icon:'building', t:'#a99bff', d:0, sum:'A empresa e os produtos dela.' },
+	{ id:'l', name:'Loja Aurora', icon:'cart', t:'#f5b84a', d:1, parent:'g', sum:'E-commerce em Next.js com Supabase e pagamentos por Pix.' },
+	{ id:'c', name:'API de Cobranças', icon:'server', t:'#6fd3a8', d:1, parent:'g', sum:'NestJS que emite boletos e assinaturas; só correções.' },
+	{ id:'n', name:'Estúdio Norte', icon:'brush', t:'#ff8fa3', d:0, sum:'Cliente de design: site e app de agendamento.' },
+	{ id:'a', name:'App de agendamento', icon:'phone', t:'#7cb7ff', d:1, parent:'n', sum:'App em React Native com API própria.' },
+	{ id:'ap', name:'API do app', icon:'server', t:'#6fd3a8', d:2, parent:'a', sum:'Node com Postgres, na mesma VPS do site.' },
+	{ id:'k', name:'App do Clube', icon:'phone', t:'#c8c8cc', d:0, sum:'App em React Native, desligado em 2025.', arch:true }
+];
+const T = Object.fromEntries(tree.map((n) => [n.id, n]));
+let tsel = 'l';
+const kids = (id) => tree.filter((n) => n.parent === id);
+const all = (id) => [id, ...kids(id).flatMap((k) => all(k.id))];
+const path = (n) => n.parent ? [...path(T[n.parent]), n.name] : [n.name];
+const archived = (n) => n.arch || (n.parent && archived(T[n.parent]));
+function drawTree() {
+	const live = tree.filter((n) => !archived(n));
+	$('#tree').innerHTML = live.map((n) => `<button class="node d${n.d}" type="button" role="listitem" data-n="${n.id}" aria-current="${n.id === tsel}"><span class="tile" style="--t:${n.t}">${ic(n.icon)}</span>${esc(n.name)}${kids(n.id).length ? `<small>${kids(n.id).length} dentro</small>` : ''}</button>`).join('') || '<p class="empty" style="color:inherit">Tudo arquivado.</p>';
+	const n = T[tsel];
+	const arch = tree.filter((x) => x.arch);
+	let d = '';
+	if (n && !archived(n)) {
+		const inside = all(n.id).length - 1;
+		d = `<span class="crumb">${path(n).map(esc).join(' › ')}</span><h3>${esc(n.name)}</h3><p>${esc(n.sum)}</p>
+			<div class="row"><button class="btn q" type="button" data-arch="${n.id}">${ic('archive')}Arquivar${inside ? ` com ${inside} ${inside > 1 ? 'subprojetos' : 'subprojeto'}` : ''}</button></div>`;
+	} else d = `<span class="crumb">Ajustes › Arquivados</span><h3>Fora do caminho</h3><p>Arquivados não aparecem na lateral, nas buscas nem na barra de menus.</p>`;
+	d += `<div class="arch"><h4>Ajustes › Arquivados</h4><ul>${arch.map((x) => `<li><span class="tile" style="--t:${x.t}">${ic(x.icon)}</span>${esc(x.name)}${all(x.id).length > 1 ? ` <small style="color:var(--mute)">+${all(x.id).length - 1}</small>` : ''}<button class="btn q sm" type="button" data-back="${x.id}">Trazer de volta</button></li>`).join('')}</ul></div>`;
+	$('#tree-detail').innerHTML = d;
+}
+$('#tree').addEventListener('click', (e) => { const b = e.target.closest('[data-n]'); if (!b) return; tsel = b.dataset.n; drawTree(); });
+$('#tree-detail').addEventListener('click', (e) => {
+	const a = e.target.closest('[data-arch]'), b = e.target.closest('[data-back]');
+	if (a) { T[a.dataset.arch].arch = true; say(`${T[a.dataset.arch].name} foi para os arquivados`, false); tsel = ''; drawTree(); }
+	if (b) { T[b.dataset.back].arch = false; tsel = b.dataset.back; say(`${T[b.dataset.back].name} voltou`, false); drawTree(); }
+});
+drawTree();
+
+/* ---------- Importar um .env ---------- */
+const envSets = {
+	development: { NEXT_PUBLIC_SITE_URL:'http://localhost:3000', LOG_LEVEL:'debug' },
+	staging: {},
+	production: { NEXT_PUBLIC_SITE_URL:'https://aurora.example.com', LOG_LEVEL:'info', DATABASE_URL:'postgres://app:antiga@db.example.com:5432/loja' }
+};
+let envName = 'production', parsed = [];
+const looksSecret = (k) => ['SECRET','TOKEN','PASSWORD','PASSWD','PASS','KEY','PRIVATE','CREDENTIAL','AUTH','DSN','DATABASE_URL'].some((w) => k.toUpperCase().includes(w));
+function parseEnv(text) {
+	const out = [];
+	for (let line of text.split(/\r?\n/)) {
+		line = line.trim(); if (!line || line.startsWith('#')) continue;
+		line = line.replace(/^export\s+/, '');
+		const i = line.indexOf('='); if (i < 1) continue;
+		const k = line.slice(0, i).trim(); let v = line.slice(i + 1).trim();
+		if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(k)) continue;
+		if (/^(['"]).*\1$/.test(v)) v = v.slice(1, -1); else v = v.replace(/\s+#.*$/, '');
+		out.push([k, v, looksSecret(k)]);
+	}
+	return out;
+}
+function drawSeg() { $('#env-seg').innerHTML = Object.keys(envSets).map((n) => `<button type="button" data-env="${n}" aria-pressed="${n === envName}">${n}</button>`).join(''); }
+function drawEnv(done) {
+	const set = envSets[envName];
+	const rows = done ? parsed : Object.entries(set).map(([k, v]) => [k, v, looksSecret(k)]);
+	const status = (k, v) => !done ? '' : !(k in set) ? '<span class="pill">nova</span>' : set[k] === v ? '<span class="pill">igual</span>' : '<span class="pill">atualizada</span>';
+	const n = (s) => done ? parsed.filter(([k, v]) => s(k, v)).length : 0;
+	const head = done ? `${envName}: ${n((k) => !(k in set))} novas, ${n((k, v) => k in set && set[k] !== v)} atualizadas` : `${envName} hoje, antes de importar`;
+	$('#env-out').innerHTML = `<h4>${esc(head)}</h4>` + (rows.length ? rows.map(([k, v, s]) => `<div class="vr"><span class="mono key">${esc(k)}</span><span class="pills">${status(k, v)}${s ? `<span class="pill s">${ic('lock')}segredo</span>` : ''}</span><span class="mono val">${s ? MASK : esc(v)}</span></div>`).join('') : '<p class="cap">Nenhuma variável ainda. Importe o .env ao lado.</p>');
+}
+$('#env-seg').addEventListener('click', (e) => { const b = e.target.closest('[data-env]'); if (!b) return; envName = b.dataset.env; drawSeg(); drawEnv(false); });
+$('#env-go').addEventListener('click', () => {
+	parsed = parseEnv($('#env-in').value);
+	drawEnv(true);
+	const set = envSets[envName]; for (const [k, v] of parsed) set[k] = v;
+	say(`${parsed.length} variáveis importadas em ${envName}`, false);
+});
+$('#env-copy').addEventListener('click', () => { const set = envSets[envName]; copy(Object.entries(set).map(([k, v]) => `${k}=${v}`).join('\n') + '\n', `${envName} copiado como .env`, true); });
+drawSeg(); drawEnv(false);
+
+/* ---------- A barra de menus, como o painel do app ---------- */
+const items = [];
+for (const p of projects) {
+	for (const a of p.acc) items.push({ pid:p.id, kind:'acc', name:a.title, detail:a.user || a.label, user:a.user, hay:`${p.name} ${a.title} ${a.user} ${a.addr} ${a.kind === 'db' ? 'database banco' : ''}`, val:a.pass, prod:/produção/i.test(a.title) });
+	for (const e of p.envs) for (const v of e.vars) items.push({ pid:p.id, kind:'var', name:v[0], detail:e.name, hay:`${p.name} ${v[0]} ${e.name}`, val:v[1], secret:!!v[2] });
+}
+const norm = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const subtree = (id) => [id, ...kidsOf(id).flatMap((k) => subtree(k.id))];
+let mbIn = '';
+const counts = (p) => [[kidsOf(p.id).length, 'folder'], [p.acc.length, 'keyline'], [nVars(p), 'braces']].map(([n, i]) => n ? `<span class="cnt">${ic(i)}${n}</span>` : '').join('');
+function drawMb() {
+	const input = $('#mb-q'), words = norm(input.value).split(/\s+/).filter(Boolean);
+	const match = (h) => words.every((w) => norm(h).includes(w));
+	const inside = byId[mbIn], head = $('#mb-head');
+	head.hidden = !inside;
+	if (inside) head.innerHTML = `<button class="ib" type="button" data-back aria-label="Voltar">${ic('chevl')}</button>${tile(inside)}<b>${esc(inside.name)}</b><span class="ib" aria-hidden="true">${ic('window')}</span>`;
+	input.placeholder = inside ? `Buscar em ${inside.name}` : 'Buscar acesso ou variável';
+	const byName = (a, b) => a.name.localeCompare(b.name, 'pt');
+	const ps = inside ? kidsOf(inside.id).filter((p) => match(p.name)).sort(byName)
+		: words.length ? projects.filter((p) => match(p.name + ' ' + p.tags.join(' '))) : projects.filter((p) => !p.parent);
+	const scope = inside ? subtree(inside.id) : null;
+	const its = items.filter((x) => (inside ? (words.length ? scope.includes(x.pid) : x.pid === inside.id) : words.length) && match(x.hay + (x.prod ? ' production prod' : ''))).slice(0, 6);
+	let h = '';
+	if (ps.length) h += `<p class="mh">${inside ? 'Subprojetos' : 'Projetos'}</p>` + ps.map((p) => `<button class="mr" type="button" data-mp="${p.id}">${tile(p)}<span class="t"><b>${esc(p.name)}</b>${p.parent && !inside ? `<small>${esc(byId[p.parent].name)}</small>` : ''}</span>${counts(p)}${ic('chev')}</button>`).join('');
+	if (its.length) h += `<p class="mh">Acessos e variáveis</p>` + its.map((x) => { const i = items.indexOf(x);
+		return `<div class="mr"><span class="t"><b class="${x.kind === 'var' ? 'mono' : ''}">${esc(x.name)}</b><small>${inside && x.pid === inside.id ? esc(x.detail) : `${esc(byId[x.pid].name)} · ${esc(x.detail)}`}</small></span>`
+			+ (x.kind === 'acc' ? (x.user ? `<button class="ib" type="button" data-mu="${i}" aria-label="Copiar o usuário" title="Copiar o usuário">${ic('person')}</button>` : '') + `<button class="ib" type="button" data-mi="${i}" aria-label="Copiar a senha" title="Copiar a senha">${ic('keyline')}</button>`
+				: `<button class="ib" type="button" data-mi="${i}" aria-label="Copiar o valor" title="Copiar o valor">${ic('copy')}</button>`) + '</div>'; }).join('');
+	if (!h) h = '<p class="mh">Nada encontrado. A busca nunca olha o valor de um segredo.</p>';
+	$('#mb-res').innerHTML = h;
+}
+$('#mb-q').addEventListener('input', drawMb);
+$('#mb-q').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.target.value = ''; mbIn = ''; drawMb(); } });
+$('#mpanel').addEventListener('click', (e) => {
+	const b = e.target.closest('button'); if (!b) return;
+	if (b.dataset.mp) { mbIn = b.dataset.mp; $('#mb-q').value = ''; drawMb(); return; }
+	if (b.hasAttribute('data-back')) { mbIn = byId[mbIn]?.parent || ''; $('#mb-q').value = ''; drawMb(); return; }
+	if (b.dataset.mu) return copy(items[+b.dataset.mu].user, '', false);
+	if (b.dataset.mi) { const x = items[+b.dataset.mi]; return copy(x.val, '', x.kind === 'acc' || x.secret); }
+});
+const typeIn = new IntersectionObserver(([e]) => {
+	if (!e.isIntersecting) return; typeIn.disconnect();
+	if (still) return;
+	const q = $('#mb-q'), text = q.value; q.value = ''; drawMb(); $('#mpanel').classList.add('drop');
+	[...text].forEach((c, i) => setTimeout(() => { q.value += c; drawMb(); }, 700 + i * 110));
+}, { threshold:0.6 });
+typeIn.observe($('.desk'));
+$('#mb-btn').addEventListener('click', (e) => { const p = $('#mpanel'), open = p.hidden; p.hidden = !open; e.currentTarget.setAttribute('aria-expanded', open); });
+drawMb();
+
+/* ---------- Segurança: o que protege e o que não ---------- */
+for (const el of document.querySelectorAll('.ico[data-i]')) el.innerHTML = ic(el.dataset.i);
+const cases = [
+	{ q:'Alguém copia o arquivo do cofre', ok:true, t:'Não abre.', p:'Seja de um disco de backup, de uma pasta na nuvem ou de outro usuário, o arquivo sem este Mac é inútil: a chave dele está no Secure Enclave.' },
+	{ q:'Alguém usa o Mac com o cofre trancado', ok:true, t:'Pede Touch ID ou a senha do Mac.', p:'Quem exige é o Secure Enclave, não só o app. O cofre também tranca quando o Mac dorme ou a tela bloqueia.' },
+	{ q:'Você troca de Mac', ok:true, t:'Leva por um backup com senha.', p:'Exporte um backup protegido por uma senha que só você sabe e abra no Mac novo. A partir daí ele abre com o Touch ID de lá.' },
+	{ q:'Um programa malicioso com o cofre aberto', ok:false, t:'Isso o Keys não segura.', p:'Com o cofre aberto, o conteúdo está na memória do app. Um tempo de destrancado mais curto diminui essa janela.' },
+	{ q:'O Mac some, sem backup exportado', ok:false, t:'O cofre não abre em outro lugar.', p:'É o preço de não ter senha mestra. Exporte um backup de vez em quando e guarde fora do Mac.' }
+];
+let ci = 0;
+function drawCases() {
+	$('#cases').innerHTML = cases.map((c, i) => `<button class="qb" type="button" data-c="${i}" aria-pressed="${i === ci}">${esc(c.q)}${ic('chev')}</button>`).join('');
+	const c = cases[ci];
+	$('#verdict').innerHTML = `<span class="pill${c.ok ? ' s' : ''}">${c.ok ? ic('lock') + 'Protegido' : 'Não protegido'}</span><h3>${esc(c.t)}</h3><p>${esc(c.p)}</p>`;
+}
+$('#cases').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (!b) return; ci = +b.dataset.c; drawCases(); });
+drawCases();
+
+/* ---------- Gerador e revisão de senhas ---------- */
+const SETS = { up:'ABCDEFGHJKLMNPQRSTUVWXYZ', low:'abcdefghijkmnopqrstuvwxyz', dig:'23456789', sym:'!#%&()*+,-./:;<=>?@[]^_{|}~' };
+const NAMES = { up:'Maiúsculas', low:'Minúsculas', dig:'Números', sym:'Símbolos' };
+const on = { up:true, low:true, dig:true, sym:true };
+const rnd = (n) => { const a = new Uint32Array(1); const lim = 2 ** 32 - (2 ** 32 % n); do crypto.getRandomValues(a); while (a[0] >= lim); return a[0] % n; };
+const pick = (s) => s[rnd(s.length)];
+function generate(len) {
+	let sets = Object.keys(SETS).filter((k) => on[k]).map((k) => SETS[k]); if (!sets.length) sets = [SETS.low];
+	const allc = sets.join(''), c = sets.map(pick);
+	while (c.length < Math.max(len, sets.length)) c.push(pick(allc));
+	for (let i = c.length - 1; i > 0; i--) { const j = rnd(i + 1); [c[i], c[j]] = [c[j], c[i]]; }
+	return c.join('');
+}
+const pwEl = $('#pw'), lenEl = $('#pw-len');
+const newPw = () => { pwEl.textContent = generate(+lenEl.value); };
+$('#pw-opts').innerHTML = Object.keys(SETS).map((k) => `<label class="opt"><input type="checkbox" id="pw-${k}" data-k="${k}" checked>${NAMES[k]}</label>`).join('');
+$('#pw-opts').addEventListener('change', (e) => { on[e.target.dataset.k] = e.target.checked; newPw(); });
+lenEl.addEventListener('input', () => { $('#pw-len-out').textContent = lenEl.value; newPw(); });
+$('#pw-new').addEventListener('click', newPw);
+$('#pw-copy').innerHTML = ic('copy');
+$('#pw-copy').addEventListener('click', () => copy(pwEl.textContent, 'Senha copiada', true));
+newPw();
+const review = [
+	{ name:'Painel da hospedagem', why:'Fraca: 8 caracteres, só letras' },
+	{ name:'E-mail do suporte', why:'Repetida em 3 acessos' },
+	{ name:'VPS de staging', why:'Sem troca há mais de 2 anos' },
+	{ name:'Postgres antigo', why:'Apareceu em vazamentos de senhas' }
+];
+function drawRev() {
+	$('#rev').innerHTML = review.map((r, i) => `<div class="rr"><div><b>${esc(r.name)}</b><small>${esc(r.done ? 'Trocada agora por uma de ' + r.done + ' caracteres' : r.why)}</small></div>${r.done ? `<span class="done">${ic('check')}Feito</span>` : `<button class="btn q sm" type="button" data-r="${i}">Trocar</button>`}</div>`).join('');
+}
+$('#rev').addEventListener('click', (e) => { const b = e.target.closest('[data-r]'); if (!b) return; review[+b.dataset.r].done = +lenEl.value; newPw(); drawRev(); say('Senha nova gerada e guardada no acesso', false); });
+drawRev();
+
+/* ---------- Código aberto e dúvidas ---------- */
+$('#cmd-copy').addEventListener('click', () => copy($('#cmd').textContent.split('\n').filter((l) => !l.startsWith('#')).join('\n'), 'Comandos copiados', false));
+const faq = [
+	['Quanto custa?', 'Nada. O Keys é código aberto, sob a licença MIT: dá para usar, ler o código, mudar e distribuir.'],
+	['Preciso criar uma conta?', 'Não. Não existe conta nem servidor. O cofre fica no seu Mac e abre com Touch ID ou com a senha do Mac.'],
+	['Funciona no Windows, no Linux ou no iPhone?', 'Hoje, só no Mac, com macOS 26 ou mais novo, num Mac com Secure Enclave: Apple silicon, ou Intel com chip T2.'],
+	['Como instalo?', 'Ainda não há um instalador pronto. O app é montado a partir do código, com os comandos da faixa acima.'],
+	['O Keys manda alguma coisa pela internet?', 'Só a checagem de senhas vazadas, que envia os 5 primeiros caracteres do hash da senha e nunca a senha. Ela pode ser desligada nos Ajustes.'],
+	['E se eu perder o Mac?', 'Sem um backup exportado, o cofre não abre em outro lugar. Exporte um de vez em quando, com uma senha longa, e guarde fora do Mac.'],
+	['E se eu esquecer a senha do backup?', 'Ela não fica guardada em lugar nenhum, então aquele backup não abre mais. O cofre no Mac continua abrindo com Touch ID: exporte um backup novo.'],
+	['Por que no meu Mac ele se chama Chaves?', 'Num Mac em português o nome é Chaves, a palavra para as chaves e também para as chaves { } do código. Nos outros idiomas, Keys.']
+];
+$('#faq').innerHTML = faq.map(([q, a]) => `<details><summary>${esc(q)}${ic('chev')}</summary><p>${esc(a)}</p></details>`).join('');
+}
+</script>
+</body>
+</html>
