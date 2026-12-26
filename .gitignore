@@ -9,4 +9,5 @@ Resources/AppIcon.iconset/
 
 # Local tooling
 .claude/
+.wrangler/
 .DS_Store
