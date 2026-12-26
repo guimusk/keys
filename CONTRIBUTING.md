@@ -76,6 +76,31 @@ scripts/ship.sh pr                                      # title and description 
 scripts/ship.sh merge 42                                # maintainers: squash once checks pass
 ```
 
+## How main is protected
+
+`main` takes only pull requests whose two CI jobs passed, squashed, and nobody skips that, the
+maintainer included. The rule is `.github/rulesets/main.json`, and GitHub only follows it once it is
+applied. The first time:
+
+```bash
+gh api -X POST repos/guimusk/keys/rulesets --input .github/rulesets/main.json
+```
+
+To change it, edit the file in a pull request, find the rule's id, and apply the file over it:
+
+```bash
+gh api repos/guimusk/keys/rulesets --jq '.[] | "\(.id) \(.name)"'
+gh api -X PUT repos/guimusk/keys/rulesets/ID --input .github/rulesets/main.json
+```
+
+Either way, `gh api repos/guimusk/keys/rules/branches/main` lists what is in force.
+
+Renaming or removing a CI job means changing its name there too. In that case apply the file from the
+pull request's branch, once its checks pass and before merging it: the rule in force still waits for
+the old name. Other open pull requests then need `main` merged in.
+
+Actions in the workflows are pinned to a commit hash, with the version in a comment beside it.
+
 ## Reporting bugs
 
 Use the bug report template. Never paste real secrets, variable values or vault files into an

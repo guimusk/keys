@@ -124,7 +124,7 @@ case "$command" in
     # The squash commit gets the PR title and the commits' messages, minus any co-author lines.
     body="$(gh pr view "$number" --json commits --jq '.commits[] | .messageHeadline + "\n\n" + .messageBody' | strip_trailers)"
     head="$(gh pr view "$number" --json headRefName --jq .headRefName)"
-    if ! gh pr merge "$number" --squash --admin --delete-branch --subject "$title (#$number)" --body "$body"; then
+    if ! gh pr merge "$number" --squash --delete-branch --subject "$title (#$number)" --body "$body"; then
       # gh also deletes the local branch; that fails when a worktree still uses it, after the merge.
       [ "$(gh pr view "$number" --json state --jq .state)" = "MERGED" ] || fail "#$number was not merged"
       echo "ship: #$number is merged; its local branch was kept (in use by a worktree?)" >&2
