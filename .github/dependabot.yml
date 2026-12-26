@@ -4,3 +4,6 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    # A hijacked release is usually found within days: wait before proposing a new one.
+    cooldown:
+      default-days: 7
