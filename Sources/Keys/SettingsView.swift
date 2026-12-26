@@ -104,7 +104,7 @@ private struct SettingsSidebar: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("\(appName) \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")")
                     .foregroundStyle(Theme.muted)
-                Link(localized("Código-fonte no GitHub"), destination: URL(string: "https://github.com/guilhermekollet/keys")!)
+                Link(localized("Código-fonte no GitHub"), destination: URL(string: "https://github.com/guimusk/keys")!)
                     .foregroundStyle(Theme.accent)
             }
             .font(.system(size: 11.5))
