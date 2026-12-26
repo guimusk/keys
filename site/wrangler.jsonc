@@ -1,6 +1,6 @@
 {
   // The Keys site at keys.serkover.com: static files only, served by Cloudflare.
-  // Publish: npx wrangler deploy --config site/wrangler.jsonc
+  // Publish: npx wrangler@4.176.0 deploy --config site/wrangler.jsonc
   "name": "keys-site",
   "compatibility_date": "2026-12-01",
   "assets": {

@@ -57,10 +57,11 @@ function say(text, secret, icon = 'check') {
 	toast.classList.add('on');
 	tHide = setTimeout(() => toast.classList.remove('on'), secret ? 30000 : 2400);
 }
-// Como no app: um segredo copiado sai da área de transferência em 30 segundos, e o aviso diz isso.
+// O app tira um segredo copiado da área de transferência em 30 segundos. Uma página não consegue
+// (o navegador só deixa escrever com a aba em uso), então o aviso fala do app, não do que se copiou aqui.
 async function copy(text, label, secret) {
-	try { await navigator.clipboard.writeText(text); } catch (e) {}
-	say(secret ? 'Copiado. Sai da área de transferência em 30 s.' : 'Copiado', secret, 'clip');
+	try { await navigator.clipboard.writeText(text); } catch (e) { return say('Não deu para copiar', false, 'clip'); }
+	say(secret ? 'Copiado. No app, some em 30 s.' : 'Copiado', secret, 'clip');
 }
 
 /* ---------- O cofre de exemplo ---------- */
@@ -410,7 +411,8 @@ $('#pw-opts').addEventListener('change', (e) => { on[e.target.dataset.k] = e.tar
 lenEl.addEventListener('input', () => { $('#pw-len-out').textContent = lenEl.value; newPw(); });
 $('#pw-new').addEventListener('click', newPw);
 $('#pw-copy').innerHTML = ic('copy');
-$('#pw-copy').addEventListener('click', () => copy(pwEl.textContent, 'Senha copiada', true));
+// Esta senha é de verdade e fica na área de transferência: nada de prometer os 30 segundos.
+$('#pw-copy').addEventListener('click', () => copy(pwEl.textContent, 'Senha copiada', false));
 newPw();
 const review = [
 	{ name:'Painel da hospedagem', why:'Fraca: 8 caracteres, só letras' },
@@ -431,10 +433,9 @@ const faq = [
 	['Preciso criar uma conta?', 'Não. Não existe conta nem servidor. O cofre fica no seu Mac e abre com Touch ID ou com a senha do Mac.'],
 	['Funciona no Windows, no Linux ou no iPhone?', 'Hoje, só no Mac, com macOS 26 ou mais novo, num Mac com Secure Enclave: Apple silicon, ou Intel com chip T2.'],
 	['Como instalo?', 'Ainda não há um instalador pronto. O app é montado a partir do código, com os comandos da faixa acima.'],
-	['O Keys manda alguma coisa pela internet?', 'Só a checagem de senhas vazadas, que envia os 5 primeiros caracteres do hash da senha e nunca a senha. Ela pode ser desligada nos Ajustes.'],
+	['O Keys manda alguma coisa pela internet?', 'Duas coisas, e cada uma pode ser desligada nos Ajustes. A checagem de senhas vazadas envia os 5 primeiros caracteres do hash da senha, nunca a senha. E o ícone de cada site é pedido ao próprio site, nunca a um serviço de ícones, sem o resto do endereço, o usuário ou a senha.'],
 	['E se eu perder o Mac?', 'Sem um backup exportado, o cofre não abre em outro lugar. Exporte um de vez em quando, com uma senha longa, e guarde fora do Mac.'],
-	['E se eu esquecer a senha do backup?', 'Ela não fica guardada em lugar nenhum, então aquele backup não abre mais. O cofre no Mac continua abrindo com Touch ID: exporte um backup novo.'],
-	['Por que no meu Mac ele se chama Chaves?', 'Num Mac em português o nome é Chaves, a palavra para as chaves e também para as chaves { } do código. Nos outros idiomas, Keys.']
+	['E se eu esquecer a senha do backup?', 'Ela não fica guardada em lugar nenhum, então aquele backup não abre mais. O cofre no Mac continua abrindo com Touch ID: exporte um backup novo.']
 ];
 $('#faq').innerHTML = faq.map(([q, a]) => `<details><summary>${esc(q)}${ic('chev')}</summary><p>${esc(a)}</p></details>`).join('');
 }
