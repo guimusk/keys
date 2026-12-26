@@ -7,7 +7,7 @@
   passwords — encrypted on your Mac and opened with Touch ID.</p>
 
   <p>
-    <a href="https://github.com/guilhermekollet/keys/actions/workflows/ci.yml"><img src="https://github.com/guilhermekollet/keys/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+    <a href="https://github.com/guimusk/keys/actions/workflows/ci.yml"><img src="https://github.com/guimusk/keys/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b8a4f8" alt="MIT license"></a>
     <img src="https://img.shields.io/badge/macOS-26%2B-0d0d0d" alt="macOS 26+">
     <img src="https://img.shields.io/badge/Swift-6.2-F05138" alt="Swift 6.2">
@@ -223,7 +223,7 @@ See [SECURITY.md](SECURITY.md) for what this protects against, and what it doesn
 ## Getting started
 
 ```bash
-git clone https://github.com/guilhermekollet/keys.git
+git clone https://github.com/guimusk/keys.git
 cd keys
 scripts/create-signing-cert.sh   # recommended, see "Signing" below
 ./build.sh
