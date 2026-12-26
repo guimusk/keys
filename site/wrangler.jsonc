@@ -8,5 +8,8 @@
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "none"
   },
+  // Only at its own address: no copy at a workers.dev one.
+  "workers_dev": false,
+  "preview_urls": false,
   "routes": [{ "pattern": "keys.serkover.com", "custom_domain": true }]
 }
