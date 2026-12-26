@@ -111,7 +111,7 @@ describe("the vault's versions", () => {
     const phone = new TestDevice();
     advance(h, 30);
     const phoneAuth = { authorization: `Bearer ${(await logIn(h, account, phone)).json().token}` };
-    const kept = async () => (await h.db.query<{ version: string }>("SELECT version::text FROM vault_versions ORDER BY version")).map((row) => Number(row.version));
+    const kept = async () => (await h.db.query<{ version: string }>("SELECT version::text FROM vault_versions ORDER BY vault_versions.version")).map((row) => Number(row.version));
     const write = async (version: number, previous: string) => {
       const item = blob(account.accountID, account.device, version, previous);
       expect((await postBlob(item.blob)).statusCode).toBe(200);
@@ -137,6 +137,30 @@ describe("the vault's versions", () => {
     expect((await h.app.inject({ method: "POST", url: `/v1/devices/${phone.id}/remove`, headers: account.auth, payload: confirmation(h, account) })).statusCode).toBe(200);
     await write(8, previous);
     expect(await kept()).toEqual([8]);
+  });
+
+  it("go on past any number of digits, and a device far behind walks them all", async () => {
+    const phone = new TestDevice();
+    advance(h, 30);
+    const phoneAuth = { authorization: `Bearer ${(await logIn(h, account, phone)).json().token}` };
+    const hashes: string[] = [];
+    for (let version = 1; version <= 120; version++) {
+      const item = blob(account.accountID, account.device, version, hashes.at(-1) ?? zeros, 1, 64);
+      const response = await postBlob(item.blob);
+      expect(response.json()).toEqual({ head: { version, hash: item.hash, epoch: 1 } });
+      hashes.push(item.hash);
+    }
+    // The phone, as KeysCore walks: what follows the version it holds, until it reaches the head.
+    let held = { version: 0, hash: zeros };
+    for (let reads = 0; held.version < 120; reads++) {
+      expect(reads).toBeLessThan(20);
+      const read = (await h.app.inject({ method: "GET", url: `/v1/vault?after=${held.version}`, headers: phoneAuth })).json();
+      expect(read.head).toEqual({ version: 120, hash: hashes[119], epoch: 1 });
+      for (const item of read.blobs) {
+        expect(item).toMatchObject({ version: held.version + 1, previousHash: held.hash });
+        held = { version: item.version, hash: hashes[item.version - 1]! };
+      }
+    }
   });
 
   it("are read a few megabytes at a time, never past the cap", async () => {
@@ -167,5 +191,20 @@ describe("the device list", () => {
     const v2 = deviceList(account.accountID, account.device, 2, read.head.hash, 2);
     expect((await postList(v2.list)).statusCode).toBe(200);
     expect((await postList(deviceList(account.accountID, account.device, 3, v2.hash, 1).list)).statusCode).toBe(409);
+  });
+
+  it("goes on past any number of digits, its epoch with it", async () => {
+    let { hash } = (await h.app.inject({ method: "GET", url: "/v1/devices", headers: account.auth })).json().head;
+    for (let version = 2; version <= 120; version++) {
+      // A new epoch every other list, as when devices are added and removed in turn.
+      const epoch = Math.floor(version / 2);
+      const next = deviceList(account.accountID, account.device, version, hash, epoch);
+      const response = await postList(next.list);
+      expect(response.json()).toEqual({ head: { version, hash: next.hash, epoch } });
+      hash = next.hash;
+    }
+    // What is sealed under the newest key is held to that list, not to one from ten lists ago.
+    expect((await postBlob(blob(account.accountID, account.device, 1, zeros, 61).blob)).statusCode).toBe(409);
+    expect((await postBlob(blob(account.accountID, account.device, 1, zeros, 60).blob)).statusCode).toBe(200);
   });
 });

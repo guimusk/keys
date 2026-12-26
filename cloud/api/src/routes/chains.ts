@@ -124,9 +124,13 @@ export async function pruneVault(db: Db, accountID: string, headVersion: number)
   );
 }
 
+/**
+ * Where a chain stands. The order names the table's column: a bare `version` would be the text
+ * selected here, which puts 9 after 10 and would stop every chain at its tenth version.
+ */
 export async function headOf(db: Db, table: "vault_versions" | "device_lists", accountID: string): Promise<{ version: number; hash: string; epoch: number }> {
   const [row] = await db.query<{ version: string; hash: unknown; key_epoch: string }>(
-    `SELECT version::text, hash, key_epoch::text FROM ${table} WHERE account_id = $1 ORDER BY version DESC LIMIT 1`,
+    `SELECT version::text, hash, key_epoch::text FROM ${table} WHERE account_id = $1 ORDER BY ${table}.version DESC LIMIT 1`,
     [accountID],
   );
   return row
