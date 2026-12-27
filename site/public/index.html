@@ -176,6 +176,22 @@ button.hc{cursor:pointer}button.hc:hover{background:rgb(250 250 250/.09)}
 .hrev{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:12px 14px;border-radius:14px;background:rgb(250 250 250/.06);font-weight:600}
 .hrev span{margin-left:auto;font-weight:400;color:rgb(250 250 250/.6)}
 .hrev svg{width:15px;height:15px}
+/* O cursor da demonstração: a seta do macOS, que anda até cada botão e clica. */
+.pointer{position:absolute;left:0;top:0;z-index:7;width:22px;height:22px;margin:-3px 0 0 -5px;pointer-events:none;opacity:0;transition:translate .8s cubic-bezier(.5,0,.15,1),opacity .3s,scale .12s;filter:drop-shadow(0 1px 1.5px rgb(0 0 0/.55))}
+.pointer svg{position:absolute;inset:0;width:100%;height:100%;fill:#0D0D0D;stroke:#FAFAFA;stroke-width:1.3;stroke-linejoin:round}
+.pointer .beam{opacity:0;fill:none;stroke:#FAFAFA;stroke-width:1.6}
+.pointer.text .arrow{opacity:0}.pointer.text .beam{opacity:1}
+.pointer.on{opacity:1}
+.pointer.down{scale:.84}
+.pointer::after{content:"";position:absolute;left:-9px;top:-9px;width:30px;height:30px;border-radius:50%;background:rgb(250 250 250/.4);scale:0;opacity:0}
+.pointer.down::after{animation:tap .5s ease-out}
+@keyframes tap{from{scale:.3;opacity:1}to{scale:1.5;opacity:0}}
+.capline{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;flex-wrap:wrap;margin-top:14px}
+.capline .cap{margin:0}
+.tourbtn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:222px;min-height:36px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:none;color:var(--mute);font-size:13.5px;font-weight:500;white-space:nowrap;cursor:pointer;transition:color .2s,border-color .2s}
+.tourbtn:hover{color:var(--fg);border-color:color-mix(in srgb,var(--fg) 30%,transparent)}
+.tourbtn svg{width:13px;height:13px}
+.tourbtn[hidden]{display:none}
 .lock{position:absolute;inset:0;z-index:5;display:grid;place-content:center;justify-items:center;gap:6px;background:#0D0D0D;text-align:center;transition:opacity .45s,visibility .45s}
 .lock .kmark{width:34px;height:74px;margin-bottom:14px}
 .lock h3{font-size:30px}
@@ -257,7 +273,7 @@ button.hc{cursor:pointer}button.hc:hover{background:rgb(250 250 250/.09)}
 }
 
 /* Aviso de cópia */
-.toast{position:fixed;left:50%;bottom:24px;z-index:50;translate:-50% 20px;opacity:0;visibility:hidden;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 32px);padding:9px 16px 10px 14px;border-radius:999px;background:#171718;color:#FAFAFA;font-size:13px;font-weight:500;white-space:nowrap;box-shadow:inset 0 0 0 1px rgb(250 250 250/.1),0 10px 30px rgb(0 0 0/.5);transition:translate .3s cubic-bezier(.3,1.3,.5,1),opacity .25s,visibility .25s}
+.toast{pointer-events:none;position:fixed;left:50%;bottom:24px;z-index:50;translate:-50% 20px;opacity:0;visibility:hidden;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 32px);padding:9px 16px 10px 14px;border-radius:999px;background:#171718;color:#FAFAFA;font-size:13px;font-weight:500;white-space:nowrap;box-shadow:inset 0 0 0 1px rgb(250 250 250/.1),0 10px 30px rgb(0 0 0/.5);transition:translate .3s cubic-bezier(.3,1.3,.5,1),opacity .25s,visibility .25s}
 .toast.on{translate:-50% 0;opacity:1;visibility:visible}
 .toast svg{width:14px;height:14px;color:rgb(250 250 250/.75)}
 .toast span{overflow:hidden;text-overflow:ellipsis}
@@ -498,7 +514,7 @@ footer.band{padding-block:48px}
 					<span class="tbtns"><button type="button" id="tid-pass">Usar Senha…</button><button type="button" id="tid-cancel">Cancelar</button></span>
 				</div>
 			</div>
-			<p class="cap">Cofre de exemplo, o mesmo que vem no app para testes, com projetos e valores inventados. Nada sai desta página.</p>
+			<div class="capline"><p class="cap">Cofre de exemplo, o mesmo que vem no app para testes, com projetos e valores inventados. Nada sai desta página.</p><button class="tourbtn" type="button" id="tour-btn" hidden></button></div>
 		</div>
 	</section>
 
