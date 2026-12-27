@@ -37,6 +37,8 @@ const P = {
 	clip:'<rect x="6" y="4.5" width="12" height="16.5" rx="2"/><path d="M9.5 4.5V3h5v1.5M9.5 10h5M9.5 14h5"/>',
 	chevl:'<path d="m15 6-6 6 6 6"/>',
 	window:'<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 9h18"/>',
+	pause:'<path d="M8 5v14M16 5v14"/>',
+	play:'<path d="M7 4.5v15l12-7.5Z"/>',
 	shield:'<path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z"/><path d="m9 12 2 2 4-4"/>',
 	refresh:'<path d="M20 11a8 8 0 0 0-14.3-4.9M4 13a8 8 0 0 0 14.3 4.9"/><path d="M5.5 2.5v3.8h3.8M18.5 21.5v-3.8h-3.8"/>'
 };
@@ -53,14 +55,16 @@ const toast = $('#toast');
 let tHide = 0;
 function say(text, secret, icon = 'check') {
 	clearTimeout(tHide);
+	toast.setAttribute('aria-live', copy.quiet ? 'off' : 'polite');
 	toast.innerHTML = ic(icon) + `<span>${esc(text)}</span>` + (secret ? '<u class="run" style="animation-duration:30s"></u>' : '');
 	toast.classList.add('on');
-	tHide = setTimeout(() => toast.classList.remove('on'), secret ? 30000 : 2400);
+	// O da demonstração sai logo: quem segue lendo a página não copiou nada.
+	tHide = setTimeout(() => toast.classList.remove('on'), secret && !copy.quiet ? 30000 : 2400);
 }
 // O app tira um segredo copiado da área de transferência em 30 segundos. Uma página não consegue
 // (o navegador só deixa escrever com a aba em uso), então o aviso fala do app, não do que se copiou aqui.
 async function copy(text, label, secret) {
-	try { await navigator.clipboard.writeText(text); } catch (e) { return say('Não deu para copiar', false, 'clip'); }
+	if (!copy.quiet) try { await navigator.clipboard.writeText(text); } catch (e) { return say('Não deu para copiar', false, 'clip'); }
 	say(secret ? 'Copiado. No app, some em 30 s.' : 'Copiado', secret, 'clip');
 }
 
@@ -84,7 +88,7 @@ const projects = [
 	{ id:'site', name:'Site institucional', icon:'globe', t:'#8CC4F7', summary:'Astro, publicado no GitHub Pages.', tags:['astro'], folder:'', when:'mês passado', ctx:[], acc:[], envs:[], links:[] }
 ];
 const byId = Object.fromEntries(projects.map((p) => [p.id, p]));
-const S = { cur:'loja', chip:'all', q:'', show:{} };
+const S = { cur:'home', chip:'all', q:'', show:{} };
 const kidsOf = (id) => projects.filter((x) => x.parent === id);
 const nVars = (p) => p.envs.reduce((s, e) => s + e.vars.length, 0);
 const tile = (p) => `<span class="tile" style="--t:${p.t}">${ic(p.icon)}</span>`;
@@ -117,7 +121,20 @@ function home() {
 	$('#app-body').innerHTML = `<div class="hgrid"><div class="hc wide"><small>${hi}</small><b>${projects.length} projetos, ${nAcc} acessos e ${nVar} variáveis</b></div><div class="hc"><small>Sem senha</small><span class="meta">Todos com senha</span></div><div class="hc warn"><small>Sem contexto</small><big>${noCtx}</big><small style="color:rgb(250 250 250/.6)">${noCtx === 1 ? 'projeto' : 'projetos'}</small></div><div class="hrev">${ic('shield')}Revisão de senhas<span>Tudo em ordem</span></div>${projects.map(card).join('')}</div>`;
 	$('#bar-name').textContent = 'Início';
 }
+// Numa tela estreita a fileira de abas rola para o lado: traz a aba para dentro dela. Diz se precisou rolar.
+function reveal(chip, behavior = 'auto') {
+	const row = chip?.closest('.chips');
+	if (!row) return false;
+	const v = row.getBoundingClientRect(), r = chip.getBoundingClientRect();
+	if (r.left >= v.left && r.right <= v.right) return false;
+	row.scrollTo({ left: row.scrollLeft + r.left - v.left - (v.width - r.width) / 2, behavior });
+	return true;
+}
 function body() {
+	page();
+	reveal($('#app-body .chip[aria-pressed="true"]'));
+}
+function page() {
 	if (S.cur === 'home') return home();
 	const p = byId[S.cur], words = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
 	const hit = (...f) => words.every((w) => f.join(' ').toLowerCase().includes(w));
@@ -181,11 +198,11 @@ unlockBtn.innerHTML = ic('finger') + 'Destrancar com Touch ID';
 unlockBtn.classList.add('sm');
 $('#lock-btn').innerHTML = ic('lock');
 const tid = $('#tid'), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-let seq = [], autoT = 0, inView = false, declined = false;
+let seq = [], autoT = 0, inView = false, declined = false, byItself = false, mine = false;
 const at = (ms, f) => seq.push(setTimeout(f, still ? Math.min(ms, 300) : ms));
 const stop = () => { seq.forEach(clearTimeout); seq = []; };
 function ask() {
-	if (lock.hidden || tid.classList.contains('on')) return;
+	if (lock.hidden || lock.classList.contains('out') || tid.classList.contains('on')) return;
 	stop(); clearTimeout(autoT);
 	$('#tid-fp').hidden = false; $('#tid-pwd').hidden = true; $('#tid-p').textContent = 'Toque no Touch ID ou digite sua senha para permitir.';
 	tid.className = 'tid on';
@@ -196,28 +213,183 @@ function opened() {
 	at(260, () => {
 		tid.className = 'tid';
 		lock.classList.add('out');
-		at(380, () => { lock.hidden = true; lock.classList.remove('out'); render(true); });
+		at(380, () => {
+			lock.hidden = true; lock.classList.remove('out');
+			const demo = byItself && !mine && !still; byItself = false;
+			// Cada volta da demonstração recomeça do Início.
+			if (demo) { S.cur = 'home'; S.chip = 'all'; S.q = ''; S.show = {}; }
+			render(true);
+			if (demo) tour.start();
+		});
 	});
 }
 function relock() {
-	stop(); tid.className = 'tid'; lock.hidden = false; declined = false;
+	stop(); tid.className = 'tid'; lock.classList.remove('out'); lock.hidden = false; declined = false;
 	const k = lock.querySelector('.kmark'); k.classList.remove('drop'); void k.offsetWidth; k.classList.add('drop');
 	S.show = {}; body(); arm();
 }
-function arm() { clearTimeout(autoT); if (inView && !lock.hidden && !declined) autoT = setTimeout(ask, 3000); }
-unlockBtn.addEventListener('click', () => { declined = false; ask(); });
-$('#tid-cancel').addEventListener('click', () => { stop(); tid.className = 'tid'; declined = true; unlockBtn.focus({ preventScroll:true }); });
+// O cofre sempre reabre sozinho; a demonstração só vem junto enquanto ninguém usou a janela.
+function arm() { clearTimeout(autoT); if (inView && !lock.hidden && !declined && !tid.classList.contains('on')) autoT = setTimeout(() => { byItself = !mine; ask(); }, 3000); }
+unlockBtn.addEventListener('click', () => { declined = false; byItself = false; ask(); });
+$('#tid-cancel').addEventListener('click', () => { stop(); tid.className = 'tid'; declined = true; byItself = false; unlockBtn.focus({ preventScroll:true }); });
 $('#tid-pass').addEventListener('click', () => {
-	stop(); tid.classList.remove('read');
+	stop(); byItself = false; tid.classList.remove('read');
 	$('#tid-fp').hidden = true; $('#tid-pwd').hidden = false; $('#tid-p').textContent = 'Digite sua senha para permitir.';
 	const dots = $('#tid-dots'); dots.textContent = '';
 	for (let i = 1; i <= 9; i++) at(160 + i * 95, () => { dots.textContent = '•'.repeat(i); });
 	at(1400, opened);
 });
-$('#lock-btn').addEventListener('click', () => { relock(); unlockBtn.focus({ preventScroll:true }); });
-const seeApp = new IntersectionObserver(([e]) => { inView = e.isIntersecting; if (inView) arm(); else clearTimeout(autoT); }, { threshold:0.55 });
+$('#lock-btn').addEventListener('click', (e) => { relock(); if (e.isTrusted) unlockBtn.focus({ preventScroll:true }); });
+// Na tela quer dizer 55% do que cabe: num celular deitado a janela inteira nunca cabe (72 é a barra do topo).
+const seeApp = new IntersectionObserver(([e]) => {
+	const seen = e.intersectionRect.height >= .55 * Math.min(e.boundingClientRect.height, innerHeight - 72);
+	if (seen === inView) return;
+	inView = seen;
+	if (seen) arm(); else clearTimeout(autoT);
+}, { threshold: Array.from({ length:21 }, (_, i) => i / 20) });
 seeApp.observe(app);
 render();
+
+/* ---------- A demonstração que se apresenta sozinha ---------- */
+// Depois que o cofre abre sozinho, um cursor percorre o app como alguém voltando a um projeto: abre a Loja Aurora,
+// lê o contexto, mostra e copia o .env de produção, busca o banco e copia a senha, e tranca de novo. O Touch ID
+// volta 3 s depois e tudo recomeça. Só anda com a janela na tela. Quem usa a janela fica com ela: a demonstração para
+// e só volta pelo botão.
+const tour = (() => {
+	const pointer = document.createElement('span');
+	pointer.className = 'pointer'; pointer.setAttribute('aria-hidden', 'true');
+	pointer.innerHTML = '<svg class="arrow" viewBox="0 0 24 24"><path d="M5.5 3v16.2l4.3-4.1 2.8 6.4 2.7-1.2-2.8-6.3h5.9Z"/></svg><svg class="beam" viewBox="0 0 24 24"><path d="M9 4c1.6 0 3 .6 3 2v12c0 1.4-1.4 2-3 2M15 4c-1.6 0-3 .6-3 2v12c0 1.4 1.4 2 3 2M10 12h4"/></svg>';
+	app.append(pointer);
+	const btn = $('#tour-btn');
+	// live: uma volta em andamento. looping: entre uma volta e outra, com o cofre trancado pela própria demonstração.
+	let run = 0, live = false, paused = false, looping = false, typed = false;
+	class Stop extends Error {}
+	const nap = async (ms, id) => {
+		for (let left = ms; left > 0;) {
+			if (id !== run) throw new Stop();
+			await new Promise((r) => setTimeout(r, 40));
+			if (!paused && inView && !document.hidden) left -= 40;
+		}
+		if (id !== run) throw new Stop();
+	};
+	const point = (el) => {
+		const a = app.getBoundingClientRect(), b = el.getBoundingClientRect();
+		return [b.left - a.left + Math.min(b.width * .5, 60), b.top - a.top + b.height * .55];
+	};
+	async function go(sel, id) {
+		const el = app.querySelector(sel);
+		if (!el) throw new Stop();
+		const box = $('#app-body');
+		if (box.contains(el)) {
+			const b = box.getBoundingClientRect(), r = el.getBoundingClientRect();
+			if (r.top < b.top + 12 || r.bottom > b.bottom - 12) { box.scrollTo({ top: box.scrollTop + r.top - b.top - b.height * .35, behavior: 'smooth' }); await nap(650, id); }
+		}
+		if (reveal(el, 'smooth')) await nap(450, id);
+		const [x, y] = point(el);
+		pointer.style.translate = `${x}px ${y}px`;
+		await nap(850, id);
+		return el;
+	}
+	async function press(sel, id, after = 500) {
+		const el = await go(sel, id);
+		pointer.classList.add('down');
+		await nap(130, id);
+		pointer.classList.remove('down');
+		// Só este clique não mexe na área de transferência: quem copia algo no resto da página copia de verdade.
+		copy.quiet = true;
+		try { el.click(); } finally { copy.quiet = false; }
+		await nap(after, id);
+	}
+	async function write(text, id) {
+		pointer.classList.add('text'); typed = true;
+		for (let i = 1; i <= text.length; i++) { S.q = text.slice(0, i); body(); await nap(120, id); }
+		pointer.classList.remove('text');
+		await nap(500, id);
+	}
+	async function story(id) {
+		$('#app-body').scrollTop = 0;
+		pointer.style.transition = 'none';
+		pointer.style.translate = `${app.clientWidth * .62}px ${app.clientHeight * .8}px`;
+		void pointer.offsetWidth; pointer.style.transition = '';
+		pointer.classList.add('on');
+		await nap(700, id);
+		await press('button.hc[data-p="loja"]', id, 900);       // abre a Loja Aurora pelo Início
+		await press('[data-chip="ctx"]', id, 400);              // como rodar, deploy, onde está o quê
+		await go('pre.ctxt', id); await nap(1800, id);
+		await press('[data-chip="var"]', id, 700);              // as variáveis por ambiente
+		await press('[data-eye="lojaproduction"]', id, 1500);   // mostra os segredos de produção
+		await press('[data-eye="lojaproduction"]', id, 300);    // e esconde de novo
+		await press('[data-env="loja|production"]', id, 1800);  // copia o production inteiro como .env
+		await press('[data-chip="all"]', id, 400);
+		await go('#app-q', id); await write('postgres', id);    // busca o banco
+		await press('[data-cp]', id, 2000);                     // copia a senha, que some em 30 s
+		S.q = '';
+		await press('#lock-btn', id, 200);                      // tranca; o Touch ID volta em 3 s
+		pointer.classList.remove('on');
+	}
+	function draw() {
+		const running = (live || looping) && !paused;
+		btn.hidden = still;
+		btn.innerHTML = running ? ic('pause') + 'Pausar a demonstração' : ic('play') + (live ? 'Continuar a demonstração' : 'Ver a demonstração');
+	}
+	function start() {
+		const id = ++run;
+		live = looping = true; paused = false; draw();
+		story(id).catch((e) => { if (id === run) looping = false; if (!(e instanceof Stop)) throw e; }).finally(() => { if (id === run) { live = false; typed = false; pointer.classList.remove('on', 'down', 'text'); draw(); } });
+	}
+	function end(type) {
+		if (!live) return;
+		run++; live = paused = looping = false;
+		pointer.classList.remove('on', 'down', 'text');
+		draw();
+		if (typed) { typed = false; S.q = ''; tidy(type); }
+	}
+	// A busca que a demonstração digitava sai junto, mas só depois do gesto que a interrompeu: redesenhar a lista antes
+	// trocaria o botão debaixo do dedo, e o clique cairia em outro.
+	function tidy(type) {
+		const once = new AbortController(), opt = { signal: once.signal };
+		const clean = () => {
+			if (once.signal.aborted) return;
+			once.abort();
+			if (!lock.hidden || S.q) return;
+			const name = (el) => el.id || el.getAttribute('aria-label') || el.textContent;
+			const had = document.activeElement, box = $('#app-body'), key = box.contains(had) ? name(had) : '';
+			body();
+			if (key) [...box.querySelectorAll('button, input')].find((el) => name(el) === key)?.focus({ preventScroll:true });
+		};
+		if (type === 'wheel') return clean();
+		if (type === 'focusin') setTimeout(clean, 800);
+		addEventListener('click', clean, opt);
+		addEventListener('pointercancel', clean, opt);
+		addEventListener('pointerup', () => setTimeout(clean, 400), opt);
+		addEventListener('keyup', () => setTimeout(clean, 0), opt);
+	}
+	// Quem mexe na janela aberta assume o app ali mesmo.
+	for (const type of ['pointerdown', 'wheel', 'keydown']) app.addEventListener(type, (e) => { if (e.isTrusted && lock.hidden) end(type); }, { capture:true, passive:true });
+	// E quem clicou, teclou ou entrou nela pelo teclado fica com ela. Rolar a página por cima não conta.
+	const take = () => { mine = true; if (live) return end('focusin'); looping = false; draw(); };
+	for (const type of ['click', 'keydown']) app.addEventListener(type, (e) => { if (e.isTrusted) take(); }, { capture:true });
+	app.addEventListener('focusin', (e) => { if (!app.contains(e.relatedTarget)) take(); });
+	btn.addEventListener('click', () => {
+		// Entre duas voltas, pausar é não começar a próxima.
+		if (looping && !lock.hidden) {
+			run++; live = paused = looping = byItself = false; declined = true;
+			stop(); clearTimeout(autoT); tid.className = 'tid'; lock.classList.remove('out');
+			pointer.classList.remove('on', 'down', 'text');
+			draw(); return;
+		}
+		if (live) { paused = !paused; draw(); if (paused || inView) return; }
+		// A demonstração só anda com a janela na tela: o botão fica embaixo dela, então traz a janela de volta.
+		const r = app.getBoundingClientRect();
+		if (r.top < 0 || r.bottom > innerHeight) app.scrollIntoView({ block: r.height < innerHeight ? 'center' : 'start', behavior: still ? 'auto' : 'smooth' });
+		if (live) return;
+		mine = false;
+		if (!lock.hidden) { byItself = true; declined = false; ask(); return; }
+		S.cur = 'home'; S.chip = 'all'; S.q = ''; S.show = {}; render(); start();
+	});
+	draw();
+	return { start };
+})();
 
 /* ---------- Meses depois, chega um bug ---------- */
 const L = byId.loja;
