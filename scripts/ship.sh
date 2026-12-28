@@ -53,6 +53,11 @@ current_branch() {
   git rev-parse --abbrev-ref HEAD
 }
 
+# The folder of the worktree that has a branch checked out, or nothing.
+worktree_using() {
+  git for-each-ref --format='%(worktreepath)' "refs/heads/$1"
+}
+
 require_feature_branch() {
   local branch
   branch="$(current_branch)"
@@ -124,19 +129,43 @@ case "$command" in
     # The squash commit gets the PR title and the commits' messages, minus any co-author lines.
     body="$(gh pr view "$number" --json commits --jq '.commits[] | .messageHeadline + "\n\n" + .messageBody' | strip_trailers)"
     head="$(gh pr view "$number" --json headRefName --jq .headRefName)"
-    if ! gh pr merge "$number" --squash --delete-branch --subject "$title (#$number)" --body "$body"; then
-      # gh also deletes the local branch; that fails when a worktree still uses it, after the merge.
-      [ "$(gh pr view "$number" --json state --jq .state)" = "MERGED" ] || fail "#$number was not merged"
-      echo "ship: #$number is merged; its local branch was kept (in use by a worktree?)" >&2
+    head_commit="$(gh pr view "$number" --json headRefOid --jq .headRefOid)"
+    is_fork="$(gh pr view "$number" --json isCrossRepository --jq .isCrossRepository)"
+    # gh must not delete the branch: since 2.105.0 that also removes the worktree that has it checked
+    # out, with its ignored files. "=false" also keeps gh from offering it when the PR was already
+    # merged. The branch is cleaned up below, and worktrees are never removed.
+    gh pr merge "$number" --squash --delete-branch=false --subject "$title (#$number)" --body "$body" || true
+    [ "$(gh pr view "$number" --json state --jq .state)" = "MERGED" ] || fail "#$number was not merged"
+    # A fork's branch isn't ours to delete, and GitHub may have deleted this one already. The lease
+    # keeps a branch that got new commits after the pull request.
+    if [ "$is_fork" = "false" ] && git ls-remote --exit-code origin "refs/heads/$head" >/dev/null; then
+      git push -q --force-with-lease="refs/heads/$head:$head_commit" origin --delete "refs/heads/$head" ||
+        echo "ship: kept $head on GitHub; if it has nothing new, delete it there" >&2
     fi
     # Leave whatever branch you're working on alone: only move to main if you were on the merged
-    # branch (or on main already); otherwise just bring the local main up to date.
-    if [ "$(current_branch)" = "$head" ] || [ "$(current_branch)" = "main" ]; then
+    # branch (or on main already); otherwise just bring the local main up to date. Git refuses both
+    # when another worktree has main checked out.
+    main_worktree="$(worktree_using main)"
+    if [ "$(current_branch)" != "main" ] && [ -n "$main_worktree" ]; then
+      echo "ship: main was not updated, because $main_worktree has it checked out; run git pull --ff-only there"
+    elif [ "$(current_branch)" = "$head" ] || [ "$(current_branch)" = "main" ]; then
       git switch main
       git pull --ff-only
     else
       git fetch -q origin main:main
       echo "ship: main is up to date; you're still on $(current_branch)"
+    fi
+    # The local branch goes only when no worktree uses it and the PR had all its commits. A fork's
+    # branch may only share its name with a local one, so that one stays.
+    if [ "$is_fork" = "false" ] && git show-ref --verify --quiet "refs/heads/$head"; then
+      head_worktree="$(worktree_using "$head")"
+      if [ -n "$head_worktree" ]; then
+        echo "ship: kept the local branch $head and the worktree that uses it: $head_worktree"
+      elif ! git merge-base --is-ancestor "refs/heads/$head" "$head_commit" 2>/dev/null; then
+        echo "ship: kept the local branch $head, which may have commits that #$number didn't"
+      else
+        git branch -D "$head" || echo "ship: kept the local branch $head" >&2
+      fi
     fi
     ;;
 
