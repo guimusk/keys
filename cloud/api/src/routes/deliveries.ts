@@ -5,7 +5,7 @@ import type { Db } from "../db.js";
 import { type ChainHead, type Delivery, deliverySignedBytes, loginProofSchema, uuidString } from "../formats.js";
 import { Purpose, verifySigned } from "../signatures.js";
 import { checkProof } from "./account.js";
-import { checkQuota, listChain, pageQuery, readPage } from "./chains.js";
+import { checkQuota, extraRoom, listChain, pageQuery, readPage } from "./chains.js";
 
 /**
  * The keys a rotation sent each device that stays (`rotation.ts`), sealed for it alone: the server
@@ -47,7 +47,7 @@ export function recipientsOf(deliveries: Delivery[], session: Session, list: Cha
 export async function replaceDeliveries(db: Db, ctx: Context, accountID: string, deliveries: Delivery[]): Promise<void> {
   await db.query("DELETE FROM deliveries WHERE account_id = $1", [accountID]);
   const bodies = deliveries.map((delivery) => JSON.stringify(delivery));
-  await checkQuota(db, ctx, accountID, bodies.reduce((total, text) => total + text.length, 0), true);
+  await checkQuota(db, ctx, accountID, bodies.reduce((total, text) => total + text.length, 0), extraRoom.rotation);
   for (const [i, text] of bodies.entries()) {
     await db.query("INSERT INTO deliveries (account_id, recipient_id, size, body, created_at) VALUES ($1, $2, $3, $4, $5)", [
       accountID, deliveries[i]!.recipientID.toLowerCase(), text.length, text, ctx.now(),

@@ -26,8 +26,9 @@ change is a `/3`, with a way to read `/2`.
 | The server keeps a version's signed header when its contents go | A device new or far behind always finds the chain whole | To do |
 | The device list names the recovery kit, and says what each device may do: the app, or later a browser | Whoever lost every Mac gets a new one trusted with the kit, and that is the only list it can sign | In |
 | Removing a device, the new key and the vault under it go in one write | A crash halfway locks nobody out | In |
-| A removal can go around a device list nobody can open | A trusted device in the wrong hands can add one, and would block its own removal | To do |
+| A removal can go around what no device takes: a list nobody can open, or a version by a device nobody trusts | A device in the wrong hands can add one, and would block its own removal | In |
 | The recovery kit can confirm a removal, and set a new authenticator | The phone that was lost often had the authenticator | In |
+| What is sealed can be written only one way | Swift and JavaScript read a name given twice differently, so one list could say one thing to the app and another to the web vault | To do |
 | A receipt signed by each device after a rotation | "Removed" is shown on the devices' word, not the server's | To do |
 | A lowest format accepted, which only goes up | A hostile server can't serve an older, weaker format | To do |
 
@@ -116,11 +117,54 @@ all:
   device's side could keep it there, going on with what the device writes. The honest devices then
   part from it for good, and the receipts are to give that away.
 
+## When something no device takes gets in
+
+The server can't tell a list that opens from one that doesn't, nor who is trusted. A stolen Mac,
+unlocked, can add a list that every other device refuses. A device that signed in and was never
+trusted can add a version of the vault. What comes next has to follow on from it, so nobody could
+write again, and the device that did it couldn't be removed.
+
+```
+list 1 ◄── version 1 ◄── list 2 (nobody can open it) ◄── version 2
+                    ◄── list 2 (the removal, from the last good point) ◄── version 2
+```
+
+- **A removal can follow on from the last point every device takes.** What came after it goes in the
+  same write, and the chains go on with nothing missing. So no device learns to skip anything, and
+  what they accept is as strict as it was.
+- **Every device refuses the same things,** once it has read all there is. The checks look at what
+  was written, never at a clock or at something one device alone knows. A new Mac starts at the
+  version its newest list names, so the others take that list's word for it too. So no device that
+  stays holds what goes. If one app is wrong about it, the server stops it when the writer stays,
+  and any device that had taken it finds out at once.
+- **Whoever sent it leaves,** even if it signed with the recovery kit. The server refuses anything
+  else, so nobody who stays loses what they wrote.
+- **It is for what a device wrote, and only that.** A gap or two histories can only come from the
+  server, and no removal answers that. A format the app doesn't know means the app is out of date.
+  That is why a new kind of device needs a new number for the format: an older app would otherwise
+  take a good list for a bad one.
+- **A device that writes again and again** to stay ahead of its removal is first forgotten by the
+  server, with the password and a code. That ends its sessions, and it can't sign in again.
+- **It doesn't undo a removal.** A change of keys is not gone around, by anyone.
+- **The sheet and a new Mac are enough,** when the stolen one was the only one. The kit's list that
+  gets the new Mac trusted and the removal go in one write. The kit's list may name one device more
+  and weigh a quarter more than any other, so nobody without the sheet can fill the list to keep the
+  new Mac out.
+- **There is a point to go back to.** The server keeps the newest version that every device holds,
+  and each one that a list since the last change of keys names, even once there are later ones. So
+  adding a list nobody opens and then writing on doesn't drop the version before it, even when the
+  stolen Mac is the only one. A new Mac may still find a gap on its way there, until the server
+  keeps the signed headers of what it dropped (still to do, in the first table).
+- **A stolen Mac can fill the account only until it is removed.** A removal may go a quarter past the
+  quota. The lists since the last change of keys may take only an eighth of it, because lists are
+  never dropped.
+
 ## When the authenticator is lost
 
 The recovery kit stands in for its code in two things: confirming one removal, and setting a new
 authenticator. Whoever lost only the authenticator needs the second alone. Whoever lost every device
-sets a new authenticator, signs in on a new Mac, gets it trusted with the kit, and removes the rest.
+sets a new authenticator and signs in on a new Mac. The kit gets that Mac trusted, and it removes the
+rest, in the same write.
 
 - **Never in place of the password.** The sheet has the account secret key and the recovery key, so
   with the password it is now all it takes to get into the account, with no authenticator. That is
@@ -171,6 +215,12 @@ sets a new authenticator, signs in on a new Mac, gets it trusted with the kit, a
 - **A wait of some days before the kit's new authenticator counts,** so the owner could stop someone
   with the sheet and the password. It would leave a stolen phone in the account meanwhile, and
   nothing tells the owner yet. To weigh again once the server can write to them.
+- **Leaving what no device takes in the chain, and teaching devices to skip it.** The server would
+  never drop anything, but every device, the web vault too, would need rules for what may be
+  skipped, and one wrong rule there hides a removal. Going back needs none.
+- **Letting a removal go back past whatever the removed device wrote,** without saying where the
+  chains stood. It would win any race, but the others may already hold something good it wrote, and
+  would be left with a history of their own. Stopping that device first does the same without that.
 - **The kit as one more device in the list.** Each rule about devices would need its exception for
   the kit, and one forgotten would let a sheet of paper write the vault.
 

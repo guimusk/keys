@@ -77,7 +77,7 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
         await db.query("INSERT INTO devices (account_id, device_id, signing_key) VALUES ($1, $2, $3)", [body.accountID, device.deviceID, device.signingKey]);
         await storeEnvelopes(db, body.accountID, body.envelopes);
         const text = JSON.stringify(list);
-        await db.query("INSERT INTO device_lists (account_id, version, hash, key_epoch, size, body) VALUES ($1, 1, $2, 1, $3, $4)", [body.accountID, deviceListHash(list), text.length, text]);
+        await db.query("INSERT INTO device_lists (account_id, version, hash, key_epoch, sender_id, other_version, size, body) VALUES ($1, 1, $2, 1, $3, 0, $4, $5)", [body.accountID, deviceListHash(list), device.deviceID, text.length, text]);
         await db.query("DELETE FROM signups WHERE account_id = $1", [body.accountID]);
         return startSession(db, ctx, body.accountID, device.deviceID);
       });
@@ -171,9 +171,10 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
   });
 
   /**
-   * Forgets a device that signed in and was never trusted with the keys, with the password and the
-   * authenticator again: its sessions end, and nothing it signs is taken any more. (One that holds
-   * the keys leaves by a rotation, which changes them: `rotation.ts`.)
+   * Forgets a device, with the password and the authenticator again: its sessions end, and nothing
+   * it signs is taken any more. That is all it takes for one that signed in and was never trusted
+   * with the keys. One that holds them leaves by a rotation, which changes them (`rotation.ts`):
+   * forgetting it first only stops it from writing meanwhile.
    */
   app.post("/devices/:id/remove", authLimit, async (request) => {
     const session = requireSession(request);

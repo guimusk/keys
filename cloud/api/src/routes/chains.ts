@@ -61,8 +61,8 @@ export async function chainRoutes(app: FastifyInstance, ctx: Context): Promise<v
       const session = requireSession(request);
       const query = parse(pageQuery, request.query);
       const page = await readPage(ctx.db, chain, session.accountID, query);
-      // Asking for what follows N says this device holds N (never past the head): older vault
-      // versions every device has gone past can go.
+      // Asking for what follows N says this device holds N (never past the head): the vault
+      // versions before what every device holds can go.
       if (chain.table === "vault_versions") {
         await ctx.db.query("UPDATE devices SET vault_seen = GREATEST(vault_seen, $3) WHERE account_id = $1 AND device_id = $2", [
           session.accountID, session.deviceID, Math.min(query.after, page.head.version),
@@ -103,10 +103,12 @@ export async function readPage(db: Db, chain: Chain, accountID: string, { after,
  * refuses it. It must be the next one and name where the other chain stands (`checkNext`), at its
  * list's epoch for the vault; and be signed by the device whose session sends it with the key it
  * proved at sign-in. A list may be signed by the account's recovery kit instead (a new device,
- * signed in, getting itself trusted). It keeps the epoch and the kit, or, as part of a rotation
- * and only there (`rotating`), has the next epoch and another kit, which the kit can't sign.
+ * signed in, getting itself trusted). It keeps the epoch and the kit, or, as a rotation's own and
+ * only there (`rotating`), has the next epoch and another kit, which the kit can't sign. (A
+ * rotation may bring a list before its own: `adding`.)
  */
-export async function append(db: Db, ctx: Context, session: Session, chain: Chain, item: Blob | DeviceList, rotating = false): Promise<ChainHead> {
+export async function append(db: Db, ctx: Context, session: Session, chain: Chain, item: Blob | DeviceList, part?: "adding" | "rotating"): Promise<ChainHead> {
+  const rotating = part === "rotating";
   const link = chain.link(item as never);
   if (link.accountID.toLowerCase() !== session.accountID) throw new Refusal(400, "otherAccount");
   const kit = link.kit && (await kitOf(db, session.accountID));
@@ -126,10 +128,11 @@ export async function append(db: Db, ctx: Context, session: Session, chain: Chai
   // (The head goes too once this one replaces it; refused, the transaction puts it all back.)
   if (chain.table === "vault_versions") await pruneVault(db, session.accountID, link.version);
   const text = JSON.stringify(item);
-  await checkQuota(db, ctx, session.accountID, text.length, rotating || byKit);
+  if (kit && !part) await checkListRoom(db, ctx, session.accountID, head.epoch, text.length, byKit);
+  await checkQuota(db, ctx, session.accountID, text.length, part ? extraRoom.rotation : byKit ? extraRoom.kit : 0);
   const hash = sha256(link.signedBytes);
-  await db.query(`INSERT INTO ${chain.table} (account_id, version, hash, key_epoch, size, body) VALUES ($1, $2, $3, $4, $5, $6)`, [
-    session.accountID, link.version, hash, link.epoch, text.length, text,
+  await db.query(`INSERT INTO ${chain.table} (account_id, version, hash, key_epoch, sender_id, other_version, size, body) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, [
+    session.accountID, link.version, hash, link.epoch, session.deviceID, link.other.version, text.length, text,
   ]);
   // The device that wrote it holds it.
   if (chain.table === "vault_versions") {
@@ -155,14 +158,19 @@ export async function checkNext(db: Db, accountID: string, chain: Chain, item: B
 }
 
 /**
- * Drops the vault versions no device needs any more: those every registered device has gone past
- * (a device walks only what follows the version it holds), never the head. A device that never
- * comes back holds them until it is removed.
+ * Drops the vault versions no device needs any more: those before the one every registered device
+ * holds or has gone past (a device walks only what follows it), never the head. That one stays: it
+ * is where a rotation goes back to when no device takes what came after. So may be any that a list
+ * since the last change of keys names, which stay too: a stolen device that is the only one left
+ * can't write until the last good one goes. A device that never comes back holds them all until it
+ * is removed.
  */
 async function pruneVault(db: Db, accountID: string, headVersion: number): Promise<void> {
   await db.query(
     `DELETE FROM vault_versions WHERE account_id = $1 AND version < $2
-       AND version <= (SELECT COALESCE(min(vault_seen), 0) FROM devices WHERE account_id = $1)`,
+       AND version < (SELECT COALESCE(min(vault_seen), 0) FROM devices WHERE account_id = $1)
+       AND version NOT IN (SELECT other_version FROM device_lists WHERE account_id = $1
+         AND key_epoch = (SELECT max(key_epoch) FROM device_lists WHERE account_id = $1))`,
     [accountID, headVersion],
   );
 }
@@ -188,17 +196,32 @@ export async function kitOf(db: Db, accountID: string): Promise<RecoveryKit | un
 }
 
 /**
- * Refuses what would take the account past its quota (call inside a transaction holding the
- * account). A rotation may go a quarter past it, and so may a list the recovery kit signs: a device
- * that filled the account can still be removed, whoever else is far behind, and by someone who
- * lost every device and first has to get a new one trusted.
+ * How far past its quota an account may go, as a part of it. A device that filled it can still be
+ * removed, whoever else is far behind. And someone who lost every device can still get a new one
+ * trusted, with room left for the removal even if a stolen one has the recovery kit too.
  */
-export async function checkQuota(db: Db, ctx: Context, accountID: string, adding: number, extra = false): Promise<void> {
+export const extraRoom = { rotation: 1 / 4, kit: 1 / 32 };
+
+/** How much of the quota the lists since the last change of keys may take, rotations aside. */
+const listRoom = 1 / 8;
+
+/**
+ * Refuses a device list once those since the last change of keys fill their part of the quota.
+ * Lists are never dropped, since a new device reads them all: without this, a stolen device could
+ * leave the account full of them, with no room for the vault even once it is removed.
+ */
+async function checkListRoom(db: Db, ctx: Context, accountID: string, epoch: number, adding: number, byKit: boolean): Promise<void> {
+  const [row] = await db.query<{ used: string }>("SELECT COALESCE(sum(size), 0)::text AS used FROM device_lists WHERE account_id = $1 AND key_epoch = $2", [accountID, epoch]);
+  if (Number(row!.used) + adding > ctx.config.quotaBytes * (listRoom + (byKit ? extraRoom.kit : 0))) throw new Refusal(413, "quotaReached");
+}
+
+/** Refuses what would take the account past its quota, and `extra` of it (`extraRoom`). Call inside a transaction holding the account. */
+export async function checkQuota(db: Db, ctx: Context, accountID: string, adding: number, extra: number): Promise<void> {
   const [row] = await db.query<{ used: string }>(
     `SELECT (COALESCE((SELECT sum(size) FROM vault_versions WHERE account_id = $1), 0)
            + COALESCE((SELECT sum(size) FROM device_lists WHERE account_id = $1), 0)
            + COALESCE((SELECT sum(size) FROM deliveries WHERE account_id = $1), 0))::text AS used`,
     [accountID],
   );
-  if (Number(row?.used ?? 0) + adding > ctx.config.quotaBytes * (extra ? 1.25 : 1)) throw new Refusal(413, "quotaReached");
+  if (Number(row?.used ?? 0) + adding > ctx.config.quotaBytes * (1 + extra)) throw new Refusal(413, "quotaReached");
 }

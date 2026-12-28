@@ -127,8 +127,8 @@ export function envelopes(accountID: string, serverSalt: string, keyEpoch = 1) {
 
 export const start: ChainHead = { version: 0, hash: zeros, epoch: 0 };
 
-export function deviceList(accountID: string, signer: TestDevice, version = 1, previousHash = zeros, keyEpoch = 1, { vault = start, signerID = signer.id, kit = new TestKit().record } = {}) {
-  const list = { format: "keys-cloud-devices/2", accountID: upper(accountID), version, previousHash, keyEpoch, vault, kit, signerID: upper(signerID), sealed: b64(200, version), signature: "" };
+export function deviceList(accountID: string, signer: TestDevice, version = 1, previousHash = zeros, keyEpoch = 1, { vault = start, signerID = signer.id, kit = new TestKit().record, size = 200 } = {}) {
+  const list = { format: "keys-cloud-devices/2", accountID: upper(accountID), version, previousHash, keyEpoch, vault, kit, signerID: upper(signerID), sealed: b64(size, version), signature: "" };
   list.signature = signer.sign(Purpose.deviceList, deviceListSignedBytes(list as never));
   return { list, hash: deviceListHash(list as never).toString("base64") };
 }
@@ -152,16 +152,19 @@ export function delivery(accountID: string, sender: TestDevice, recipientID: str
 
 /**
  * What `account`'s device writes to remove whoever isn't in `staying`, from where the chains
- * stand (`list`, `vault`): the rotation, and where it leaves them.
+ * stand (`list`, `vault`): the rotation, and where it leaves them. With `adding`, the kit's list
+ * that gets `account`'s device trusted comes before.
  */
-export function rotation(account: Account, options: { staying?: TestDevice[]; list?: ChainHead; vault?: ChainHead; epoch?: number; kit?: RecoveryKit; signer?: TestDevice; newLoginSecret?: string; size?: number } = {}) {
-  const { staying = [], list = account.list, vault = start, epoch = list.epoch + 1, kit = new TestKit().record, signer = account.device, newLoginSecret = random(32).toString("base64"), size = 4096 + 28 } = options;
-  const next = deviceList(account.accountID, signer, list.version + 1, list.hash, epoch, { vault, kit });
-  const listHead = { version: list.version + 1, hash: next.hash, epoch };
+export function rotation(account: Account, options: { staying?: TestDevice[]; list?: ChainHead; vault?: ChainHead; epoch?: number; kit?: RecoveryKit; signer?: TestDevice; newLoginSecret?: string; size?: number; adding?: TestKit } = {}) {
+  const { staying = [], list = account.list, vault = start, epoch = list.epoch + 1, kit = new TestKit().record, signer = account.device, newLoginSecret = random(32).toString("base64"), size = 4096 + 28, adding } = options;
+  const added = adding && deviceList(account.accountID, adding, list.version + 1, list.hash, list.epoch, { vault, kit: adding.record });
+  const last = added ? { version: list.version + 1, hash: added.hash } : list;
+  const next = deviceList(account.accountID, signer, last.version + 1, last.hash, epoch, { vault, kit });
+  const listHead = { version: last.version + 1, hash: next.hash, epoch };
   const version = blob(account, vault.version + 1, vault.hash, { list: listHead, size });
   return {
     rotation: {
-      list: next.list, blob: version.blob, envelopes: envelopes(account.accountID, account.serverSalt, epoch), loginSecret: account.loginSecret, newLoginSecret,
+      ...(added && { adding: added.list }), list: next.list, blob: version.blob, envelopes: envelopes(account.accountID, account.serverSalt, epoch), loginSecret: account.loginSecret, newLoginSecret,
       deliveries: [account.device, ...staying].map((device) => delivery(account.accountID, account.device, device.id, listHead)),
     },
     list: listHead, vault: { version: vault.version + 1, hash: version.hash, epoch },
@@ -169,9 +172,9 @@ export function rotation(account: Account, options: { staying?: TestDevice[]; li
 }
 
 /** Sends a rotation with a fresh code, and signs in with its login secret from then on if it's taken. */
-export async function rotate(h: Harness, account: Account, body: Record<string, unknown> & { newLoginSecret: string }, auth = account.auth) {
+export async function rotate(h: Harness, account: Account, body: Record<string, unknown> & { newLoginSecret: string }, auth = account.auth, around?: { list: ChainHead; vault: ChainHead }) {
   advance(h, 30);
-  const response = await h.app.inject({ method: "POST", url: "/v1/rotation", headers: auth, payload: { rotation: body, totpCode: codeFor(account.totpURI, h.clock.now) } });
+  const response = await h.app.inject({ method: "POST", url: "/v1/rotation", headers: auth, payload: { rotation: body, around, totpCode: codeFor(account.totpURI, h.clock.now) } });
   if (response.statusCode === 200) account.loginSecret = body.newLoginSecret;
   return response;
 }

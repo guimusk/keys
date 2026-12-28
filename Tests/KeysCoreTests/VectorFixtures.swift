@@ -41,6 +41,20 @@ private struct Vectors: Codable {
     /// whoever sends it puts in the one its seed gives at the time.
     struct AuthenticatorCase: Codable { var change: AuthenticatorChange; var uri: String }
 
+    /// The Mac, stolen, writes a list that drops the other one and keeps the key, which no device
+    /// takes. The person has the sheet and a new Mac, which signs in, goes around that list, gets
+    /// itself trusted with the kit and removes the rest, all in one write.
+    struct AroundCase: Codable {
+        var refused: DeviceList
+        var seen: AccountReading.Seen
+        var login: LoginProof
+        var rotation: KeyRotation
+        var kit: KitProof
+        var vaultKey: Data
+        var contents: String
+        var devices: DeviceListContents
+    }
+
     var note = "Written by KeysCore (KEYS_WRITE_VECTORS=1 scripts/test.sh --filter VectorTests), read by its tests and the API's. Every key here is a throwaway."
     var account: Account
     var keys: Keys
@@ -50,6 +64,7 @@ private struct Vectors: Codable {
     var deliveries: [DeliveryCase]
     var authenticator: AuthenticatorCase
     var rotation: RotationCase
+    var around: AroundCase
 }
 
 private let vectorsFile = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../cloud/vectors/vectors.json").standardized
@@ -58,7 +73,8 @@ let writingVectors = ProcessInfo.processInfo.environment["KEYS_WRITE_VECTORS"] !
 
 /// Writes the vectors anew: an account signing up on one Mac, the first version of its vault, a
 /// second device added, the keys sent to it, a second version, a third device added with the
-/// recovery kit, a new authenticator set with it, and the third device removed with it.
+/// recovery kit, a new authenticator set with it, the third device removed with it, and a new Mac
+/// going around what the first one, stolen, wrote last.
 func writeVectors() throws {
     let date = Date(timeIntervalSince1970: 1_798_329_600)
     let accountID = UUID(), vaultKey = VaultKey(), secretKey = AccountSecretKey(), recovery = RecoveryKey()
@@ -86,6 +102,13 @@ func writeVectors() throws {
     let held = AccountState(accountID: accountID, vaultKey: vaultKey, secretKey: secretKey, list: s3, vault: v2.head)
     let removed = try KeyRotation.make(removing: [new.id], from: held, vault: Data(last.utf8), password: password, serverSalt: serverSalt, iterations: iterations, sheet: sheet, device: mac.signer, at: date.addingTimeInterval(120))
 
+    let stolen = try forgedList(DeviceListContents(devices: [record(mac, "Mac de casa")], retiredKeys: removed.held.list.contents.retiredKeys), with: removed.held.vaultKey, accountID: accountID, after: removed.held.list, vault: removed.held.vault, signer: mac.signer)
+    let found = try AccountReading.read(lists: [l1, l2, l3, removed.rotation.list, stolen], versions: [v2.link, removed.rotation.blob.link], with: removed.held.vaultKey, accountID: accountID)
+    let newest = PairedDevice(), nextSheet = RecoverySheet(), after = #"{"projects":[{"name":"Blog"}]}"#
+    let adding = try DeviceList.adding(record(newest, "Mac de volta"), with: sheet.recovery, vaultKey: removed.held.vaultKey, accountID: accountID, after: found.lists[3], vault: found.vault)
+    let back = AccountState(accountID: accountID, vaultKey: removed.held.vaultKey, secretKey: sheet.secretKey, list: try adding.open(with: removed.held.vaultKey, accountID: accountID, after: found.lists[3]), vault: found.vault)
+    let around = try KeyRotation.make(removing: [mac.id, other.id], adding: adding, from: back, vault: Data(after.utf8), password: password, serverSalt: serverSalt, iterations: iterations, sheet: nextSheet, device: newest.signer, at: date.addingTimeInterval(180))
+
     let payload = KeyDelivery.Payload(secretKey: secretKey, vaultKey: vaultKey)
     let loginSecret = try MasterPassword.derive(password, secretKey: secretKey, accountID: accountID, serverSalt: serverSalt, iterations: iterations).loginSecret
     let authenticator = NewAuthenticator(), email = "pessoa@example.com"
@@ -111,7 +134,11 @@ func writeVectors() throws {
             change: try AuthenticatorChange(authenticator, email: email, loginSecret: loginSecret, newCode: "000000", recovery: recovery, accountID: accountID, at: date.addingTimeInterval(90)),
             uri: authenticator.uri(email: email)
         ),
-        rotation: .init(rotation: removed.rotation, kit: try recovery.confirm(removed.rotation, at: date.addingTimeInterval(90)), vaultKey: removed.held.vaultKey.rawRepresentation, secretKey: sheet.secretKey.text, recoveryKey: sheet.recovery.text, contents: last, devices: removed.held.list.contents)
+        rotation: .init(rotation: removed.rotation, kit: try recovery.confirm(removed.rotation, at: date.addingTimeInterval(90)), vaultKey: removed.held.vaultKey.rawRepresentation, secretKey: sheet.secretKey.text, recoveryKey: sheet.recovery.text, contents: last, devices: removed.held.list.contents),
+        around: .init(
+            refused: stolen, seen: found.seen, login: try LoginProof(signer: newest.signer, accountID: accountID, at: date.addingTimeInterval(150)), rotation: around.rotation,
+            kit: try sheet.recovery.confirm(around.rotation, at: date.addingTimeInterval(150)), vaultKey: around.held.vaultKey.rawRepresentation, contents: after, devices: around.held.list.contents
+        )
     )
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -188,6 +215,16 @@ func vectorMismatches() -> [String] {
         check("what the kit confirms") {
             let change = all.authenticator.change
             return recovery.confirmed(sent, with: after.kit) && change.isConfirmed(by: recovery, accountID: id) && NewAuthenticator(seed: change.seed).uri(email: change.email) == all.authenticator.uri
+        }
+        check("the way around a list no device takes") {
+            guard let sheet = RecoveryKey(after.recoveryKey), let adding = all.around.rotation.adding else { return false }
+            let lists = all.deviceLists.map(\.list) + [sent.list], versions = all.blobs.map(\.blob.link) + [sent.blob.link]
+            let read = try AccountReading.read(lists: lists + [all.around.refused], versions: versions, with: newKey, accountID: id)
+            guard read.refused == .init(item: .list, version: 5, writer: .device(all.account.login.deviceID), failure: .rotationRequired), read.vault == sent.blob.head, read.seen == all.around.seen else { return false }
+            let blob = all.around.rotation.blob, lastKey = try VaultKey(rawRepresentation: all.around.vaultKey, epoch: 3)
+            let anew = try AccountReading.read(lists: lists + [adding, all.around.rotation.list], versions: versions + [blob.link], with: lastKey, accountID: id)
+            return try anew.refused == nil && anew.vault == blob.head && anew.lists.last?.contents == all.around.devices && all.around.login.isValid(accountID: id) && sheet.confirmed(all.around.rotation, with: all.around.kit)
+                && blob.open(with: lastKey, accountID: id, lists: anew.lists, after: read.vault) == Data(all.around.contents.utf8)
         }
         if [all.envelopes.count, all.deviceLists.count, all.blobs.count, all.deliveries.count] != [3, 3, 2, 1] { mismatches.append("vectors missing") }
     } catch {
