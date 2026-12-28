@@ -9,6 +9,7 @@ import { authenticatorRoutes } from "./routes/authenticator.js";
 import { chainRoutes } from "./routes/chains.js";
 import { deliveryRoutes } from "./routes/deliveries.js";
 import { pairingRoutes } from "./routes/pairing.js";
+import { receiptRoutes } from "./routes/receipts.js";
 import { rotationRoutes } from "./routes/rotation.js";
 
 export interface Context {
@@ -129,6 +130,7 @@ export async function buildApp(context: Omit<Context, "totpBox"> & { logger?: bo
     await chainRoutes(v1, ctx);
     await deliveryRoutes(v1, ctx);
     await pairingRoutes(v1, ctx);
+    await receiptRoutes(v1, ctx);
     await rotationRoutes(v1, ctx);
   }, { prefix: "/v1" });
 

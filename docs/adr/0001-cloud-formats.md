@@ -29,7 +29,7 @@ change is a `/3`, with a way to read `/2`.
 | A removal can go around what no device takes: a list nobody can open, or a version by a device nobody trusts | A device in the wrong hands can add one, and would block its own removal | In |
 | The recovery kit can confirm a removal, and set a new authenticator | The phone that was lost often had the authenticator | In |
 | What is sealed can be written only one way | Swift and JavaScript read a name given twice differently, so one list could say one thing to the app and another to the web vault | To do |
-| A receipt signed by each device after a rotation | "Removed" is shown on the devices' word, not the server's | To do |
+| A receipt signed by each device after a rotation | "Removed" is shown on the devices' word, not the server's | In |
 | A lowest format accepted, which only goes up | A hostile server can't serve an older, weaker format | To do |
 
 A label inside a derivation or a signature (`keys-cloud/password-wrap/2`) has a number of its own,
@@ -58,8 +58,8 @@ list 1 ◄── version 1 ◄── list 2 (removes the phone) ◄── versio
   writing is a compare-and-swap over both. Whoever comes second reads what it missed and writes
   again.
 
-This doesn't catch a server that simply stops showing a device anything new. The receipts are for
-that.
+This doesn't catch a server that simply stops showing a device anything new. The others see it from
+the receipts, or from there being none.
 
 ## Who may sign what
 
@@ -115,7 +115,36 @@ all:
 - A browser is sent the vault key alone, never the account secret key.
 - **A device that hasn't read the removal still trusts the device removed.** A server on that
   device's side could keep it there, going on with what the device writes. The honest devices then
-  part from it for good, and the receipts are to give that away.
+  part from it for good, and the receipts give that away.
+
+## Who knows a device was removed
+
+"Removed" on the Mac that did it says only that the server took it. Each of the others trusts the
+device removed until it reads that, and the server decides when. So each app signs how far it has
+read, the list and the version of the vault, and the others read what it signed.
+
+| What an app's receipt says | What it means |
+|---|---|
+| A list since the last change of keys, one this device has too | When it signed, it trusted none of the devices removed |
+| An older one, or there is none | It may be off, or the server may be keeping it in the dark |
+| A list or version this device has another of, by the same number, or a version that can't follow on from this device's lists | The server showed the two different things |
+
+- **The server can't make one up, only keep one back.** So the person sees which of their devices
+  never confirmed, and can go and look at it. That is all a receipt can do: a device that is off
+  and one kept in the dark look the same from afar.
+- **It names the list by its hash, and counts only if this device has that very list.** The device
+  removed can change the keys too, for whoever still trusts it. That list can have the same number
+  and the same epoch.
+- **It names the vault's version as well,** which shows two devices kept apart with nobody removed.
+  It also shows that there is more to read: if a receipt names what the server says isn't there,
+  the server is hiding it from whoever is looking, not from the device that signed.
+- **It says what was, not what is.** A device put back from a backup made before the removal trusts
+  the removed one again until it catches up, and a server could go on showing its receipt.
+- **It takes no session.** A device whose session ended collects its new keys without one, and says
+  so the same way. Its signature is all there is to check.
+- **A browser gives none.** Its code comes from the server each time, so its word would be the
+  server's.
+- **Its date is the device's word,** and shown, never trusted. What counts is what it names.
 
 ## When something no device takes gets in
 
@@ -263,6 +292,10 @@ rest, in the same write.
 - **Keeping what some device hasn't read yet,** as the server first did. It took a Mac's word for how
   far it had read, a Mac left in a drawer filled the account, and one that kept up let the good
   versions go.
+- **Taking a new version of the vault for a receipt,** since each names the list it was written
+  under. It proves as much, but a device that only reads writes none, and may never.
+- **Holding back "removed" until every device confirms.** One in a drawer would hold it for months,
+  and the keys have changed for good either way. The app says who hasn't, instead.
 - **The kit as one more device in the list.** Each rule about devices would need its exception for
   the kit, and one forgotten would let a sheet of paper write the vault.
 

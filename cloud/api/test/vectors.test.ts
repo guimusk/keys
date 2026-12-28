@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { canonicalBase64, random, SecretBox } from "../src/crypto.js";
-import { type Blob, blobSchema, deliverySchema, deliverySignedBytes, type DeviceList, deviceListHash, deviceListSchema, deviceListSignedBytes, envelopeMethod, envelopeSchema, rotationSchema, vaultLinkHash, vaultLinkSignedBytes } from "../src/formats.js";
+import { type Blob, blobSchema, deliverySchema, deliverySignedBytes, type DeviceList, deviceListHash, deviceListSchema, deviceListSignedBytes, envelopeMethod, envelopeSchema, receiptSchema, receiptSignedBytes, rotationSchema, vaultLinkHash, vaultLinkSignedBytes } from "../src/formats.js";
 import { Purpose, verifySigned } from "../src/signatures.js";
 import { totpCode, totpURI } from "../src/totp.js";
 import { advance, type Harness, harness, secretsKey } from "./helpers.js";
@@ -43,6 +43,8 @@ describe("what KeysCore sealed and signed", () => {
       [Purpose.deviceList, deviceListSignedBytes(removed.list), removed.list.signature, signingKey],
       ...removed.deliveries.map((sent): Signed => [Purpose.keyDelivery, deliverySignedBytes(sent), sent.signature, signingKey]),
     ];
+    const receipt = receiptSchema.parse(removal.receipt);
+    signed.push([Purpose.receipt, receiptSignedBytes(receipt), receipt.signature, signingKey]);
     expect(lists.map((list) => list.signerID === list.kit.kitID)).toEqual([false, false, true]);
     for (const [purpose, data, signature, key] of signed) {
       expect(verifySigned(purpose, data, bytes(signature), key)).toBe(true);
@@ -152,6 +154,11 @@ describe("a sign-up, a removal and a way back as the app makes them", () => {
       list: { version: 4, hash: deviceListHash(removed.list).toString("base64"), epoch: 2 }, vault: { version: 3, hash: vaultLinkHash(removed.blob.link).toString("base64"), epoch: 2 }, removed: [gone.deviceID.toLowerCase()],
     });
 
+    // The Mac says it read all that.
+    const receipts = async (token: string) => (await h.app.inject({ method: "GET", url: "/v1/receipts", headers: { authorization: `Bearer ${token}` } })).json().receipts;
+    expect(await write("/v1/receipts", { receipt: removal.receipt })).toEqual({ ok: true });
+    expect(await receipts(finish.json().token)).toEqual([removal.receipt]);
+
     // The Mac, stolen, writes a list no device takes, and nobody could write after it. A new Mac
     // signs in, and goes around it with the sheet.
     const { refused, seen, login, rotation, kit } = vectors.around;
@@ -166,5 +173,6 @@ describe("a sign-up, a removal and a way back as the app makes them", () => {
       list: { version: 6, hash: deviceListHash(back.list).toString("base64"), epoch: 3 }, vault: { version: 4, hash: vaultLinkHash(back.blob.link).toString("base64"), epoch: 3 },
       removed: expect.arrayContaining([account.login.deviceID.toLowerCase(), vectors.deviceLists[2].contents.devices[1].deviceID.toLowerCase()]),
     });
+    expect(await receipts(entered.json().token)).toEqual([]);
   });
 });

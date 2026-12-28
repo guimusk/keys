@@ -31,7 +31,7 @@ const post = (url: string, payload: object, auth = account.auth) => h.app.inject
 /** Everything the server holds of the account, but what trying a code leaves behind. */
 async function everything(): Promise<Record<string, unknown>> {
   const tables = {
-    accounts: "encode(login_salt || login_hash, 'hex') AS login", devices: "device_id", sessions: "id",
+    accounts: "encode(login_salt || login_hash, 'hex') AS login", devices: "device_id, receipt", sessions: "id",
     envelopes: "body", vault_versions: "body, sealed", device_lists: "body", deliveries: "body",
   };
   const held: Record<string, unknown> = {};

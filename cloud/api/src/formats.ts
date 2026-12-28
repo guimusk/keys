@@ -82,6 +82,18 @@ export const deliverySchema = z.object({
 });
 export type Delivery = z.infer<typeof deliverySchema>;
 
+/** `ReadReceipt`: how far a device has read both chains, signed whole (nothing in it is sealed). */
+export const receiptSchema = z.object({
+  format: z.literal("keys-cloud-receipt/2"),
+  accountID: uuid,
+  deviceID: uuid,
+  list: chainHead,
+  vault: chainHead,
+  createdAtMillis: z.number().int().min(Number.MIN_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
+  signature: b64(64, 64),
+}).refine((receipt) => receipt.list.version > 0, "list");
+export type Receipt = z.infer<typeof receiptSchema>;
+
 const method = z.union([
   z.object({ password: z.object({ serverSalt: b64(16, 64), iterations: z.number().int().min(600_000).max(10_000_000) }) }).strict(),
   z.object({ recoveryKey: z.object({ salt: b64(16, 64) }) }).strict(),
@@ -174,6 +186,11 @@ export function deliverySignedBytes(delivery: Delivery): Buffer {
     canonicalBase64(delivery.ephemeralKey) ?? Buffer.alloc(0),
   ]);
   return signed(bound, sealedHash(delivery.sealed));
+}
+
+/** `ReadReceipt.signedBytes`. */
+export function receiptSignedBytes(receipt: Receipt): Buffer {
+  return Buffer.from([receipt.format, receipt.accountID.toLowerCase(), receipt.deviceID.toLowerCase(), headText(receipt.list), headText(receipt.vault), receipt.createdAtMillis].join("|"), "utf8");
 }
 
 /** `VaultLink.head.hash`: SHA-256 of the signed bytes. */

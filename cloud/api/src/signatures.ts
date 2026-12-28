@@ -11,6 +11,8 @@ export const Purpose = {
   /** The recovery kit in place of an authenticator code. */
   kitRotation: "keys-cloud/sign/kit-rotation/1",
   authenticator: "keys-cloud/sign/authenticator/1",
+  /** How far a device has read (`ReadReceipt`). */
+  receipt: "keys-cloud/sign/receipt/1",
 } as const;
 
 /** A P256 public key from its X9.63 bytes (65, uncompressed), or null if it isn't a point on the curve. */

@@ -6,6 +6,7 @@ import { kitRotationStatement, Purpose } from "../signatures.js";
 import { holdPassed, kitFactor, newLogin, replaceEnvelopes, secondFactor } from "./account.js";
 import { append, checkNext, headOf, listChain, vaultChain } from "./chains.js";
 import { recipientsOf, replaceDeliveries } from "./deliveries.js";
+import { forgetReceiptsAfter } from "./receipts.js";
 
 /** Each begins the count of what lists and links may take again (`chains.ts`), and nothing frees what came before: this bounds it. */
 const rotationsPerDay = 10;
@@ -125,4 +126,5 @@ const sameHead = (a: ChainHead, b: ChainHead): boolean => a.version === b.versio
 async function goBack(db: Db, accountID: string, point: Point): Promise<void> {
   await db.query("DELETE FROM device_lists WHERE account_id = $1 AND version > $2", [accountID, point.list]);
   await db.query("DELETE FROM vault_versions WHERE account_id = $1 AND version > $2", [accountID, point.vault]);
+  await forgetReceiptsAfter(db, accountID, point);
 }

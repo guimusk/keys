@@ -1,6 +1,6 @@
 /**
  * The schema, one entry per migration (never edited once shipped: add the next one). The server
- * holds what devices seal (versions, device lists, envelopes, deliveries) as the JSON they sent,
+ * holds what devices seal (versions, device lists, envelopes, deliveries, receipts) as the JSON they sent,
  * with the few header fields it checks the chain with pulled out beside it, and each device's
  * public signing key, which everything it writes must be signed with.
  */
@@ -40,6 +40,10 @@ export const migrations: string[][] = [
       device_id uuid NOT NULL,
       signing_key bytea NOT NULL,
       added_at timestamptz NOT NULL DEFAULT now(),
+      -- How far it has read, in its own signed word: the last it sent, and what puts them in order.
+      receipt text,
+      receipt_list bigint,
+      receipt_vault bigint,
       PRIMARY KEY (account_id, device_id),
       UNIQUE (account_id, signing_key)
     )`,
