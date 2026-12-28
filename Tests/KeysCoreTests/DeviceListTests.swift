@@ -67,9 +67,17 @@ struct DeviceListTests {
         #expect(deviceList(.anchoredElsewhere) == "forked")
     }
 
-    @Test func aNewDeviceStartsFromTheListsCheckpoint() {
-        #expect(readFromCheckpoint(fork: false) == "v2")
-        #expect(readFromCheckpoint(fork: true) == "forked")
+    @Test func aNewDeviceReadsTheVaultFromTheVersionItsListNames() {
+        #expect(readFromTheListsVersion(fork: false) == "v1, v2")
+        #expect(readFromTheListsVersion(fork: true) == "forked")
+    }
+
+    @Test func theVaultVersionAListNamesOnlyMovesOn() {
+        #expect(deviceList(.vaultMovesOn) == "1 devices, v3")
+        #expect(deviceList(.firstListAfterAVersion) == "unknownFormat")
+        #expect(deviceList(.vaultGoesBack) == "rolledBack")
+        #expect(deviceList(.vaultForked) == "forked")
+        #expect(deviceList(.vaultUnderALaterKey) == "unknownFormat")
     }
 }
 

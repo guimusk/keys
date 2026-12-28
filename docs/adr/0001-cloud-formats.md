@@ -21,8 +21,9 @@ change is a `/3`, with a way to read `/2`.
 |---|---|---|
 | AES-256-GCM instead of ChaCha20-Poly1305 | Every browser has it in WebCrypto: no cryptography library in the page, and keys the page can use but not export | In |
 | The password's salt is the account's (its id and the salt the server keeps), without the email | The app made up a salt of its own, which the server refuses: no sign-up could have worked. And changing the email no longer means deriving everything again | In |
-| Signatures cover the content's hash, not the content | A device that is far behind checks the chain without downloading every old vault | To do |
-| Each vault version names the device list it was written under | The server can't hide that a device was removed | To do |
+| Signatures cover the content's hash, not the content | A device that is far behind can check the chain without downloading every old vault | In |
+| Each vault version names the device list it was written under, and each list the newest vault version | Both chains have one order that everyone can check: a removed device can't add a version after it left, and the next version gives away a server that hides the removal | In |
+| The server keeps a version's signed header when its contents go | A device new or far behind always finds the chain whole | To do |
 | Roles in the device list: Mac, recovery kit, later a browser | The kit can add a device and do nothing else | To do |
 | Removing a device, the new key and the vault under it go in one write | A crash halfway locks nobody out | To do |
 | A receipt signed by each device after a rotation | "Removed" is shown on the devices' word, not the server's | To do |
@@ -30,6 +31,32 @@ change is a `/3`, with a way to read `/2`.
 
 A label inside a derivation or a signature (`keys-cloud/password-wrap/2`) has a number of its own,
 which goes up only when what it names changes. So some still say `/1`.
+
+## How the two chains fit together
+
+A vault version names the list in force, and a list names the vault's newest version when it was
+written. So a version has exactly one list it can name: the newest whose vault version comes before
+it.
+
+```
+list 1 ◄── version 1 ◄── list 2 (removes the phone) ◄── version 2
+```
+
+- **A version naming a list already replaced is refused.** A removed device, with the key it kept
+  and a server that takes what it writes, still can't add a version, nor swap one from before it
+  left: the list that removed it names the last version there was, and through it all the others.
+- **A version naming a list a device hasn't read** tells it to read the lists first. A server that
+  says there is none is caught.
+- **What a device wrote while trusted stays good** after it is removed: it is checked against the
+  list of its time, not today's.
+- **A new device starts from the version its list names**, instead of trusting the first one the
+  server shows.
+- The server takes a version or a list only when what it names is where the other chain stands, so
+  writing is a compare-and-swap over both. Whoever comes second reads what it missed and writes
+  again.
+
+This doesn't catch a server that simply stops showing a device anything new. The receipts are for
+that.
 
 ## What was weighed
 
@@ -43,6 +70,9 @@ which goes up only when what it names changes. So some still say `/1`.
 - **A salt from the email**, as in the first format. It guards against one salt being handed to
   many accounts, which the account's id already does, and the account secret key (128 random bits
   the server never sees) makes precomputing guesses useless either way.
+- **Checking versions against today's list**, as the first format did. A device catching up would
+  refuse what a device since removed wrote in good faith, and nothing would tell a version slipped
+  in after the removal from one written before.
 
 ## Consequences
 

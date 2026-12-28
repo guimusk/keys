@@ -63,28 +63,19 @@ public struct RetiredKey: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// What a device list says, once opened: the devices trusted, the vault version a device newly
-/// added starts from, and the keys of earlier epochs.
+/// What a device list says, once opened: the devices trusted, and the keys of earlier epochs.
 public struct DeviceListContents: Codable, Equatable, Sendable {
     public var devices: [DeviceRecord]
-    /// A version of the vault the writer had accepted when writing the list; nil before any.
-    public var checkpoint: ChainHead?
     public var retiredKeys: [RetiredKey]
 
-    public init(devices: [DeviceRecord], checkpoint: ChainHead?, retiredKeys: [RetiredKey] = []) {
+    public init(devices: [DeviceRecord], retiredKeys: [RetiredKey] = []) {
         self.devices = devices
-        self.checkpoint = checkpoint
         self.retiredKeys = retiredKeys
     }
 
-    /// The signing keys by device, as `CloudBlob` checks them (all valid: `open` refuses a list
-    /// with a key that doesn't parse).
-    public var trustedDevices: [UUID: P256.Signing.PublicKey] {
-        var keys: [UUID: P256.Signing.PublicKey] = [:]
-        for device in devices {
-            if let key = try? P256.Signing.PublicKey(x963Representation: device.signingKey) { keys[device.deviceID] = key }
-        }
-        return keys
+    /// The signing key of a device listed, or nil: whose signatures count.
+    public func signingKey(of deviceID: UUID) -> P256.Signing.PublicKey? {
+        devices.first { $0.deviceID == deviceID }.flatMap { try? P256.Signing.PublicKey(x963Representation: $0.signingKey) }
     }
 
     /// The vault key of `epoch`, from the retired keys (or nil).
@@ -111,8 +102,9 @@ public struct DeviceListContents: Codable, Equatable, Sendable {
 
 /// A device list as the server stores it: sealed under the vault key (which the server lacks, so
 /// it can neither read nor forge one), signed by a device already trusted, and chained like the
-/// vault's versions. Removing a device (or changing one's keys) requires the next key epoch, so
-/// what's written after it left is sealed under a key it never had.
+/// vault's versions, whose newest it names (see `VaultLink`). Removing a device (or changing one's
+/// keys) requires the next key epoch, so what's written after it left is sealed under a key it
+/// never had.
 ///
 /// A device reads lists only through `walk` (or `open`, one at a time, under the key it holds), so
 /// where it ends up is always a list sealed under its own key: as long as that key is the current
@@ -129,40 +121,47 @@ public struct DeviceList: Codable, Equatable, Sendable {
     public var version: UInt64
     public var previousHash: Data
     public var keyEpoch: UInt32
+    /// The vault's newest version when this was written (`start` before any): those after it name
+    /// this list or a later one, and a new device reads the vault from it.
+    public var vault: ChainHead
     public var signerID: UUID
     public var sealed: Data
     public var signature: Data
 
     var header: Data {
-        Data("\(format)|\(accountID.uuidString.lowercased())|\(version)|\(previousHash.base64EncodedString())|\(keyEpoch)|\(signerID.uuidString.lowercased())".utf8)
+        Data("\(format)|\(accountID.uuidString.lowercased())|\(version)|\(previousHash.base64EncodedString())|\(keyEpoch)|\(vault.text)|\(signerID.uuidString.lowercased())".utf8)
     }
 
-    var signedBytes: Data { header + Data("|".utf8) + sealed }
+    var signedBytes: Data { KeysCore.signedBytes(header, sealing: sealed) }
 
     public var head: ChainHead { ChainHead(version: version, hash: Data(SHA256.hash(data: signedBytes)), epoch: keyEpoch) }
 
-    /// What a device keeps of the list it last accepted: where its chain stands, and what it said.
+    /// What a device keeps of a list it accepted: where its chain stood, the vault version it was
+    /// written at, and what it said.
     public struct State: Codable, Equatable, Sendable {
         public let head: ChainHead
+        public let vault: ChainHead
         public let contents: DeviceListContents
 
-        public init(head: ChainHead, contents: DeviceListContents) {
+        public init(head: ChainHead, vault: ChainHead, contents: DeviceListContents) {
             self.head = head
+            self.vault = vault
             self.contents = contents
         }
     }
 
-    /// Writes `contents` as the list after `previous` (nil for the account's first list), signed
-    /// by `signer`, who must be in `previous` (or, for the first, in `contents`). A rotation (the
-    /// next epoch) must carry the earlier retired keys and add the previous epoch's.
-    public static func write(_ contents: DeviceListContents, with vaultKey: VaultKey, accountID: UUID, after previous: State?, signer: DeviceSigner) throws -> DeviceList {
+    /// Writes `contents` as the list after `previous` (nil for the account's first list), at
+    /// `vault`, the newest version of the vault, signed by `signer`, who must be in `previous` (or,
+    /// for the first, in `contents`). A rotation (the next epoch) must carry the earlier retired
+    /// keys and add the previous epoch's.
+    public static func write(_ contents: DeviceListContents, with vaultKey: VaultKey, accountID: UUID, after previous: State?, vault: ChainHead, signer: DeviceSigner) throws -> DeviceList {
         let parent = previous?.head ?? .start
         guard parent.version < UInt64.max else { throw KeysCore.Failure.unknownFormat }
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         var list = DeviceList(
             accountID: accountID, version: parent.version + 1, previousHash: parent.hash, keyEpoch: vaultKey.epoch,
-            signerID: signer.deviceID, sealed: Data(), signature: Data()
+            vault: vault, signerID: signer.deviceID, sealed: Data(), signature: Data()
         )
         list.sealed = try CloudSeal.seal(encoder.encode(contents), using: vaultKey.key, authenticating: list.header)
         list.signature = try signer.sign(list.signedBytes, for: .deviceList)
@@ -183,7 +182,7 @@ public struct DeviceList: Codable, Equatable, Sendable {
     /// `open`, reading a list under an earlier epoch with the matching key from `retired` (the
     /// contents of a list already authenticated under the key held).
     func open(with vaultKey: VaultKey, accountID expected: UUID, after previous: State?, retired: DeviceListContents?) throws -> State {
-        guard format == Self.format, previousHash.count == 32, sealed.count <= Self.maximumSealedSize else { throw KeysCore.Failure.unknownFormat }
+        guard hasShape else { throw KeysCore.Failure.unknownFormat }
         guard accountID == expected else { throw KeysCore.Failure.cannotOpen }
         let known = previous?.head ?? .start
         if version < known.version { throw KeysCore.Failure.rolledBack }
@@ -196,10 +195,16 @@ public struct DeviceList: Codable, Equatable, Sendable {
         if keyEpoch < known.epoch { throw KeysCore.Failure.rolledBack }
         // One step at a time: a jump would let a device push the epoch out of reach.
         guard previous == nil ? keyEpoch >= 1 : keyEpoch <= known.epoch + 1 else { throw KeysCore.Failure.unknownFormat }
+        // The vault moves forward between lists, or not at all; the first list comes before any
+        // version. What it had reached was under the list before this one, or an earlier one.
+        let vaultKnown = previous?.vault ?? .start
+        if vault.version < vaultKnown.version || vault.epoch < vaultKnown.epoch { throw KeysCore.Failure.rolledBack }
+        if vault.version == vaultKnown.version, vault != vaultKnown { throw KeysCore.Failure.forked }
+        guard previous == nil ? vault == .start : vault.epoch <= known.epoch else { throw KeysCore.Failure.unknownFormat }
 
         // A list after the first: its signer is checked before anything is opened or decoded.
         if let previous {
-            guard let signerKey = previous.contents.trustedDevices[signerID],
+            guard let signerKey = previous.contents.signingKey(of: signerID),
                   DeviceSigner.verify(signature, of: signedBytes, for: .deviceList, by: signerKey) else { throw KeysCore.Failure.untrustedSignature }
         }
 
@@ -231,10 +236,14 @@ public struct DeviceList: Codable, Equatable, Sendable {
             }
         } else {
             // The first list: by a device it lists itself.
-            guard let signerKey = contents.trustedDevices[signerID],
+            guard let signerKey = contents.signingKey(of: signerID),
                   DeviceSigner.verify(signature, of: signedBytes, for: .deviceList, by: signerKey) else { throw KeysCore.Failure.untrustedSignature }
         }
-        return State(head: head, contents: contents)
+        return State(head: head, vault: vault, contents: contents)
+    }
+
+    private var hasShape: Bool {
+        format == Self.format && previousHash.count == 32 && vault.hash.count == 32 && sealed.count <= Self.maximumSealedSize
     }
 
     /// Reads `lists` (consecutive, oldest first) after `start` (nil: from the account's first
@@ -243,22 +252,26 @@ public struct DeviceList: Codable, Equatable, Sendable {
     /// it could have written it, and since each list names the hash of the one before, it vouches
     /// for the whole chain behind it, whose earlier epochs open with the keys it retired. Someone
     /// holding only an older key can't make a device stop short at a list of its own, as long as
-    /// the key held is the current one (see the note on `DeviceList`).
-    public static func walk(_ lists: [DeviceList], from start: State?, with vaultKey: VaultKey, accountID: UUID) throws -> State {
+    /// the key held is the current one (see the note on `DeviceList`). Returns each list accepted,
+    /// `start` first: what the vault's versions are checked against (`VaultLink.verify`), the last
+    /// being the one in force.
+    public static func walk(_ lists: [DeviceList], from start: State?, with vaultKey: VaultKey, accountID: UUID) throws -> [State] {
         guard let last = lists.last else {
             guard let start, start.head.epoch == vaultKey.epoch else { throw KeysCore.Failure.rolledBack }
-            return start
+            return [start]
         }
-        guard last.format == Self.format, last.accountID == accountID, last.sealed.count <= Self.maximumSealedSize else { throw KeysCore.Failure.unknownFormat }
+        guard last.hasShape, last.accountID == accountID else { throw KeysCore.Failure.unknownFormat }
         if last.keyEpoch < vaultKey.epoch { throw KeysCore.Failure.rolledBack }
         guard last.keyEpoch == vaultKey.epoch else { throw KeysCore.Failure.cannotOpen }
         let newest = try last.decrypt(with: vaultKey)
-        var state = start
+        var states = start.map { [$0] } ?? []
         for list in lists {
-            state = try list.open(with: vaultKey, accountID: accountID, after: state, retired: newest)
+            let state = try list.open(with: vaultKey, accountID: accountID, after: states.last, retired: newest)
+            // (The list already held, sent again, is the same one.)
+            if state != states.last { states.append(state) }
         }
-        guard let state, state.head == last.head else { throw KeysCore.Failure.forked }
-        return state
+        guard states.last?.head == last.head else { throw KeysCore.Failure.forked }
+        return states
     }
 
     /// The list a pairing delivery names: trusted because the delivery (whose sender the person
@@ -266,12 +279,12 @@ public struct DeviceList: Codable, Equatable, Sendable {
     /// its own. Reached only through `NewDeviceSession`, which also checks that it lists both
     /// devices.
     func openAnchored(at anchor: ChainHead, with vaultKey: VaultKey, accountID expected: UUID) throws -> State {
-        guard format == Self.format, accountID == expected, sealed.count <= Self.maximumSealedSize else { throw KeysCore.Failure.unknownFormat }
+        guard hasShape, accountID == expected else { throw KeysCore.Failure.unknownFormat }
         guard head == anchor, keyEpoch == vaultKey.epoch else { throw KeysCore.Failure.forked }
         let contents = try decrypt(with: vaultKey)
-        guard let signerKey = contents.trustedDevices[signerID],
+        guard let signerKey = contents.signingKey(of: signerID),
               DeviceSigner.verify(signature, of: signedBytes, for: .deviceList, by: signerKey) else { throw KeysCore.Failure.untrustedSignature }
-        return State(head: head, contents: contents)
+        return State(head: head, vault: vault, contents: contents)
     }
 
     private func decrypt(with key: VaultKey) throws -> DeviceListContents {
@@ -293,14 +306,14 @@ public struct DeviceList: Codable, Equatable, Sendable {
     /// own keys, and list the sender, whose signature on the delivery is checked against it (so a
     /// rotation by a device added since `current` is taken too). Nothing received is used before
     /// that signature checks out.
-    public static func receiveRotation(_ delivery: KeyDelivery, lists: [DeviceList], from current: State, holding held: VaultKey, as me: DeviceSigner, agreementKey: P256.KeyAgreement.PrivateKey, accountID: UUID) throws -> (vaultKey: VaultKey, secretKey: AccountSecretKey?, state: State) {
+    public static func receiveRotation(_ delivery: KeyDelivery, lists: [DeviceList], from current: State, holding held: VaultKey, as me: DeviceSigner, agreementKey: P256.KeyAgreement.PrivateKey, accountID: UUID) throws -> (vaultKey: VaultKey, secretKey: AccountSecretKey?, lists: [State]) {
         guard delivery.list.epoch > held.epoch, delivery.list.version > current.head.version else { throw KeysCore.Failure.rolledBack }
         guard lists.last?.head == delivery.list else { throw KeysCore.Failure.forked }
         let payload = try delivery.openUnverified(as: me.deviceID, agreementKey: agreementKey, accountID: accountID)
         let vaultKey = try VaultKey(rawRepresentation: payload.vaultKey, epoch: payload.keyEpoch)
-        let state = try walk(lists, from: current, with: vaultKey, accountID: accountID)
-        guard state.head == delivery.list,
-              let senderKey = state.contents.trustedDevices[delivery.senderID],
+        let states = try walk(lists, from: current, with: vaultKey, accountID: accountID)
+        guard let state = states.last, state.head == delivery.list,
+              let senderKey = state.contents.signingKey(of: delivery.senderID),
               DeviceSigner.verify(delivery.signature, of: delivery.signedBytes, for: .keyDelivery, by: senderKey),
               state.contents.devices.contains(where: { $0.matches(me.deviceID, signingKey: me.publicKey.x963Representation, agreementKey: agreementKey.publicKey.x963Representation) })
         else { throw KeysCore.Failure.untrustedSignature }
@@ -308,7 +321,7 @@ public struct DeviceList: Codable, Equatable, Sendable {
         if held.epoch == current.head.epoch, state.contents.retiredKey(epoch: held.epoch)?.rawRepresentation != held.rawRepresentation {
             throw KeysCore.Failure.unknownFormat
         }
-        return (vaultKey, payload.secretKey.flatMap(AccountSecretKey.init(bytes:)), state)
+        return (vaultKey, payload.secretKey.flatMap(AccountSecretKey.init(bytes:)), states)
     }
 }
 
@@ -346,10 +359,10 @@ public struct KeyDelivery: Codable, Equatable, Sendable {
     }
 
     var bound: Data {
-        Data("\(format)|\(accountID.uuidString.lowercased())|\(recipientID.uuidString.lowercased())|\(senderID.uuidString.lowercased())|\(list.version)|\(list.hash.base64EncodedString())|\(list.epoch)|".utf8) + ephemeralKey
+        Data("\(format)|\(accountID.uuidString.lowercased())|\(recipientID.uuidString.lowercased())|\(senderID.uuidString.lowercased())|\(list.text)|".utf8) + ephemeralKey
     }
 
-    var signedBytes: Data { bound + Data("|".utf8) + sealed }
+    var signedBytes: Data { KeysCore.signedBytes(bound, sealing: sealed) }
 
     /// Seals keys for `recipient` (its agreement key), from `sender`, with `ephemeral` (a fresh
     /// one per delivery; for pairing, the one whose public half went into the confirmation code).

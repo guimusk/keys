@@ -13,7 +13,8 @@ import Foundation
 /// ```
 ///
 /// Each version names the hash of the one before it, so a server can neither replay, fork nor
-/// skip versions unnoticed, and each is signed by the device that wrote it. Everything is
+/// skip versions unnoticed, and the device list it was written under, and each is signed by the
+/// device that wrote it. Everything is
 /// CryptoKit, on macOS and iOS alike; each format names its own version so it can change later.
 public enum KeysCore {
     /// Errors that say nothing about a secret: a wrong password and a tampered file read alike.
@@ -32,6 +33,9 @@ public enum KeysCore {
         case forked
         /// Later than the next version: the versions in between have to be read first.
         case missingVersions
+        /// A vault version that names a device list this device hasn't read: read the lists first.
+        /// A server that says there is none is hiding a change, a device removed say.
+        case missingDeviceList
         /// A device list that drops a device without moving to a newer key epoch: the device
         /// dropped would still hold the key.
         case rotationRequired
@@ -63,8 +67,8 @@ public struct VaultKey: Sendable {
     public var rawRepresentation: Data { key.withUnsafeBytes { Data($0) } }
 }
 
-/// The last version of the vault this device accepted: where the chain stands, and the key epoch
-/// it reached, which never goes back down the chain.
+/// Where a chain (the vault's versions, or the device lists) stands at one version, and the key
+/// epoch it reached, which never goes back down the chain.
 public struct ChainHead: Codable, Equatable, Sendable {
     public let version: UInt64
     /// SHA-256 of that version's signed bytes (never of its signature, which a server could rewrite).
@@ -79,29 +83,48 @@ public struct ChainHead: Codable, Equatable, Sendable {
 
     /// Before any version: the first one names this as its parent.
     public static let start = ChainHead(version: 0, hash: Data(repeating: 0, count: 32), epoch: 0)
+
+    /// As it goes into a header.
+    var text: String { "\(version)|\(hash.base64EncodedString())|\(epoch)" }
 }
 
-/// One version of the vault as the server stores it: a plain header and the contents sealed with
-/// the vault key, the header authenticated with them. The device that wrote it signs header and
-/// seal together. The header says which account, which version, the hash of the version before
-/// (so versions form a chain), the vault key's epoch, which device wrote it and when.
-public struct CloudBlob: Codable, Equatable, Sendable {
-    public static let format = "keys-cloud-blob/2"
-    /// Contents are padded to a multiple of this, so the size seen says little about the vault.
-    static let paddingBlock = 4096
+extension KeysCore {
+    /// What a device signs, for everything sealed: the header and the hash of what is sealed. The
+    /// hash rather than the bytes, so a signature can be checked without them.
+    static func signedBytes(_ header: Data, sealedHash: Data) -> Data {
+        header + Data("|\(sealedHash.base64EncodedString())".utf8)
+    }
 
+    static func signedBytes(_ header: Data, sealing sealed: Data) -> Data {
+        signedBytes(header, sealedHash: Data(SHA256.hash(data: sealed)))
+    }
+}
+
+/// Everything about one version of the vault but its contents: which account, which version, the
+/// hash of the version before (so versions form a chain), the device list it was written under,
+/// which device wrote it and when, and the hash of what is sealed. The device signs exactly this,
+/// so the chain can be checked from the links alone, without fetching every old vault.
+///
+/// The vault's versions and the device lists name each other: a version names the list in force,
+/// a list names the newest version when it was written (`DeviceList.vault`). That puts both in one
+/// order everyone can check, so each version has exactly one list it can name. A removed device
+/// can't slip a version in after it left, even with the server's help, to anyone who has the list
+/// that removed it; and a server that hides that list is given away by the next version, which
+/// names it.
+public struct VaultLink: Codable, Equatable, Sendable {
     public var format = CloudBlob.format
     public var accountID: UUID
     /// Counts up by one with each version the server accepts.
     public var version: UInt64
     /// `ChainHead.hash` of the version before.
     public var previousHash: Data
-    public var keyEpoch: UInt32
+    /// The device list in force: who may write, and (its epoch) the vault key this is sealed under.
+    public var list: ChainHead
     public var deviceID: UUID
     /// Milliseconds since 1970, as written by the device (its clock: shown, never trusted).
     public var createdAtMillis: Int64
-    /// AES-256-GCM (`CloudSeal`): nonce, ciphertext and tag, over the padded contents.
-    public var sealed: Data
+    /// SHA-256 of `CloudBlob.sealed`.
+    public var sealedHash: Data
     /// P256 ECDSA by the writing device, over `signedBytes` (see `DeviceSigner.Purpose`).
     public var signature: Data
 
@@ -111,76 +134,95 @@ public struct CloudBlob: Codable, Equatable, Sendable {
     /// so every platform (Swift now, the web app later) produces the same bytes; no field can
     /// contain the separator (UUIDs, decimal numbers, base64).
     var header: Data {
-        Data("\(format)|\(accountID.uuidString.lowercased())|\(version)|\(previousHash.base64EncodedString())|\(keyEpoch)|\(deviceID.uuidString.lowercased())|\(createdAtMillis)".utf8)
+        Data("\(format)|\(accountID.uuidString.lowercased())|\(version)|\(previousHash.base64EncodedString())|\(list.text)|\(deviceID.uuidString.lowercased())|\(createdAtMillis)".utf8)
     }
 
-    var signedBytes: Data { header + Data("|".utf8) + sealed }
+    var signedBytes: Data { KeysCore.signedBytes(header, sealedHash: sealedHash) }
 
     /// Where the chain stands once this version is accepted.
-    public var head: ChainHead { ChainHead(version: version, hash: Data(SHA256.hash(data: signedBytes)), epoch: keyEpoch) }
+    public var head: ChainHead { ChainHead(version: version, hash: Data(SHA256.hash(data: signedBytes)), epoch: list.epoch) }
 
-    /// Seals `contents` (the vault, encoded) as the version after `parent`, written by `device`.
-    public static func seal(_ contents: Data, with vaultKey: VaultKey, accountID: UUID, after parent: ChainHead, device: DeviceSigner, at date: Date = Date()) throws -> CloudBlob {
-        guard parent.version < UInt64.max else { throw KeysCore.Failure.unknownFormat }
-        // Never under a key older than the chain already reached: a retired key stays retired.
-        guard vaultKey.epoch >= parent.epoch else { throw KeysCore.Failure.rolledBack }
-        var blob = CloudBlob(
-            accountID: accountID, version: parent.version + 1, previousHash: parent.hash, keyEpoch: vaultKey.epoch,
-            deviceID: device.deviceID, createdAtMillis: Int64((date.timeIntervalSince1970 * 1000).rounded(.down)),
-            sealed: Data(), signature: Data()
-        )
-        blob.sealed = try CloudSeal.seal(pad(contents), using: vaultKey.key, authenticating: blob.header)
-        blob.signature = try device.sign(blob.signedBytes, for: .blob)
-        return blob
-    }
-
-    /// Checks that this version is this account's, signed by a trusted device, and the next link
-    /// of the chain this device holds (`known`): the same version again only if it is the very
-    /// same, otherwise exactly the one after, at a key epoch no lower than the chain reached. It
-    /// decrypts nothing, so a device catching up (or new) can walk versions sealed under keys it
-    /// no longer holds. Returns where the chain stands after it.
+    /// Checks that this version is this account's and the next link of the chain this device holds
+    /// (`known`): the same version again only if it is the very same, otherwise exactly the one
+    /// after, naming the list that was in force and signed by a device in it. `lists` are the ones
+    /// this device accepted, oldest first (what `DeviceList.walk` returns): all of them, or from
+    /// the newest one that names `known` or an earlier version. It decrypts nothing, so a device
+    /// catching up walks versions sealed under keys it no longer holds. A new device starts from
+    /// the version its newest list names. Returns where the chain stands after it.
     @discardableResult
-    public func verifyLink(accountID expected: UUID, trustedDevices: [UUID: P256.Signing.PublicKey], after known: ChainHead) throws -> ChainHead {
-        try verifySignature(accountID: expected, trustedDevices: trustedDevices)
+    public func verify(accountID expected: UUID, lists: [DeviceList.State], after known: ChainHead) throws -> ChainHead {
+        guard format == CloudBlob.format, previousHash.count == 32, sealedHash.count == 32 else { throw KeysCore.Failure.unknownFormat }
+        guard accountID == expected else { throw KeysCore.Failure.cannotOpen }
         if version < known.version { throw KeysCore.Failure.rolledBack }
+        let head = head
+        // The lists and the versions must tell one history: what a list names is what is here.
+        for named in lists.map(\.vault) {
+            if named.version == known.version, named != known { throw KeysCore.Failure.forked }
+            if named.version == version, named != head { throw KeysCore.Failure.forked }
+        }
         if version == known.version {
-            guard head.hash == known.hash else { throw KeysCore.Failure.forked }
+            guard head == known else { throw KeysCore.Failure.forked }
             return known
         }
         guard version == known.version + 1 else { throw KeysCore.Failure.missingVersions }
         guard previousHash == known.hash else { throw KeysCore.Failure.forked }
-        guard keyEpoch >= known.epoch else { throw KeysCore.Failure.rolledBack }
+
+        guard let newest = lists.last, list.version <= newest.head.version,
+              let inForce = lists.last(where: { $0.vault.version < version }) else { throw KeysCore.Failure.missingDeviceList }
+        // An older one was already replaced: only someone who left, or hasn't heard, names it.
+        if list.version < inForce.head.version { throw KeysCore.Failure.rolledBack }
+        guard list == inForce.head else { throw KeysCore.Failure.forked }
+        guard let writer = inForce.contents.signingKey(of: deviceID),
+              DeviceSigner.verify(signature, of: signedBytes, for: .blob, by: writer) else { throw KeysCore.Failure.untrustedSignature }
         return head
     }
+}
 
-    /// The contents of the version to read: `verifyLink`, then sealed under exactly the key held
-    /// (an older epoch is a retired key: refused).
-    public func open(with vaultKey: VaultKey, accountID expected: UUID, trustedDevices: [UUID: P256.Signing.PublicKey], after known: ChainHead) throws -> Data {
-        try verifyLink(accountID: expected, trustedDevices: trustedDevices, after: known)
-        return try decrypt(with: vaultKey)
+/// One version of the vault as the server stores it: its link, and the contents sealed with the
+/// vault key, the link's header authenticated with them.
+public struct CloudBlob: Codable, Equatable, Sendable {
+    public static let format = "keys-cloud-blob/2"
+    /// Contents are padded to a multiple of this, so the size seen says little about the vault.
+    static let paddingBlock = 4096
+
+    public var link: VaultLink
+    /// AES-256-GCM (`CloudSeal`): nonce, ciphertext and tag, over the padded contents.
+    public var sealed: Data
+
+    /// Where the chain stands once this version is accepted.
+    public var head: ChainHead { link.head }
+
+    /// Seals `contents` (the vault, encoded) as the version after `parent`, written by `device`
+    /// under `list`, the newest list it accepted, with that list's vault key.
+    public static func seal(_ contents: Data, with vaultKey: VaultKey, accountID: UUID, under list: DeviceList.State, after parent: ChainHead, device: DeviceSigner, at date: Date = Date()) throws -> CloudBlob {
+        guard parent.version < UInt64.max else { throw KeysCore.Failure.unknownFormat }
+        // Under the key in force: a retired one stays retired.
+        if vaultKey.epoch < list.head.epoch { throw KeysCore.Failure.rolledBack }
+        guard vaultKey.epoch == list.head.epoch else { throw KeysCore.Failure.missingDeviceList }
+        // The list was written with a later version in hand: read that far first.
+        guard parent.version >= list.vault.version else { throw KeysCore.Failure.missingVersions }
+        var link = VaultLink(
+            accountID: accountID, version: parent.version + 1, previousHash: parent.hash, list: list.head,
+            deviceID: device.deviceID, createdAtMillis: Int64((date.timeIntervalSince1970 * 1000).rounded(.down)),
+            sealedHash: Data(), signature: Data()
+        )
+        let sealed = try CloudSeal.seal(pad(contents), using: vaultKey.key, authenticating: link.header)
+        link.sealedHash = Data(SHA256.hash(data: sealed))
+        link.signature = try device.sign(link.signedBytes, for: .blob)
+        // What a reader would refuse, the writer refuses first.
+        try link.verify(accountID: accountID, lists: [list], after: parent)
+        return CloudBlob(link: link, sealed: sealed)
     }
 
-    /// The first version a device ever reads, when it has no chain to check it against: trusted
-    /// on first use, as long as it is this account's, signed by a trusted device and sealed
-    /// under the key held. Only until the authenticated device list gives new devices a
-    /// checkpoint; every version after it is checked with `open`.
-    public func openFirstSeen(with vaultKey: VaultKey, accountID expected: UUID, trustedDevices: [UUID: P256.Signing.PublicKey]) throws -> Data {
-        try verifySignature(accountID: expected, trustedDevices: trustedDevices)
-        return try decrypt(with: vaultKey)
-    }
-
-    private func verifySignature(accountID expected: UUID, trustedDevices: [UUID: P256.Signing.PublicKey]) throws {
-        guard format == Self.format, previousHash.count == 32 else { throw KeysCore.Failure.unknownFormat }
-        guard accountID == expected else { throw KeysCore.Failure.cannotOpen }
-        guard let publicKey = trustedDevices[deviceID],
-              DeviceSigner.verify(signature, of: signedBytes, for: .blob, by: publicKey) else { throw KeysCore.Failure.untrustedSignature }
-    }
-
-    private func decrypt(with vaultKey: VaultKey) throws -> Data {
-        if keyEpoch < vaultKey.epoch { throw KeysCore.Failure.rolledBack }
-        guard keyEpoch == vaultKey.epoch else { throw KeysCore.Failure.cannotOpen }
+    /// The contents of the version to read: its link checked (`VaultLink.verify`), then sealed as
+    /// the link says, under exactly the key held (an older epoch is a retired key: refused).
+    public func open(with vaultKey: VaultKey, accountID expected: UUID, lists: [DeviceList.State], after known: ChainHead) throws -> Data {
+        try link.verify(accountID: expected, lists: lists, after: known)
+        guard Data(SHA256.hash(data: sealed)) == link.sealedHash else { throw KeysCore.Failure.untrustedSignature }
+        if link.list.epoch < vaultKey.epoch { throw KeysCore.Failure.rolledBack }
+        guard link.list.epoch == vaultKey.epoch else { throw KeysCore.Failure.cannotOpen }
         do {
-            return try Self.unpad(CloudSeal.open(sealed, using: vaultKey.key, authenticating: header))
+            return try Self.unpad(CloudSeal.open(sealed, using: vaultKey.key, authenticating: link.header))
         } catch {
             throw KeysCore.Failure.cannotOpen
         }

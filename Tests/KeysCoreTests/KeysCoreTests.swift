@@ -10,6 +10,7 @@ struct CloudBlobTests {
 
     @Test func anyChangeOrWrongKeyIsRefused() {
         #expect(blobChain(.sealedByte) == "untrustedSignature")
+        #expect(blobChain(.sealedSwapped) == "untrustedSignature")
         #expect(blobChain(.version) == "untrustedSignature")
         #expect(blobChain(.otherKey) == "cannotOpen")
         #expect(blobChain(.otherAccount) == "cannotOpen")
@@ -30,16 +31,35 @@ struct CloudBlobTests {
 
     @Test func aRetiredKeyEpochIsRefused() {
         #expect(blobChain(.oldEpoch) == "rolledBack")
-        #expect(sealingUnderARetiredKey() == "rolledBack")
-        #expect(epochGoesBack() == "rolledBack")
     }
 
-    @Test func aNewDeviceWalksTheChainAcrossARotation() {
-        #expect(newDeviceAfterRotation() == "v2, v1: rolledBack")
+    @Test func eachVersionNamesTheDeviceListInForce() {
+        #expect(versionNaming(.inForce) == "v2")
+        // A server can't keep quiet about a removal: the next version names the list that made it.
+        #expect(versionNaming(.notReadYet) == "missingDeviceList")
+        #expect(versionNaming(.sameNumberOtherList) == "forked")
+        #expect(versionNaming(.notWrittenYet) == "forked")
+        #expect(versionNaming(.listNamesAnotherVersion) == "forked")
+        #expect(versionNaming(.onlyLaterListsHeld) == "missingDeviceList")
     }
 
-    @Test func aFirstVersionIsTrustedOnFirstUseOnly() {
-        #expect(firstSeen() == "v2")
+    @Test func aRemovedDeviceWritesNothingAfterItLeft() {
+        // Even with the key it kept, and a server that takes its version.
+        #expect(versionNaming(.replacedByTheRemovedDevice) == "rolledBack")
+        #expect(versionNaming(.replaced) == "rolledBack")
+        #expect(versionNaming(.anotherPastByTheRemovedDevice) == "forked")
+    }
+
+    @Test func aDeviceFarBehindWalksTheLinksAlone() {
+        // Including what a device removed since wrote while it was trusted.
+        #expect(catchingUpAfterARemoval() == "v2, v1: rolledBack")
+    }
+
+    @Test func aWriterRefusesWhatAReaderWould() {
+        #expect(sealing(.retiredKey) == "rolledBack")
+        #expect(sealing(.keyAheadOfTheList) == "missingDeviceList")
+        #expect(sealing(.behindTheList) == "missingVersions")
+        #expect(sealing(.notListed) == "untrustedSignature")
     }
 
     @Test func openedContentsStartAtIndexZero() {

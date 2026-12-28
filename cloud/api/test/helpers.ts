@@ -2,9 +2,10 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app.js";
+import { sha256 } from "../src/crypto.js";
 import type { Db } from "../src/db.js";
 import { migrate, postgresDb } from "../src/db.js";
-import { blobHash, blobSignedBytes, deliverySignedBytes, deviceListHash, deviceListSignedBytes } from "../src/formats.js";
+import { type ChainHead, deliverySignedBytes, deviceListHash, deviceListSignedBytes, vaultLinkHash, vaultLinkSignedBytes } from "../src/formats.js";
 import { loginStatement, Purpose } from "../src/signatures.js";
 import { totpCode } from "../src/totp.js";
 
@@ -113,16 +114,23 @@ export function envelopes(accountID: string, serverSalt: string, keyEpoch = 1) {
   ];
 }
 
-export function deviceList(accountID: string, signer: TestDevice, version = 1, previousHash = zeros, keyEpoch = 1, signerID = signer.id) {
-  const list = { format: "keys-cloud-devices/2", accountID: upper(accountID), version, previousHash, keyEpoch, signerID: upper(signerID), sealed: b64(200, version), signature: "" };
+export const start: ChainHead = { version: 0, hash: zeros, epoch: 0 };
+
+export function deviceList(accountID: string, signer: TestDevice, version = 1, previousHash = zeros, keyEpoch = 1, { vault = start, signerID = signer.id } = {}) {
+  const list = { format: "keys-cloud-devices/2", accountID: upper(accountID), version, previousHash, keyEpoch, vault, signerID: upper(signerID), sealed: b64(200, version), signature: "" };
   list.signature = signer.sign(Purpose.deviceList, deviceListSignedBytes(list as never));
   return { list, hash: deviceListHash(list as never).toString("base64") };
 }
 
-export function blob(accountID: string, signer: TestDevice, version: number, previousHash: string, keyEpoch = 1, size = 4096 + 28) {
-  const item = { format: "keys-cloud-blob/2", accountID: upper(accountID), version, previousHash, keyEpoch, deviceID: upper(signer.id), createdAtMillis: 1_764_676_800_000 + version, sealed: b64(size, version), signature: "" };
-  item.signature = signer.sign(Purpose.blob, blobSignedBytes(item as never));
-  return { blob: item, hash: blobHash(item as never).toString("base64") };
+/** The next version of `account`'s vault, by its device and under its first device list unless told otherwise. */
+export function blob(account: Pick<Account, "accountID" | "device" | "list">, version: number, previousHash: string, { signer = account.device, list = account.list, size = 4096 + 28 } = {}) {
+  const sealed = Buffer.alloc(size, version);
+  const link = {
+    format: "keys-cloud-blob/2", accountID: upper(account.accountID), version, previousHash, list, deviceID: upper(signer.id), createdAtMillis: 1_764_676_800_000 + version,
+    sealedHash: sha256(sealed).toString("base64"), signature: "",
+  };
+  link.signature = signer.sign(Purpose.blob, vaultLinkSignedBytes(link as never));
+  return { blob: { link, sealed: sealed.toString("base64") }, hash: vaultLinkHash(link as never).toString("base64") };
 }
 
 export function delivery(accountID: string, sender: TestDevice, recipientID: string, listHead = { version: 2, hash: b64(32, 4), epoch: 2 }) {
@@ -139,6 +147,8 @@ export interface Account {
   loginSecret: string;
   device: TestDevice;
   deviceID: string;
+  /** Where its device list stands after signing up. */
+  list: ChainHead;
   token: string;
   sessionID: string;
   auth: { authorization: string };
@@ -149,13 +159,14 @@ export async function signUp(h: Harness, email = "pessoa@example.com", device = 
   const start = await h.app.inject({ method: "POST", url: "/v1/signup/start", payload: { email } });
   const { accountID, serverSalt, totp } = start.json();
   const loginSecret = b64(32, 5);
+  const first = deviceList(accountID, device);
   const finish = await h.app.inject({
     method: "POST", url: "/v1/signup/finish",
-    payload: { accountID: upper(accountID), email, loginSecret, totpCode: codeFor(totp.uri, h.clock.now), device: device.proof(accountID, h.clock.now), envelopes: envelopes(accountID, serverSalt), deviceList: deviceList(accountID, device).list },
+    payload: { accountID: upper(accountID), email, loginSecret, totpCode: codeFor(totp.uri, h.clock.now), device: device.proof(accountID, h.clock.now), envelopes: envelopes(accountID, serverSalt), deviceList: first.list },
   });
   if (finish.statusCode !== 200) throw new Error(`sign-up failed: ${finish.body}`);
   const { token, id } = finish.json();
-  return { accountID, email, serverSalt, totpURI: totp.uri, loginSecret, device, deviceID: device.id, token, sessionID: id, auth: { authorization: `Bearer ${token}` } };
+  return { accountID, email, serverSalt, totpURI: totp.uri, loginSecret, device, deviceID: device.id, list: { version: 1, hash: first.hash, epoch: 1 }, token, sessionID: id, auth: { authorization: `Bearer ${token}` } };
 }
 
 /** Signs `device` in to `account` (a fresh authenticator step first): the response. */

@@ -17,10 +17,17 @@ func pbkdf2Hex(_ password: String, salt: String, iterations: Int) -> String {
     (try? hex(MasterPassword.pbkdf2(password, salt: Data(salt.utf8), iterations: iterations))) ?? "failed"
 }
 
-struct Device {
-    let signer: DeviceSigner
-    init() { signer = DeviceSigner(deviceID: UUID(), softwareKey: P256.Signing.PrivateKey()) }
-    var trusted: [UUID: P256.Signing.PublicKey] { [signer.deviceID: signer.publicKey] }
+/// A device list as accepted, trusting `devices`, without the sealing: what versions are checked
+/// against.
+func list(_ devices: [PairedDevice], version: UInt64 = 1, epoch: UInt32 = 1, at vault: ChainHead = .start) -> DeviceList.State {
+    DeviceList.State(head: ChainHead(version: version, hash: Data(repeating: UInt8(version), count: 32), epoch: epoch), vault: vault, contents: DeviceListContents(devices: devices.map { $0.record() }))
+}
+
+extension CloudBlob {
+    /// Signs the link again after a change, as a writer that makes its own rules would.
+    mutating func sign(as device: PairedDevice, for purpose: DeviceSigner.Purpose = .blob) throws {
+        link.signature = try device.signer.sign(link.signedBytes, for: purpose)
+    }
 }
 
 func describe(_ body: () throws -> String) -> String {
@@ -28,7 +35,7 @@ func describe(_ body: () throws -> String) -> String {
 }
 
 enum BlobChange {
-    case none, sealedByte, version, otherAccount, untrustedDevice, otherKey
+    case none, sealedByte, sealedSwapped, version, otherAccount, untrustedDevice, otherKey
     case olderThanKnown, sameVersionOtherContent, sameVersionSameContent, skipsAhead, wrongParent
     case oldEpoch, hugeDate, signedForAnotherPurpose
 }
@@ -37,116 +44,148 @@ enum BlobChange {
 /// version 1 (or 2), as `change` sets up. The text read, or the failure.
 func blobChain(_ change: BlobChange) -> String {
     describe {
-        let key = VaultKey(), device = Device()
-        let v1 = try CloudBlob.seal(Data("v1".utf8), with: key, accountID: account, after: .start, device: device.signer)
-        var v2 = try CloudBlob.seal(Data("v2".utf8), with: key, accountID: account, after: v1.head, device: device.signer)
+        let key = VaultKey(), device = PairedDevice()
+        var trusted = list([device])
+        func seal(_ text: String, after parent: ChainHead) throws -> CloudBlob {
+            try CloudBlob.seal(Data(text.utf8), with: key, accountID: account, under: trusted, after: parent, device: device.signer)
+        }
+        let v1 = try seal("v1", after: .start)
+        var v2 = try seal("v2", after: v1.head)
         var known = v1.head
-        var trusted = device.trusted, openKey = key, openAccount = account
+        var openKey = key, openAccount = account
         switch change {
         case .none: break
         case .sealedByte: v2.sealed[v2.sealed.count - 1] ^= 1
-        case .version: v2.version = 3
+        case .sealedSwapped: v2.sealed = v1.sealed
+        case .version: v2.link.version = 3; known = ChainHead(version: 2, hash: v1.head.hash, epoch: 1)
         case .otherAccount: openAccount = otherAccount
-        case .untrustedDevice: trusted = Device().trusted
+        case .untrustedDevice: trusted = list([PairedDevice()])
         case .otherKey: openKey = VaultKey()
         case .olderThanKnown: known = v2.head; v2 = v1
-        case .sameVersionOtherContent:
-            known = v2.head
-            v2 = try CloudBlob.seal(Data("fork".utf8), with: key, accountID: account, after: v1.head, device: device.signer)
+        case .sameVersionOtherContent: known = v2.head; v2 = try seal("fork", after: v1.head)
         case .sameVersionSameContent: known = v2.head
         case .skipsAhead: known = .start
-        case .wrongParent:
-            v2 = try CloudBlob.seal(Data("fork".utf8), with: key, accountID: account, after: ChainHead(version: 1, hash: Data(repeating: 9, count: 32), epoch: 1), device: device.signer)
+        case .wrongParent: v2 = try seal("fork", after: ChainHead(version: 1, hash: Data(repeating: 9, count: 32), epoch: 1))
         case .oldEpoch: openKey = try VaultKey(rawRepresentation: key.rawRepresentation, epoch: 2)
         case .hugeDate:
             var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(v2)) as! [String: Any]
-            json["createdAtMillis"] = 1e300
+            var link = json["link"] as! [String: Any]
+            link["createdAtMillis"] = 1e300
+            json["link"] = link
             guard let data = try? JSONSerialization.data(withJSONObject: json),
                   let read = try? JSONDecoder().decode(CloudBlob.self, from: data) else { return "refused when read" }
             v2 = read
-        case .signedForAnotherPurpose:
-            v2.signature = try device.signer.sign(v2.signedBytes, for: .deviceList)
+        case .signedForAnotherPurpose: try v2.sign(as: device, for: .deviceList)
         }
-        let data = try v2.open(with: openKey, accountID: openAccount, trustedDevices: trusted, after: known)
-        return String(decoding: data, as: UTF8.self)
+        return String(decoding: try v2.open(with: openKey, accountID: openAccount, lists: [trusted], after: known), as: UTF8.self)
     }
 }
 
-/// A new device, holding only the key of epoch 2, catching up on a chain whose first version was
-/// sealed under epoch 1 (before a rotation): it walks v1's link without decrypting, then opens v2.
-func newDeviceAfterRotation() -> String {
+enum NamedList {
+    case inForce, notReadYet, replaced, replacedByTheRemovedDevice, anotherPastByTheRemovedDevice, sameNumberOtherList, notWrittenYet, listNamesAnotherVersion, onlyLaterListsHeld
+}
+
+/// The phone wrote version 1 under the first list; the Mac then removed it (list 2, a new key,
+/// written at version 1) and wrote version 2. Another Mac, holding version 1, is given version 2
+/// (or what `named` puts in its place). What it reads, or the failure.
+func versionNaming(_ named: NamedList) -> String {
     describe {
-        let old = VaultKey(epoch: 1), new = VaultKey(epoch: 2), device = Device()
-        let v1 = try CloudBlob.seal(Data("v1".utf8), with: old, accountID: account, after: .start, device: device.signer)
-        let v2 = try CloudBlob.seal(Data("v2".utf8), with: new, accountID: account, after: v1.head, device: device.signer)
-        let head = try v1.verifyLink(accountID: account, trustedDevices: device.trusted, after: .start)
+        let old = VaultKey(), new = VaultKey(epoch: 2), mac = PairedDevice(), phone = PairedDevice()
+        let first = list([mac, phone])
+        let v1 = try CloudBlob.seal(Data("v1".utf8), with: old, accountID: account, under: first, after: .start, device: phone.signer)
+        let second = list([mac], version: 2, epoch: 2, at: v1.head)
+        var v2 = try CloudBlob.seal(Data("v2".utf8), with: new, accountID: account, under: second, after: v1.head, device: mac.signer)
+        var held = [first, second], known = v1.head
+        switch named {
+        case .inForce: break
+        // The server hides the second list, and with it that the phone was removed.
+        case .notReadYet: held = [first]
+        // A Mac that hasn't heard, and the phone with the key it kept and the server's help.
+        case .replaced: v2 = try CloudBlob.seal(Data("v2".utf8), with: old, accountID: account, under: first, after: v1.head, device: mac.signer)
+        case .replacedByTheRemovedDevice: v2 = try CloudBlob.seal(Data("v2".utf8), with: old, accountID: account, under: first, after: v1.head, device: phone.signer)
+        case .anotherPastByTheRemovedDevice:
+            // Another version 1, as if from before it left: not the one the second list names.
+            known = .start
+            v2 = try CloudBlob.seal(Data("fork".utf8), with: old, accountID: account, under: first, after: .start, device: phone.signer)
+        case .sameNumberOtherList:
+            v2.link.list = ChainHead(version: 2, hash: Data(repeating: 9, count: 32), epoch: 2)
+            try v2.sign(as: mac)
+        case .notWrittenYet:
+            // Version 1 can't name the list written after it.
+            v2 = v1
+            v2.link.list = second.head
+            try v2.sign(as: mac)
+            held[1] = list([mac], version: 2, epoch: 2, at: v2.head)
+            known = .start
+        case .listNamesAnotherVersion: held[1] = list([mac], version: 2, epoch: 2, at: ChainHead(version: 1, hash: Data(repeating: 9, count: 32), epoch: 1))
+        case .onlyLaterListsHeld: held = [second]; known = .start; v2 = v1
+        }
+        // With the key it is under, so that only what it names can stop it.
+        return String(decoding: try v2.open(with: v2.link.list.epoch == 1 ? old : new, accountID: account, lists: held, after: known), as: UTF8.self)
+    }
+}
+
+/// A device holding only the newest key, catching up from links alone on a chain whose first
+/// version is by a device since removed, under the key before: it walks version 1 without its
+/// contents, then opens version 2.
+func catchingUpAfterARemoval() -> String {
+    describe {
+        let old = VaultKey(), new = VaultKey(epoch: 2), mac = PairedDevice(), phone = PairedDevice()
+        let first = list([mac, phone])
+        let v1 = try CloudBlob.seal(Data("v1".utf8), with: old, accountID: account, under: first, after: .start, device: phone.signer)
+        let lists = [first, list([mac], version: 2, epoch: 2, at: v1.head)]
+        let v2 = try CloudBlob.seal(Data("v2".utf8), with: new, accountID: account, under: lists[1], after: v1.head, device: mac.signer)
+        let head = try v1.link.verify(accountID: account, lists: lists, after: .start)
         // v1 itself can't be read with the new key: it is a retired epoch.
-        let readingOld = describe { _ = try v1.open(with: new, accountID: account, trustedDevices: device.trusted, after: .start); return "opened" }
-        let data = try v2.open(with: new, accountID: account, trustedDevices: device.trusted, after: head)
-        return "\(String(decoding: data, as: UTF8.self)), v1: \(readingOld)"
+        let readingOld = describe { _ = try v1.open(with: new, accountID: account, lists: lists, after: .start); return "opened" }
+        return "\(String(decoding: try v2.open(with: new, accountID: account, lists: lists, after: head), as: UTF8.self)), v1: \(readingOld)"
     }
 }
 
-/// After the chain reached epoch 2, a next version sealed under epoch 1 (say, by a removed device
-/// that still has the old key, with the server's help).
-func epochGoesBack() -> String {
-    describe {
-        let old = VaultKey(epoch: 1), new = VaultKey(epoch: 2), device = Device()
-        let v1 = try CloudBlob.seal(Data("v1".utf8), with: new, accountID: account, after: .start, device: device.signer)
-        // Built by hand: `seal` itself refuses an epoch below its parent's.
-        var v2 = try CloudBlob.seal(Data("v2".utf8), with: old, accountID: account, after: ChainHead(version: 1, hash: v1.head.hash, epoch: 0), device: device.signer)
-        v2.signature = try device.signer.sign(v2.signedBytes, for: .blob)
-        _ = try v2.verifyLink(accountID: account, trustedDevices: device.trusted, after: v1.head)
-        return "accepted"
-    }
-}
+enum WriterCase { case retiredKey, keyAheadOfTheList, behindTheList, notListed }
 
-/// Sealing under a key older than the chain's.
-func sealingUnderARetiredKey() -> String {
+/// Sealing what a reader would refuse: under a key older than the list's or newer, before reading
+/// as far as the list did, or by a device it doesn't hold.
+func sealing(_ writerCase: WriterCase) -> String {
     describe {
-        let device = Device()
-        let v1 = try CloudBlob.seal(Data("v1".utf8), with: VaultKey(epoch: 2), accountID: account, after: .start, device: device.signer)
-        _ = try CloudBlob.seal(Data("v2".utf8), with: VaultKey(epoch: 1), accountID: account, after: v1.head, device: device.signer)
+        let device = PairedDevice()
+        let v1 = ChainHead(version: 1, hash: Data(repeating: 1, count: 32), epoch: 1)
+        let inForce = list([device], version: 2, epoch: 2, at: v1)
+        let epoch: UInt32 = writerCase == .retiredKey ? 1 : writerCase == .keyAheadOfTheList ? 3 : 2
+        _ = try CloudBlob.seal(
+            Data("v2".utf8), with: VaultKey(epoch: epoch), accountID: account, under: inForce, after: writerCase == .behindTheList ? .start : v1,
+            device: writerCase == .notListed ? PairedDevice().signer : device.signer
+        )
         return "sealed"
-    }
-}
-
-/// A first version read by a device with no chain yet.
-func firstSeen() -> String {
-    describe {
-        let key = VaultKey(), device = Device()
-        let v1 = try CloudBlob.seal(Data("v1".utf8), with: key, accountID: account, after: .start, device: device.signer)
-        let v2 = try CloudBlob.seal(Data("v2".utf8), with: key, accountID: account, after: v1.head, device: device.signer)
-        return String(decoding: try v2.openFirstSeen(with: key, accountID: account, trustedDevices: device.trusted), as: UTF8.self)
     }
 }
 
 /// The opened contents' first byte, read by index 0.
 func firstByteOfOpened() -> UInt8? {
-    let key = VaultKey(), device = Device()
-    guard let blob = try? CloudBlob.seal(Data([0x5A, 1, 2]), with: key, accountID: account, after: .start, device: device.signer),
-          let data = try? blob.open(with: key, accountID: account, trustedDevices: device.trusted, after: .start) else { return nil }
+    let key = VaultKey(), device = PairedDevice()
+    guard let blob = try? CloudBlob.seal(Data([0x5A, 1, 2]), with: key, accountID: account, under: list([device]), after: .start, device: device.signer),
+          let data = try? blob.open(with: key, accountID: account, lists: [list([device])], after: .start) else { return nil }
     return data[0]
 }
 
 /// Whether a blob read back from JSON (as the server returns it) still opens.
 func blobSurvivesJSON() -> Bool {
-    let key = VaultKey(), device = Device()
-    guard let blob = try? CloudBlob.seal(Data("x".utf8), with: key, accountID: account, after: .start, device: device.signer),
+    let key = VaultKey(), device = PairedDevice()
+    guard let blob = try? CloudBlob.seal(Data("x".utf8), with: key, accountID: account, under: list([device]), after: .start, device: device.signer),
           let json = try? JSONEncoder().encode(blob),
           let read = try? JSONDecoder().decode(CloudBlob.self, from: json) else { return false }
-    return (try? read.open(with: key, accountID: account, trustedDevices: device.trusted, after: .start)) == Data("x".utf8)
+    return (try? read.open(with: key, accountID: account, lists: [list([device])], after: .start)) == Data("x".utf8)
 }
 
 /// The sealed sizes of contents of `lengths` bytes, and whether each reads back whole.
 func paddedSizes(_ lengths: [Int]) -> (sizes: [Int], intact: Bool) {
-    let key = VaultKey(), device = Device()
+    let key = VaultKey(), device = PairedDevice()
     var sizes: [Int] = [], intact = true
     for length in lengths {
         let contents = Data(repeating: 0x41, count: length)
-        guard let blob = try? CloudBlob.seal(contents, with: key, accountID: account, after: .start, device: device.signer) else { return ([], false) }
+        guard let blob = try? CloudBlob.seal(contents, with: key, accountID: account, under: list([device]), after: .start, device: device.signer) else { return ([], false) }
         sizes.append(blob.sealed.count)
-        intact = intact && (try? blob.open(with: key, accountID: account, trustedDevices: device.trusted, after: .start)) == contents
+        intact = intact && (try? blob.open(with: key, accountID: account, lists: [list([device])], after: .start)) == contents
     }
     return (sizes, intact)
 }
@@ -227,14 +266,14 @@ func firstFormats() -> [String] {
             return "opened"
         },
         describe {
-            var blob = try CloudBlob.seal(Data("v1".utf8), with: key, accountID: account, after: .start, device: mac.signer)
-            blob.format = "keys-cloud-blob/1"
-            blob.signature = try mac.signer.sign(blob.signedBytes, for: .blob)
-            _ = try blob.open(with: key, accountID: account, trustedDevices: [mac.id: mac.signing.publicKey], after: .start)
+            var blob = try CloudBlob.seal(Data("v1".utf8), with: key, accountID: account, under: list([mac]), after: .start, device: mac.signer)
+            blob.link.format = "keys-cloud-blob/1"
+            try blob.sign(as: mac)
+            _ = try blob.open(with: key, accountID: account, lists: [list([mac])], after: .start)
             return "opened"
         },
         describe {
-            var list = try DeviceList.write(DeviceListContents(devices: [mac.record()], checkpoint: nil), with: key, accountID: account, after: nil, signer: mac.signer)
+            var list = try DeviceList.write(DeviceListContents(devices: [mac.record()]), with: key, accountID: account, after: nil, vault: .start, signer: mac.signer)
             list.format = "keys-cloud-devices/1"
             list.signature = try mac.signer.sign(list.signedBytes, for: .deviceList)
             _ = try list.open(with: key, accountID: account, after: nil)
