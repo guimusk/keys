@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { canonicalBase64, random, SecretBox } from "../src/crypto.js";
-import { type Blob, blobSchema, deliverySchema, deliverySignedBytes, type DeviceList, deviceListHash, deviceListSchema, deviceListSignedBytes, envelopeMethod, envelopeSchema, vaultLinkHash, vaultLinkSignedBytes } from "../src/formats.js";
+import { type Blob, blobSchema, deliverySchema, deliverySignedBytes, type DeviceList, deviceListHash, deviceListSchema, deviceListSignedBytes, envelopeMethod, envelopeSchema, rotationSchema, vaultLinkHash, vaultLinkSignedBytes } from "../src/formats.js";
 import { Purpose, verifySigned } from "../src/signatures.js";
 import { totpCode } from "../src/totp.js";
-import { type Harness, harness, secretsKey } from "./helpers.js";
+import { advance, type Harness, harness, secretsKey } from "./helpers.js";
 import * as web from "./webcrypto.js";
 
 const vectors = JSON.parse(readFileSync(new URL("../../vectors/vectors.json", import.meta.url), "utf8"));
@@ -12,6 +12,8 @@ const { account, keys } = vectors;
 const bytes = (text: string): Buffer => canonicalBase64(text)!;
 const signingKey = bytes(account.login.signingKey);
 const vaultKey = bytes(keys.vaultKey);
+const removal = vectors.rotation;
+const removed = rotationSchema.parse(removal.rotation);
 
 /** Each way `item` could be changed on the server and still have its shape: one per header field, and one bit of what's sealed. */
 function changes<T extends { sealed: string }>(item: T, fields: Partial<T>): T[] {
@@ -36,6 +38,9 @@ describe("what KeysCore sealed and signed", () => {
       ...blobs.map(({ link }): Signed => [Purpose.blob, vaultLinkSignedBytes(link), link.signature, signingKey]),
       ...lists.map((list): Signed => [Purpose.deviceList, deviceListSignedBytes(list), list.signature, list.signerID === list.kit.kitID ? bytes(list.kit.signingKey) : signingKey]),
       [Purpose.keyDelivery, deliverySignedBytes(delivery), delivery.signature, signingKey],
+      [Purpose.blob, vaultLinkSignedBytes(removed.blob.link), removed.blob.link.signature, signingKey],
+      [Purpose.deviceList, deviceListSignedBytes(removed.list), removed.list.signature, signingKey],
+      ...removed.deliveries.map((sent): Signed => [Purpose.keyDelivery, deliverySignedBytes(sent), sent.signature, signingKey]),
     ];
     expect(lists.map((list) => list.signerID === list.kit.kitID)).toEqual([false, false, true]);
     for (const [purpose, data, signature, key] of signed) {
@@ -86,14 +91,31 @@ describe("what KeysCore sealed and signed", () => {
     const { key, bound } = await web.deliveryKey(deliverySchema.parse(delivery), bytes(keys.recipientAgreementKey));
     expect(JSON.parse((await web.open(key, bound, bytes(delivery.sealed))).toString("utf8"))).toEqual(payload);
   });
+
+  it("opens after a device is removed with the new keys, and with none of the old", async () => {
+    const raw = bytes(removal.vaultKey);
+    const key = await web.aesKey(raw);
+    expect(web.unpad(await web.open(key, web.linkHeader(removed.blob.link), bytes(removed.blob.sealed))).toString("utf8")).toBe(removal.contents);
+    expect(JSON.parse((await web.open(key, web.listHeader(removed.list), bytes(removed.list.sealed))).toString("utf8"))).toEqual(removal.devices);
+    const signIn = (secretKey: string) => web.passwordKeys(account.password, web.base32Bytes(secretKey, 16), account.accountID, bytes(account.serverSalt), account.iterations);
+    const [now, before] = [await signIn(removal.secretKey), await signIn(account.secretKey)];
+    expect([before.loginSecret.toString("base64"), now.loginSecret.toString("base64")]).toEqual([removed.loginSecret, removed.newLoginSecret]);
+    const [password, kit] = removed.envelopes;
+    const opens = async (wrapping: CryptoKey, envelope: typeof password) => (await web.open(wrapping, web.envelopeHeader(envelope!), bytes(envelope!.sealed))).equals(raw);
+    expect(await opens(now.wrappingKey, password)).toBe(true);
+    expect(await opens(await web.recoveryKey(web.base32Bytes(removal.recoveryKey, 32), kit!), kit)).toBe(true);
+    await expect(opens(before.wrappingKey, password)).rejects.toThrow();
+    await expect(opens(await web.recoveryKey(web.base32Bytes(keys.recoveryKey, 32), kit!), kit)).rejects.toThrow();
+    await expect(web.open(await web.aesKey(vaultKey), web.linkHeader(removed.blob.link), bytes(removed.blob.sealed))).rejects.toThrow();
+  });
 });
 
-describe("a sign-up as the app makes it", () => {
+describe("a sign-up and a removal as the app makes them", () => {
   let h: Harness;
   beforeEach(async () => { h = await harness(); });
   afterEach(async () => { await h.close(); });
 
-  it("is taken, and so is what the device writes next", async () => {
+  it("are taken, and so is what the device writes in between", async () => {
     // The id and salt this account was given are fixed in the vectors, so the start is put in by hand.
     const seed = random(20);
     h.clock.now = new Date(account.login.timestamp * 1000);
@@ -114,5 +136,15 @@ describe("a sign-up as the app makes it", () => {
     expect(await write("/v1/devices", { list: vectors.deviceLists[1].list })).toEqual({ head: { version: 2, hash: vectors.deviceLists[1].hash, epoch: 1 } });
     expect(await write("/v1/vault", { blob: vectors.blobs[1].blob })).toEqual({ head: { version: 2, hash: vectors.blobs[1].hash, epoch: 1 } });
     expect(await write("/v1/devices", { list: vectors.deviceLists[2].list })).toEqual({ head: { version: 3, hash: vectors.deviceLists[2].hash, epoch: 1 } });
+
+    // The other two devices sign in (put in by hand too: their signing keys aren't in the vectors); the third goes.
+    const gone = vectors.deviceLists[2].contents.devices[2];
+    for (const device of [vectors.deviceLists[2].contents.devices[1], gone]) {
+      await h.db.query("INSERT INTO devices (account_id, device_id, signing_key) VALUES ($1, $2, $3)", [account.accountID.toLowerCase(), device.deviceID.toLowerCase(), bytes(device.signingKey)]);
+    }
+    advance(h, 30);
+    expect(await write("/v1/rotation", { rotation: removal.rotation, totpCode: totpCode(seed, Math.floor(h.clock.now.getTime() / 30_000)) })).toEqual({
+      list: { version: 4, hash: deviceListHash(removed.list).toString("base64"), epoch: 2 }, vault: { version: 3, hash: vaultLinkHash(removed.blob.link).toString("base64"), epoch: 2 }, removed: [gone.deviceID.toLowerCase()],
+    });
   });
 });

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type Account, advance, b64, blob, confirmation, deviceList, type Harness, harness, logIn, signUp, start, TestDevice, TestKit, zeros } from "./helpers.js";
+import { type Account, advance, b64, blob, confirmation, deviceList, type Harness, harness, logIn, rotate, rotation, signUp, start, TestDevice, TestKit, zeros } from "./helpers.js";
 
 let h: Harness;
 let account: Account;
@@ -39,8 +39,8 @@ describe("the vault's versions", () => {
     const v1 = blob(account, 1, zeros);
     await postBlob(v1.blob);
     const vault = { version: 1, hash: v1.hash, epoch: 1 };
-    const next = deviceList(account.accountID, account.device, 2, account.list.hash, 2, { vault });
-    const list = { version: 2, hash: next.hash, epoch: 2 };
+    const next = deviceList(account.accountID, account.device, 2, account.list.hash, 1, { vault, kit: account.kit.record });
+    const list = { version: 2, hash: next.hash, epoch: 1 };
     // Not one yet to come,
     expect((await postBlob(blob(account, 2, v1.hash, { list }).blob)).statusCode).toBe(409);
     expect((await postList(next.list)).statusCode).toBe(200);
@@ -52,7 +52,7 @@ describe("the vault's versions", () => {
     for (const wrong of [{ ...list, hash: b64(32, 1) }, { ...list, epoch: 4_294_967_295 }]) {
       expect((await postBlob(blob(account, 2, v1.hash, { list: wrong }).blob)).statusCode).toBe(409);
     }
-    expect((await postBlob(blob(account, 2, v1.hash, { list }).blob)).json().head).toMatchObject({ version: 2, epoch: 2 });
+    expect((await postBlob(blob(account, 2, v1.hash, { list }).blob)).json().head).toMatchObject({ version: 2, epoch: 1 });
   });
 
   it("must be signed by the device whose session sends them, with its own key", async () => {
@@ -192,31 +192,38 @@ describe("the vault's versions", () => {
 });
 
 describe("the device list", () => {
-  it("starts with the one written at sign-up, and steps its epoch one at a time", async () => {
+  it("starts with the one written at sign-up, and stays at its epoch: only a rotation raises it", async () => {
     const read = (await h.app.inject({ method: "GET", url: "/v1/devices", headers: account.auth })).json();
     expect(read.head.version).toBe(1);
     expect(read.lists).toHaveLength(1);
-    expect((await postList(deviceList(account.accountID, account.device, 2, read.head.hash, 3).list)).statusCode).toBe(409);
-    const v2 = deviceList(account.accountID, account.device, 2, read.head.hash, 2);
-    expect((await postList(v2.list)).statusCode).toBe(200);
-    expect((await postList(deviceList(account.accountID, account.device, 3, v2.hash, 1).list)).statusCode).toBe(409);
+    for (const epoch of [2, 3, 4_294_967_295]) {
+      // A new key without the vault under it, the envelopes and the keys for each device.
+      const alone = await postList(deviceList(account.accountID, account.device, 2, read.head.hash, epoch).list);
+      expect([alone.statusCode, alone.json().error]).toEqual([400, "wrongEpoch"]);
+    }
+    const rotated = rotation(account);
+    expect((await rotate(h, account, rotated.rotation)).statusCode).toBe(200);
+    const back = deviceList(account.accountID, account.device, 3, rotated.list.hash, 1, { vault: rotated.vault, kit: rotated.rotation.list.kit });
+    expect((await postList(back.list)).json().error).toBe("wrongEpoch");
   });
 
   it("goes on past any number of digits, its epoch with it", async () => {
-    let { hash } = (await h.app.inject({ method: "GET", url: "/v1/devices", headers: account.auth })).json().head;
+    let list = account.list;
+    let vault = start;
     let kit = account.kit.record;
-    for (let version = 2; version <= 120; version++) {
-      // A new epoch every other list, as when devices are added and removed in turn.
-      const epoch = Math.floor(version / 2);
-      if (version > 2 && version % 2 === 0) kit = new TestKit().record;
-      const next = deviceList(account.accountID, account.device, version, hash, epoch, { kit });
-      const response = await postList(next.list);
-      expect(response.json()).toEqual({ head: { version, hash: next.hash, epoch } });
-      hash = next.hash;
+    // A device added and one removed, in turn.
+    for (let version = 2; version <= 120; version += 2) {
+      const next = deviceList(account.accountID, account.device, version, list.hash, list.epoch, { vault, kit });
+      const added = { version, hash: next.hash, epoch: version / 2 };
+      expect((await postList(next.list)).json()).toEqual({ head: added });
+      const rotated = rotation(account, { list: added, vault });
+      expect((await rotate(h, account, rotated.rotation)).json()).toEqual({ list: { version: version + 1, hash: rotated.list.hash, epoch: version / 2 + 1 }, vault: rotated.vault, removed: [] });
+      ({ list, vault } = rotated);
+      kit = rotated.rotation.list.kit;
     }
     // A version is held to that list, not to one from ten lists ago.
-    expect((await postBlob(blob(account, 1, zeros).blob)).statusCode).toBe(409);
-    expect((await postBlob(blob(account, 1, zeros, { list: { version: 120, hash, epoch: 60 } }).blob)).statusCode).toBe(200);
+    expect((await postBlob(blob(account, 61, vault.hash).blob)).statusCode).toBe(409);
+    expect((await postBlob(blob(account, 61, vault.hash, { list }).blob)).json().head).toMatchObject({ version: 61, epoch: 61 });
   });
 
   it("names the vault's newest version, so one written meanwhile is read first", async () => {
@@ -248,23 +255,21 @@ describe("the recovery kit", () => {
     expect((await postBlob(blob(account, 2, v1.hash, { signer: mac, list: head }).blob, auth)).statusCode).toBe(200);
   });
 
-  it("is replaced exactly when the epoch goes up, never by itself", async () => {
+  it("is replaced only with the vault key, never by itself", async () => {
     const other = new TestKit();
     for (const wrong of [
       next(account.device, 1, { kit: other.record }), // another kit, the same key in use
       next(account.device, 1, { kit: { ...account.kit.record, signingKey: other.publicKey } }),
       next(account.device, 1, { kit: { ...other.record, signingKey: account.kit.publicKey } }),
-      next(account.device, 2), // a new key, which the old kit would go on opening
-      next(account.device, 2, { kit: { ...other.record, signingKey: account.kit.publicKey } }),
-      next(account.kit, 2, { kit: other.record }), // the kit, taking over
+      next(account.kit, 1, { kit: other.record }), // the kit, taking over
     ]) {
       const response = await postList(wrong.list);
       expect([response.statusCode, response.json().error]).toEqual([400, "wrongKit"]);
     }
-    const rotated = next(account.device, 2, { kit: other.record });
-    expect((await postList(rotated.list)).statusCode).toBe(200);
+    const rotated = rotation(account, { kit: other.record });
+    expect((await rotate(h, account, rotated.rotation)).statusCode).toBe(200);
     // The old one signs nothing more; the new one does.
-    const third = (signer: TestDevice) => postList(deviceList(account.accountID, signer, 3, rotated.hash, 2, { kit: other.record }).list);
+    const third = (signer: TestDevice) => postList(deviceList(account.accountID, signer, 3, rotated.list.hash, 2, { vault: rotated.vault, kit: other.record }).list);
     expect((await third(account.kit)).json().error).toBe("notSignedByThisDevice");
     expect((await third(other)).statusCode).toBe(200);
   });

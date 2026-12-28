@@ -77,15 +77,14 @@ export const migrations: string[][] = [
       PRIMARY KEY (account_id, version)
     )`,
     `CREATE TABLE deliveries (
-      id uuid PRIMARY KEY,
       account_id uuid NOT NULL,
       recipient_id uuid NOT NULL,
       size integer NOT NULL,
       body text NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (account_id, recipient_id),
       FOREIGN KEY (account_id, recipient_id) REFERENCES devices(account_id, device_id) ON DELETE CASCADE
     )`,
-    `CREATE INDEX deliveries_recipient ON deliveries (account_id, recipient_id)`,
     `CREATE TABLE pairing_channels (
       id uuid PRIMARY KEY,
       account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,

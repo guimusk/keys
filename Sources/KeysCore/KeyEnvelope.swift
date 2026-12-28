@@ -44,7 +44,12 @@ public struct KeyEnvelope: Codable, Equatable, Sendable {
     /// envelope under no others.
     public static func password(_ password: String, secretKey: AccountSecretKey, sealing vaultKey: VaultKey, accountID: UUID, serverSalt: Data, iterations: Int) throws -> KeyEnvelope {
         let keys = try MasterPassword.derive(password, secretKey: secretKey, accountID: accountID, serverSalt: serverSalt, iterations: iterations)
-        return try seal(vaultKey, with: keys.wrappingKey, accountID: accountID, method: .password(serverSalt: serverSalt, iterations: iterations))
+        return try self.password(keys, sealing: vaultKey, accountID: accountID, serverSalt: serverSalt, iterations: iterations)
+    }
+
+    /// The same, with `keys` already derived with that salt and those rounds.
+    static func password(_ keys: MasterPassword.Keys, sealing vaultKey: VaultKey, accountID: UUID, serverSalt: Data, iterations: Int) throws -> KeyEnvelope {
+        try seal(vaultKey, with: keys.wrappingKey, accountID: accountID, method: .password(serverSalt: serverSalt, iterations: iterations))
     }
 
     public static func recoveryKey(_ recovery: RecoveryKey, sealing vaultKey: VaultKey, accountID: UUID) throws -> KeyEnvelope {

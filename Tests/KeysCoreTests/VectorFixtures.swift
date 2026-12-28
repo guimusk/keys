@@ -26,6 +26,15 @@ private struct Vectors: Codable {
     struct BlobCase: Codable { var blob: CloudBlob; var hash: Data; var contents: String }
     struct ListCase: Codable { var list: DeviceList; var hash: Data; var contents: DeviceListContents }
     struct DeliveryCase: Codable { var delivery: KeyDelivery; var payload: KeyDelivery.Payload }
+    /// The third device removed, and what opens the account from there on.
+    struct RotationCase: Codable {
+        var rotation: KeyRotation
+        var vaultKey: Data
+        var secretKey: String
+        var recoveryKey: String
+        var contents: String
+        var devices: DeviceListContents
+    }
 
     var note = "Written by KeysCore (KEYS_WRITE_VECTORS=1 scripts/test.sh --filter VectorTests), read by its tests and the API's. Every key here is a throwaway."
     var account: Account
@@ -34,6 +43,7 @@ private struct Vectors: Codable {
     var blobs: [BlobCase]
     var deviceLists: [ListCase]
     var deliveries: [DeliveryCase]
+    var rotation: RotationCase
 }
 
 private let vectorsFile = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../cloud/vectors/vectors.json").standardized
@@ -41,8 +51,8 @@ private let vectorsFile = URL(fileURLWithPath: #filePath).deletingLastPathCompon
 let writingVectors = ProcessInfo.processInfo.environment["KEYS_WRITE_VECTORS"] != nil
 
 /// Writes the vectors anew: an account signing up on one Mac, the first version of its vault, a
-/// second device added, the keys sent to it, a second version, and a third device added with the
-/// recovery kit.
+/// second device added, the keys sent to it, a second version, a third device added with the
+/// recovery kit, and that one removed.
 func writeVectors() throws {
     let date = Date(timeIntervalSince1970: 1_798_329_600)
     let accountID = UUID(), vaultKey = VaultKey(), secretKey = AccountSecretKey(), recovery = RecoveryKey()
@@ -66,6 +76,10 @@ func writeVectors() throws {
     let l3 = try DeviceList.adding(record(new, "Mac novo"), with: recovery, vaultKey: vaultKey, accountID: accountID, after: s2, vault: v2.head)
     let s3 = try l3.open(with: vaultKey, accountID: accountID, after: s2)
 
+    let sheet = RecoverySheet(), last = #"{"projects":[{"name":"Loja – produção"},{"name":"Blog"}]}"#
+    let held = AccountState(accountID: accountID, vaultKey: vaultKey, secretKey: secretKey, list: s3, vault: v2.head)
+    let removed = try KeyRotation.make(removing: [new.id], from: held, vault: Data(last.utf8), password: password, serverSalt: serverSalt, iterations: iterations, sheet: sheet, device: mac.signer, at: date.addingTimeInterval(120))
+
     let payload = KeyDelivery.Payload(secretKey: secretKey, vaultKey: vaultKey)
     let vectors = Vectors(
         account: .init(
@@ -84,7 +98,8 @@ func writeVectors() throws {
         deliveries: [.init(
             delivery: try .seal(payload, to: other.id, agreementKey: other.agreement.publicKey.x963Representation, accountID: accountID, list: l2.head, from: mac.signer),
             payload: payload
-        )]
+        )],
+        rotation: .init(rotation: removed.rotation, vaultKey: removed.held.vaultKey.rawRepresentation, secretKey: sheet.secretKey.text, recoveryKey: sheet.recovery.text, contents: last, devices: removed.held.list.contents)
     )
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -138,6 +153,25 @@ func vectorMismatches() -> [String] {
                 guard let list = lists.first(where: { $0.head == item.delivery.list }), let sender = list.contents.managingKey(of: item.delivery.senderID) else { return false }
                 return try item.delivery.open(as: all.keys.recipientID, agreementKey: key, accountID: id, senderKey: sender) == item.payload
             }
+        }
+        let after = all.rotation, sent = after.rotation
+        let newKey = try VaultKey(rawRepresentation: after.vaultKey, epoch: 2)
+        check("the vault after a removal") {
+            let walked = try DeviceList.walk(all.deviceLists.map(\.list) + [sent.list], from: nil, with: newKey, accountID: id)
+            return try walked.last?.contents == after.devices && sent.blob.open(with: newKey, accountID: id, lists: walked, after: head) == Data(after.contents.utf8)
+        }
+        check("the ways in after a removal") {
+            guard let secretKey = AccountSecretKey(after.secretKey), let recovery = RecoveryKey(after.recoveryKey) else { return false }
+            let byPassword = try sent.envelopes[0].open(password: all.account.password, secretKey: secretKey, accountID: id, currentEpoch: 2)
+            let byKit = try sent.envelopes[1].open(recoveryKey: recovery, accountID: id, currentEpoch: 2)
+            let login = try MasterPassword.derive(all.account.password, secretKey: secretKey, accountID: id, serverSalt: all.account.serverSalt, iterations: all.account.iterations).loginSecret
+            return [byPassword, byKit].allSatisfy { $0.rawRepresentation == after.vaultKey } && sent.envelopes.count == 2 && login == sent.newLoginSecret && sent.loginSecret == all.account.loginSecret
+        }
+        check("the keys sent after a removal") {
+            let key = try P256.KeyAgreement.PrivateKey(rawRepresentation: all.keys.recipientAgreementKey)
+            guard let delivery = sent.deliveries.first(where: { $0.recipientID == all.keys.recipientID }), let sender = after.devices.managingKey(of: delivery.senderID) else { return false }
+            let payload = try delivery.open(as: all.keys.recipientID, agreementKey: key, accountID: id, senderKey: sender)
+            return payload.vaultKey == after.vaultKey && payload.secretKey == AccountSecretKey(after.secretKey)?.bytes && sent.deliveries.count == 2
         }
         if [all.envelopes.count, all.deviceLists.count, all.blobs.count, all.deliveries.count] != [3, 3, 2, 1] { mismatches.append("vectors missing") }
     } catch {

@@ -153,9 +153,8 @@ public struct DeviceListContents: Codable, Equatable, Sendable {
 /// A device reads lists only through `walk` (or `open`, one at a time, under the key it holds), so
 /// where it ends up is always a list sealed under its own key: as long as that key is the current
 /// one, someone holding only an earlier key (a removed device) can't make it stop at a list of its
-/// own. A key that came from the newest kit is always the current one. One from a password envelope
-/// the server chose may be old; closing that (a new secret key on removal, a fork alert) is the
-/// app's and the server's.
+/// own. A key that came from the newest kit is always the current one, and so is one a password
+/// envelope opened with the newest secret key: both change with it (`KeyRotation`).
 public struct DeviceList: Codable, Equatable, Sendable {
     public static let format = "keys-cloud-devices/2"
     /// The most a list may weigh sealed: well above a thousand devices, far below what would hurt.
@@ -204,7 +203,8 @@ public struct DeviceList: Codable, Equatable, Sendable {
     /// `vault`, the newest version of the vault, signed by `signer`, who must be in `previous` (or,
     /// for the first, in `contents`). A rotation (the next epoch) must carry the earlier retired
     /// keys and add the previous epoch's. It and the first list take a `newKit`; any other keeps
-    /// the one there is.
+    /// the one there is. (The server takes a rotation's list only with the rest of it:
+    /// `KeyRotation`.)
     public static func write(_ contents: DeviceListContents, with vaultKey: VaultKey, accountID: UUID, after previous: State?, vault: ChainHead, newKit: RecoveryKit? = nil, signer: DeviceSigner) throws -> DeviceList {
         let parent = previous?.head ?? .start
         guard parent.version < UInt64.max, let kit = newKit ?? previous?.kit else { throw KeysCore.Failure.unknownFormat }
@@ -381,13 +381,15 @@ public struct DeviceList: Codable, Equatable, Sendable {
         return contents
     }
 
-    /// What a device that stays receives when the vault key rotates: the delivery, and the lists
-    /// from the one after `current` to the one the delivery names, read with the new key. The new
-    /// key must be newer than the one held (an old delivery replayed is refused); the list reached
-    /// must be the delivery's, keep the key held among its retired keys, list this device with its
-    /// own keys, and list the sender, whose signature on the delivery is checked against it (so a
-    /// rotation by a device added since `current` is taken too). Nothing received is used before
-    /// that signature checks out.
+    /// What a device that stays receives when the keys change (`KeyRotation`), the one that wrote
+    /// it included if it stopped before hearing back: the delivery, and the lists from the one
+    /// after `current` to the one the delivery names, read with the new key. The new key must be
+    /// newer than the one held (an old delivery replayed is refused); the list reached must be the
+    /// delivery's, keep the key held among its retired keys, list this device with its own keys,
+    /// and list the sender, whose signature on the delivery is checked against it (so a rotation
+    /// by a device added since `current` is taken too). Nothing received is used before that
+    /// signature checks out. An app must get the new secret key as well, or it could never sign in
+    /// again.
     public static func receiveRotation(_ delivery: KeyDelivery, lists: [DeviceList], from current: State, holding held: VaultKey, as me: DeviceSigner, agreementKey: P256.KeyAgreement.PrivateKey, accountID: UUID) throws -> (vaultKey: VaultKey, secretKey: AccountSecretKey?, lists: [State]) {
         guard delivery.list.epoch > held.epoch, delivery.list.version > current.head.version else { throw KeysCore.Failure.rolledBack }
         guard lists.last?.head == delivery.list else { throw KeysCore.Failure.forked }
@@ -397,13 +399,15 @@ public struct DeviceList: Codable, Equatable, Sendable {
         guard let state = states.last, state.head == delivery.list,
               let senderKey = state.contents.managingKey(of: delivery.senderID),
               DeviceSigner.verify(delivery.signature, of: delivery.signedBytes, for: .keyDelivery, by: senderKey),
-              state.contents.devices.contains(where: { $0.matches(me.deviceID, signingKey: me.publicKey.x963Representation, agreementKey: agreementKey.publicKey.x963Representation) })
+              let mine = state.contents.devices.first(where: { $0.matches(me.deviceID, signingKey: me.publicKey.x963Representation, agreementKey: agreementKey.publicKey.x963Representation) })
         else { throw KeysCore.Failure.untrustedSignature }
+        let secretKey = payload.secretKey.flatMap(AccountSecretKey.init(bytes:))
+        guard mine.role == .browser || secretKey != nil else { throw KeysCore.Failure.unknownFormat }
         // The rotation kept the key it replaced, so whoever walks later can read what came before.
         if held.epoch == current.head.epoch, state.contents.retiredKey(epoch: held.epoch)?.rawRepresentation != held.rawRepresentation {
             throw KeysCore.Failure.unknownFormat
         }
-        return (vaultKey, payload.secretKey.flatMap(AccountSecretKey.init(bytes:)), states)
+        return (vaultKey, secretKey, states)
     }
 }
 
@@ -411,9 +415,9 @@ public struct DeviceList: Codable, Equatable, Sendable {
 
 /// Keys sent to one listed device, readable only by it: sealed to its key-agreement key with an
 /// ephemeral key (ECDH, HKDF, AES-256-GCM), signed by the sending device, and bound to the
-/// account and to the device list (head) that lists the recipient. Used when pairing (the
-/// secret key and the vault key) and when the vault key rotates (the new vault key, to each device
-/// that stays). The server relays it and learns nothing.
+/// account and to the device list (head) that lists the recipient. Used when pairing and when the
+/// keys change (`KeyRotation`, to each device that stays): the vault key and, except to a browser,
+/// the account secret key. The server relays it and learns nothing.
 public struct KeyDelivery: Codable, Equatable, Sendable {
     public static let format = "keys-cloud-delivery/2"
 
