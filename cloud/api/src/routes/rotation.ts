@@ -7,6 +7,9 @@ import { holdPassed, kitFactor, newLogin, replaceEnvelopes, secondFactor } from 
 import { append, checkNext, headOf, listChain, vaultChain } from "./chains.js";
 import { recipientsOf, replaceDeliveries } from "./deliveries.js";
 
+/** Each begins the count of what lists and links may take again (`chains.ts`), and nothing frees what came before: this bounds it. */
+const rotationsPerDay = 10;
+
 /**
  * A device removed, or the keys changed with nobody leaving (`KeyRotation`), in one write and with
  * the password and the authenticator again, or the recovery kit in force for whoever lost that
@@ -37,6 +40,11 @@ export async function rotationRoutes(app: FastifyInstance, ctx: Context): Promis
       await holdAccount(db, session);
       const point = around && (await checkAround(db, session.accountID, rotation, around, staying));
       if (!around) await checkNext(db, session.accountID, listChain, rotation.adding ?? rotation.list);
+      const [begun] = await db.query<{ times: number }>(
+        "SELECT count(*)::integer AS times FROM (SELECT 1 FROM device_lists WHERE account_id = $1 AND key_epoch > 1 GROUP BY key_epoch HAVING min(created_at) > $2) epochs",
+        [session.accountID, new Date(ctx.now().getTime() - 24 * 60 * 60 * 1000)],
+      );
+      if (begun!.times >= rotationsPerDay) throw new Refusal(429, "tooManyRotations");
       const known = (await db.query<{ device_id: string }>("SELECT device_id FROM devices WHERE account_id = $1", [session.accountID])).map((row) => row.device_id);
       const missing = staying.filter((id) => !known.includes(id));
       if (missing.length > 0) throw new Refusal(404, "noSuchDevice", { devices: missing });
@@ -113,9 +121,8 @@ interface Kept { hash: unknown; key_epoch: string; other_version: string }
 
 const sameHead = (a: ChainHead, b: ChainHead): boolean => a.version === b.version && a.hash === b.hash && a.epoch === b.epoch;
 
-/** Drops what came after `point` in both chains. A device that read past it holds nothing past it. */
+/** Drops what came after `point` in both chains. */
 async function goBack(db: Db, accountID: string, point: Point): Promise<void> {
   await db.query("DELETE FROM device_lists WHERE account_id = $1 AND version > $2", [accountID, point.list]);
   await db.query("DELETE FROM vault_versions WHERE account_id = $1 AND version > $2", [accountID, point.vault]);
-  await db.query("UPDATE devices SET vault_seen = LEAST(vault_seen, $2) WHERE account_id = $1", [accountID, point.vault]);
 }

@@ -23,7 +23,7 @@ change is a `/3`, with a way to read `/2`.
 | The password's salt is the account's (its id and the salt the server keeps), without the email | The app made up a salt of its own, which the server refuses: no sign-up could have worked. And changing the email no longer means deriving everything again | In |
 | Signatures cover the content's hash, not the content | A device that is far behind can check the chain without downloading every old vault | In |
 | Each vault version names the device list it was written under, and each list the newest vault version | Both chains have one order that everyone can check: a removed device can't add a version after it left, and the next version gives away a server that hides the removal | In |
-| The server keeps a version's signed header when its contents go | A device new or far behind always finds the chain whole | To do |
+| The server keeps a version's signed header when its contents go, and the contents of older versions for a while | A device new or far behind always finds the chain whole, and a vault that someone emptied can be brought back | In |
 | The device list names the recovery kit, and says what each device may do: the app, or later a browser | Whoever lost every Mac gets a new one trusted with the kit, and that is the only list it can sign | In |
 | Removing a device, the new key and the vault under it go in one write | A crash halfway locks nobody out | In |
 | A removal can go around what no device takes: a list nobody can open, or a version by a device nobody trusts | A device in the wrong hands can add one, and would block its own removal | In |
@@ -150,14 +150,44 @@ list 1 ◄── version 1 ◄── list 2 (nobody can open it) ◄── versi
   gets the new Mac trusted and the removal go in one write. The kit's list may name one device more
   and weigh a quarter more than any other, so nobody without the sheet can fill the list to keep the
   new Mac out.
-- **There is a point to go back to.** The server keeps the newest version that every device holds,
-  and each one that a list since the last change of keys names, even once there are later ones. So
-  adding a list nobody opens and then writing on doesn't drop the version before it, even when the
-  stolen Mac is the only one. A new Mac may still find a gap on its way there, until the server
-  keeps the signed headers of what it dropped (still to do, in the first table).
+- **There is always a point to go back to.** The signed header of every version stays, so a new Mac
+  finds its way there whatever was written since, even when the stolen Mac is the only one.
 - **A stolen Mac can fill the account only until it is removed.** A removal may go a quarter past the
-  quota. The lists since the last change of keys may take only an eighth of it, because lists are
-  never dropped.
+  quota. The lists since the last change of keys may take only an eighth of it, and the versions'
+  headers another, because neither is ever dropped. Those from before that change no longer count.
+  Otherwise a Mac nobody suspects could fill its part again after each change of keys, until nothing
+  fits any more. The keys change ten times a day at most, which bounds what an account leaves behind.
+
+## What is kept of older versions
+
+A device needs the headers of the versions it missed and the contents of the newest. The contents of
+the others are for something else. A device in the wrong hands can write an empty vault, or one that
+doesn't open, and it counts like any other version. When that device was the only one, the server has
+the only good copy.
+
+- **They stay for 30 days after a later one took their place,** however old they were by then. What
+  the vault said for the last two months is still there the day after someone empties it.
+- **They take half of the quota at most, and give way to whatever else needs the room.** Nobody is
+  ever stopped from writing for their sake.
+- **For room, the device whose versions take the most loses some.** A device can't write as another
+  (they are told apart by the key that signs), so one in the wrong hands takes its share of the room
+  and no more. The last version each device wrote goes after all its others, so what the owner saved
+  on another device a minute before the thief began is there.
+- **Of its own, the first to go is the one missed least,** because a stolen Mac may have written the
+  good ones too. That is the one that leaves the shortest time without a version, for its size and
+  for how long ago it was. What is left is close together in the last days and further apart before,
+  as in most backups. A thousand written in an hour are an hour between them, and don't push out one
+  from the day before.
+- **The first one a device has goes only after all those between it and the last.** So there is always
+  one from before the theft for the 30 days, however long the thief goes on writing.
+- **How close to the theft it is depends on the size of the vault,** since half of the quota holds
+  some 95 versions of 1 MiB, and 9 of 10 MiB. The API's README has the numbers.
+- **The chain vouches for them.** Each header names the hash of the one before, so the version a
+  device holds answers for every earlier one, and the server can't pass off another as the one from
+  last week. The keys from before a change of keys are in the newest list.
+- **What someone deletes is still there, sealed, for 30 days or a little longer,** under a key that a
+  device removed since may know. That device could read it before it was deleted. It would need the
+  server's help to read it now.
 
 ## When the authenticator is lost
 
@@ -221,6 +251,18 @@ rest, in the same write.
 - **Letting a removal go back past whatever the removed device wrote,** without saying where the
   chains stood. It would win any race, but the others may already hold something good it wrote, and
   would be left with a history of their own. Stopping that device first does the same without that.
+- **Keeping the versions of the last day, the last twenty, and one a day for a month,** as the plan
+  first said. Twenty-one versions written in a minute push out the last twenty. A day's worth can be
+  any number, so it either fills the account and stops everyone from writing, or needs an order to be
+  dropped in, which is the whole question.
+- **One order for every device's versions,** by time and size alone. A thief that wrote the same vault
+  again two seconds after each save would make every one of them look like the thief's.
+- **Dropping the one that stood for the shortest time.** A thief can't make time up, but neither can
+  the owner. Once the room was full, each day's version had stood for less than those before it, so
+  the new ones went and the old ones stayed. A vault of 10 MiB would have gone back three weeks.
+- **Keeping what some device hasn't read yet,** as the server first did. It took a Mac's word for how
+  far it had read, a Mac left in a drawer filled the account, and one that kept up let the good
+  versions go.
 - **The kit as one more device in the list.** Each rule about devices would need its exception for
   the kit, and one forgotten would let a sheet of paper write the vault.
 

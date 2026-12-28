@@ -179,6 +179,17 @@ export async function rotate(h: Harness, account: Account, body: Record<string, 
   return response;
 }
 
+/** Fills the account to its last bytes with one version, after `vault`: where the vault stands then. */
+export async function fillUp(h: Harness, account: Account, vault: ChainHead, quotaBytes: number): Promise<ChainHead> {
+  const [row] = await h.db.query<{ used: string }>("SELECT (SELECT sum(size) FROM device_lists)::text AS used");
+  const next = (size: number) => blob(account, vault.version + 1, vault.hash, { size }).blob;
+  // Three bytes take four in base64. (A link's length depends on its version, not on what it seals.)
+  const left = quotaBytes - Number(row!.used) - JSON.stringify(next(1).link).length, size = Math.floor(left / 4) * 3;
+  const write = async (item: object) => (await h.app.inject({ method: "POST", url: "/v1/vault", headers: account.auth, payload: { blob: item } })).json();
+  if ((await write(next(size + 3))).error !== "quotaReached") throw new Error("There was more room");
+  return (await write(next(size))).head;
+}
+
 /** `device` collects the keys a rotation sent it, with its proof and no session: the response. */
 export async function collect(h: Harness, account: Pick<Account, "accountID">, device: TestDevice, change: Record<string, unknown> = {}) {
   return h.app.inject({ method: "POST", url: "/v1/deliveries/collect", payload: { accountID: upper(account.accountID), device: device.proof(account.accountID, h.clock.now), ...change } });

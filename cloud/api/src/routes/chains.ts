@@ -3,10 +3,11 @@ import { z } from "zod";
 import { type Context, holdAccount, parse, Refusal, requireSession, type Session } from "../app.js";
 import { bytes, type Db } from "../db.js";
 import { canonicalBase64, sha256 } from "../crypto.js";
-import { type Blob, blobSchema, type ChainHead, type DeviceList, deviceListSchema, deviceListSignedBytes, MiB, type RecoveryKit, vaultLinkSignedBytes } from "../formats.js";
+import { type Blob, blobSchema, type ChainHead, type DeviceList, deviceListSchema, deviceListSignedBytes, MiB, type RecoveryKit, type VaultLink, vaultLinkSignedBytes } from "../formats.js";
+import { whatGoes } from "../history.js";
 import { Purpose, verifySigned } from "../signatures.js";
 
-/** What one read returns at most, in bytes (always at least one version). */
+/** What one read of the device lists returns at most, in bytes (always at least one). */
 const readBytes = 8 * MiB;
 
 type Table = "vault_versions" | "device_lists";
@@ -32,6 +33,8 @@ interface Chain {
   field: string;
   schema: z.ZodType<Blob | DeviceList>;
   link: (item: never) => Link;
+  /** What is kept of one, by column: a vault version's contents apart, since they go in time. */
+  stored: (item: never, session: Session) => { body: string; sealed?: string; sender_key?: Uint8Array };
   purpose: string;
   bodyLimit: number;
   /** The chain its versions name the head of, and what to call it in an answer. */
@@ -41,12 +44,14 @@ interface Chain {
 export const vaultChain: Chain = {
   table: "vault_versions", path: "/vault", field: "blob", schema: blobSchema, purpose: Purpose.blob, bodyLimit: 48 * MiB,
   link: ({ link }: Blob) => ({ ...link, epoch: link.list.epoch, signerID: link.deviceID, signedBytes: vaultLinkSignedBytes(link), other: link.list }),
+  stored: ({ link, sealed }: Blob, { signingKey }: Session) => ({ body: JSON.stringify(link), sealed, sender_key: signingKey }),
   other: { table: "device_lists", name: "list" },
 };
 
 export const listChain: Chain = {
   table: "device_lists", path: "/devices", field: "list", schema: deviceListSchema, purpose: Purpose.deviceList, bodyLimit: 2 * MiB,
   link: (list: DeviceList) => ({ ...list, epoch: list.keyEpoch, signedBytes: deviceListSignedBytes(list), other: list.vault }),
+  stored: (list: DeviceList) => ({ body: JSON.stringify(list) }),
   other: { table: "vault_versions", name: "vault" },
 };
 
@@ -56,21 +61,31 @@ export const listChain: Chain = {
  * a session token from writing.
  */
 export async function chainRoutes(app: FastifyInstance, ctx: Context): Promise<void> {
-  for (const chain of [vaultChain, listChain]) {
-    app.get(chain.path, async (request) => {
-      const session = requireSession(request);
-      const query = parse(pageQuery, request.query);
-      const page = await readPage(ctx.db, chain, session.accountID, query);
-      // Asking for what follows N says this device holds N (never past the head): the vault
-      // versions before what every device holds can go.
-      if (chain.table === "vault_versions") {
-        await ctx.db.query("UPDATE devices SET vault_seen = GREATEST(vault_seen, $3) WHERE account_id = $1 AND device_id = $2", [
-          session.accountID, session.deviceID, Math.min(query.after, page.head.version),
-        ]);
-      }
-      return page;
-    });
+  app.get("/devices", async (request) => readLists(ctx.db, requireSession(request).accountID, parse(pageQuery, request.query)));
 
+  /**
+   * The links of the versions after N, whole however old they are, and which of them still have
+   * their contents. The contents are asked for one version at a time: catching up takes only the
+   * newest one's.
+   */
+  app.get("/vault", async (request) => {
+    const { accountID } = requireSession(request), { after, limit } = parse(linksQuery, request.query);
+    const head = await headOf(ctx.db, "vault_versions", accountID);
+    const rows = await ctx.db.query<{ body: string; kept: boolean }>(
+      "SELECT body, sealed IS NOT NULL AS kept FROM vault_versions WHERE account_id = $1 AND version > $2 ORDER BY version LIMIT $3", [accountID, after, limit],
+    );
+    const links = rows.map((row) => JSON.parse(row.body) as VaultLink);
+    return { head, links, kept: links.filter((_, i) => rows[i]!.kept).map((link) => link.version) };
+  });
+
+  app.get("/vault/:version", async (request) => {
+    const { accountID } = requireSession(request), { version } = parse(z.object({ version: z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER) }), request.params);
+    const [row] = await ctx.db.query<{ body: string; sealed: string }>("SELECT body, sealed FROM vault_versions WHERE account_id = $1 AND version = $2 AND sealed IS NOT NULL", [accountID, version]);
+    if (!row) throw new Refusal(404, "notKept");
+    return { blob: { link: JSON.parse(row.body), sealed: row.sealed } };
+  });
+
+  for (const chain of [vaultChain, listChain]) {
     app.post(chain.path, { bodyLimit: chain.bodyLimit }, async (request) => {
       const session = requireSession(request);
       const item = parse(z.object({ [chain.field]: chain.schema }), request.body)[chain.field]!;
@@ -85,17 +100,20 @@ export async function chainRoutes(app: FastifyInstance, ctx: Context): Promise<v
 /** What follows version `after`, at most `limit` of them. */
 export const pageQuery = z.object({ after: z.coerce.number().int().min(0).default(0), limit: z.coerce.number().int().min(1).max(50).default(20) });
 
-/** The head, and a chain's versions in order, until the next would pass the read's size (the first always fits). */
-export async function readPage(db: Db, chain: Chain, accountID: string, { after, limit }: z.infer<typeof pageQuery>): Promise<{ head: ChainHead } & Record<string, unknown>> {
-  const head = await headOf(db, chain.table, accountID);
+/** The same for the vault's links, which weigh well under a kilobyte each. */
+const linksQuery = pageQuery.extend({ limit: z.coerce.number().int().min(1).max(1000).default(1000) });
+
+/** The head, and the device lists in order, until the next would pass the read's size (the first always fits). */
+export async function readLists(db: Db, accountID: string, { after, limit }: z.infer<typeof pageQuery>): Promise<{ head: ChainHead; lists: DeviceList[] }> {
+  const head = await headOf(db, "device_lists", accountID);
   const rows = await db.query<{ body: string }>(
     `SELECT body FROM (
        SELECT version, body, size, sum(size) OVER (ORDER BY version) - size AS before
-       FROM ${chain.table} WHERE account_id = $1 AND version > $2 ORDER BY version LIMIT $3
+       FROM device_lists WHERE account_id = $1 AND version > $2 ORDER BY version LIMIT $3
      ) page WHERE before = 0 OR before + size <= $4 ORDER BY version`,
     [accountID, after, limit, readBytes],
   );
-  return { head, [`${chain.field}s`]: rows.map((row) => JSON.parse(row.body)) };
+  return { head, lists: rows.map((row) => JSON.parse(row.body)) };
 }
 
 /**
@@ -125,19 +143,15 @@ export async function append(db: Db, ctx: Context, session: Session, chain: Chai
     const kept = link.kit.kitID.toLowerCase() === kit.kitID.toLowerCase() && link.kit.signingKey === kit.signingKey;
     if (!(rotating ? !byKit && link.kit.signingKey !== kit.signingKey : kept)) throw new Refusal(400, "wrongKit");
   }
-  // (The head goes too once this one replaces it; refused, the transaction puts it all back.)
-  if (chain.table === "vault_versions") await pruneVault(db, session.accountID, link.version);
-  const text = JSON.stringify(item);
-  if (kit && !part) await checkListRoom(db, ctx, session.accountID, head.epoch, text.length, byKit);
-  await checkQuota(db, ctx, session.accountID, text.length, part ? extraRoom.rotation : byKit ? extraRoom.kit : 0);
-  const hash = sha256(link.signedBytes);
-  await db.query(`INSERT INTO ${chain.table} (account_id, version, hash, key_epoch, sender_id, other_version, size, body) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, [
-    session.accountID, link.version, hash, link.epoch, session.deviceID, link.other.version, text.length, text,
-  ]);
-  // The device that wrote it holds it.
-  if (chain.table === "vault_versions") {
-    await db.query("UPDATE devices SET vault_seen = $3 WHERE account_id = $1 AND device_id = $2", [session.accountID, session.deviceID, link.version]);
-  }
+  const hash = sha256(link.signedBytes), stored = chain.stored(item as never, session);
+  const row = {
+    account_id: session.accountID, version: link.version, hash, key_epoch: link.epoch, sender_id: session.deviceID, other_version: link.other.version,
+    size: stored.body.length, created_at: ctx.now(), ...stored,
+  };
+  const columns = Object.keys(row);
+  await db.query(`INSERT INTO ${chain.table} (${columns.join(", ")}) VALUES (${columns.map((_, i) => `$${i + 1}`).join(", ")})`, Object.values(row));
+  if (!part) await checkChainRoom(db, ctx, session.accountID, chain, link.epoch, byKit);
+  await makeRoom(db, ctx, session.accountID, part ? extraRoom.rotation : byKit ? extraRoom.kit : 0);
   return { version: link.version, hash: hash.toString("base64"), epoch: link.epoch };
 }
 
@@ -155,24 +169,6 @@ export async function checkNext(db: Db, accountID: string, chain: Chain, item: B
     && link.other.version === other.version && link.other.hash === other.hash && link.other.epoch === other.epoch;
   if (!follows) throw new Refusal(409, "notNext", { head, [chain.other.name]: other });
   return head;
-}
-
-/**
- * Drops the vault versions no device needs any more: those before the one every registered device
- * holds or has gone past (a device walks only what follows it), never the head. That one stays: it
- * is where a rotation goes back to when no device takes what came after. So may be any that a list
- * since the last change of keys names, which stay too: a stolen device that is the only one left
- * can't write until the last good one goes. A device that never comes back holds them all until it
- * is removed.
- */
-async function pruneVault(db: Db, accountID: string, headVersion: number): Promise<void> {
-  await db.query(
-    `DELETE FROM vault_versions WHERE account_id = $1 AND version < $2
-       AND version < (SELECT COALESCE(min(vault_seen), 0) FROM devices WHERE account_id = $1)
-       AND version NOT IN (SELECT other_version FROM device_lists WHERE account_id = $1
-         AND key_epoch = (SELECT max(key_epoch) FROM device_lists WHERE account_id = $1))`,
-    [accountID, headVersion],
-  );
 }
 
 /**
@@ -202,26 +198,55 @@ export async function kitOf(db: Db, accountID: string): Promise<RecoveryKit | un
  */
 export const extraRoom = { rotation: 1 / 4, kit: 1 / 32 };
 
-/** How much of the quota the lists since the last change of keys may take, rotations aside. */
-const listRoom = 1 / 8;
+/** How much of the quota the device lists since the last change of keys may take, and the vault's links as much again. Neither is ever dropped. */
+const chainRoom = 1 / 8;
+
+/** How much of it the contents of the vault's older versions may take. */
+const historyRoom = 1 / 2;
 
 /**
- * Refuses a device list once those since the last change of keys fill their part of the quota.
- * Lists are never dropped, since a new device reads them all: without this, a stolen device could
- * leave the account full of them, with no room for the vault even once it is removed.
+ * Refuses a device list, or a vault version, once those since the last change of keys fill their
+ * part of the quota. Lists and links are never dropped, since a device new or far behind reads them
+ * all: without this, a stolen device could fill the account with them, and push out what the vault's
+ * older versions held. (Not for a rotation, which begins the count again.)
  */
-async function checkListRoom(db: Db, ctx: Context, accountID: string, epoch: number, adding: number, byKit: boolean): Promise<void> {
-  const [row] = await db.query<{ used: string }>("SELECT COALESCE(sum(size), 0)::text AS used FROM device_lists WHERE account_id = $1 AND key_epoch = $2", [accountID, epoch]);
-  if (Number(row!.used) + adding > ctx.config.quotaBytes * (listRoom + (byKit ? extraRoom.kit : 0))) throw new Refusal(413, "quotaReached");
+async function checkChainRoom(db: Db, ctx: Context, accountID: string, chain: Chain, epoch: number, byKit: boolean): Promise<void> {
+  const [row] = await db.query<{ used: string }>(`SELECT sum(size)::text AS used FROM ${chain.table} WHERE account_id = $1 AND key_epoch = $2`, [accountID, epoch]);
+  if (Number(row!.used) > ctx.config.quotaBytes * (chainRoom + (byKit ? extraRoom.kit : 0))) throw new Refusal(413, "quotaReached");
 }
 
-/** Refuses what would take the account past its quota, and `extra` of it (`extraRoom`). Call inside a transaction holding the account. */
-export async function checkQuota(db: Db, ctx: Context, accountID: string, adding: number, extra: number): Promise<void> {
+/**
+ * Keeps the account within its quota once something was written, or refuses it when that takes more
+ * than the quota and `extra` of it (`extraRoom`). What older versions of the vault held gives way
+ * first (`whatGoes`), so nothing is ever refused for the history. Call inside a transaction holding
+ * the account.
+ */
+export async function makeRoom(db: Db, ctx: Context, accountID: string, extra: number): Promise<void> {
+  const quota = ctx.config.quotaBytes;
+  const rows = await db.query<{ version: string; sender: string; present: boolean; created_at: Date | string; size: number }>(
+    `SELECT version::text, encode(sender_key, 'hex') AS sender, sender_key IN (SELECT signing_key FROM devices WHERE account_id = $1) AS present, created_at, octet_length(sealed) AS size
+     FROM vault_versions WHERE account_id = $1 AND sealed IS NOT NULL ORDER BY vault_versions.version`, [accountID],
+  );
+  const kept = rows.map(({ created_at, ...row }) => ({ ...row, version: Number(row.version), at: new Date(created_at).getTime() }));
+  const rest = (await staysFor(db, accountID)) + (kept.at(-1)?.size ?? 0);
+  if (rest > quota * (1 + extra)) throw new Refusal(413, "quotaReached");
+  const gone = whatGoes(kept, Math.min(quota * historyRoom, quota - rest), ctx.now().getTime());
+  if (gone.length > 0) await db.query("UPDATE vault_versions SET sealed = NULL WHERE account_id = $1 AND version = ANY($2::bigint[])", [accountID, gone]);
+}
+
+/**
+ * The bytes an account takes that can't give way, the vault's newest contents aside: the lists and
+ * links since the last change of keys, and the keys it sent. Those from before it stay too, and
+ * don't count: nothing ever frees them, so a device that filled its part of the quota each time
+ * would leave the account full for good. What bounds them is how often the keys can change.
+ */
+async function staysFor(db: Db, accountID: string): Promise<number> {
   const [row] = await db.query<{ used: string }>(
-    `SELECT (COALESCE((SELECT sum(size) FROM vault_versions WHERE account_id = $1), 0)
-           + COALESCE((SELECT sum(size) FROM device_lists WHERE account_id = $1), 0)
-           + COALESCE((SELECT sum(size) FROM deliveries WHERE account_id = $1), 0))::text AS used`,
+    `SELECT (COALESCE((SELECT sum(size) FROM vault_versions WHERE account_id = $1 AND key_epoch = newest.key_epoch), 0)
+           + COALESCE((SELECT sum(size) FROM device_lists WHERE account_id = $1 AND key_epoch = newest.key_epoch), 0)
+           + COALESCE((SELECT sum(size) FROM deliveries WHERE account_id = $1), 0))::text AS used
+     FROM (SELECT key_epoch FROM device_lists WHERE account_id = $1 ORDER BY version DESC LIMIT 1) newest`,
     [accountID],
   );
-  if (Number(row?.used ?? 0) + adding > ctx.config.quotaBytes * (1 + extra)) throw new Refusal(413, "quotaReached");
+  return Number(row!.used);
 }

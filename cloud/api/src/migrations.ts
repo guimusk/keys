@@ -39,8 +39,6 @@ export const migrations: string[][] = [
       account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
       device_id uuid NOT NULL,
       signing_key bytea NOT NULL,
-      -- The newest vault version this device says it holds: older ones no device still needs go.
-      vault_seen bigint NOT NULL DEFAULT 0,
       added_at timestamptz NOT NULL DEFAULT now(),
       PRIMARY KEY (account_id, device_id),
       UNIQUE (account_id, signing_key)
@@ -73,11 +71,17 @@ export const migrations: string[][] = [
       -- goes around the last ones goes by.
       sender_id uuid NOT NULL,
       other_version bigint NOT NULL,
+      -- Its signed header, which stays for good, and the bytes that takes.
       size integer NOT NULL,
       body text NOT NULL,
+      -- Its contents, which go in time (history.ts), and the key that signed them: whose they are.
+      sealed text,
+      sender_key bytea NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now(),
       PRIMARY KEY (account_id, version)
     )`,
+    `CREATE INDEX vault_versions_kept ON vault_versions (account_id, version) WHERE sealed IS NOT NULL`,
+    `CREATE INDEX vault_versions_epoch ON vault_versions (account_id, key_epoch) INCLUDE (size)`,
     `CREATE TABLE device_lists (
       account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
       version bigint NOT NULL,
@@ -92,6 +96,7 @@ export const migrations: string[][] = [
       created_at timestamptz NOT NULL DEFAULT now(),
       PRIMARY KEY (account_id, version)
     )`,
+    `CREATE INDEX device_lists_epoch ON device_lists (account_id, key_epoch) INCLUDE (size)`,
     `CREATE TABLE deliveries (
       account_id uuid NOT NULL,
       recipient_id uuid NOT NULL,

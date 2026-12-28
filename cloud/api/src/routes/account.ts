@@ -120,14 +120,9 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
       );
       if (known && !(known.device_id === device.deviceID && sameBytes(bytes(known.signing_key), device.signingKey))) throw new Refusal(409, "deviceKeyChanged");
       if (!known) {
-        // A new device holds back nothing older than the head. (It checks the head against the
-        // version its list names; the headers between them are still to be kept: ADR 1.)
-        const added = await db.query(
-          `INSERT INTO devices (account_id, device_id, signing_key, vault_seen)
-           VALUES ($1, $2, $3, GREATEST(COALESCE((SELECT max(version) FROM vault_versions WHERE account_id = $1), 0) - 1, 0))
-           ON CONFLICT DO NOTHING RETURNING device_id`,
-          [accountID, device.deviceID, device.signingKey],
-        );
+        const added = await db.query("INSERT INTO devices (account_id, device_id, signing_key) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING device_id", [
+          accountID, device.deviceID, device.signingKey,
+        ]);
         // Two sign-ins of the same new device at once, or one key under two ids.
         if (added.length === 0) throw new Refusal(409, "deviceKeyChanged");
       }
