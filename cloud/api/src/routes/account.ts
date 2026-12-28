@@ -59,6 +59,7 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
     checkEnvelopes(body.envelopes, body.accountID, serverSalt, 1);
     const list = body.deviceList;
     const firstList = list.accountID.toLowerCase() === body.accountID && list.version === 1 && list.keyEpoch === 1
+      && list.kit.kitID.toLowerCase() !== device.deviceID && !sameBytes(canonicalBase64(list.kit.signingKey)!, device.signingKey)
       && list.vault.version === 0 && list.vault.epoch === 0 && [list.previousHash, list.vault.hash].every((hash) => canonicalBase64(hash)!.every((byte) => byte === 0)) && list.signerID.toLowerCase() === device.deviceID
       && verifySigned(Purpose.deviceList, deviceListSignedBytes(list), canonicalBase64(list.signature)!, device.signingKey);
     if (!firstList) throw new Refusal(400, "badRequest");
@@ -259,13 +260,13 @@ function checkProof(ctx: Context, proof: LoginProof, accountID: string): { devic
 
 /**
  * Envelopes for this account at exactly `epoch`: one for the master password (with the account's
- * salt and rounds) and one for the recovery key, at the least.
+ * salt and rounds), one for the recovery kit (there is one kit at a time), and any for passkeys.
  */
 function checkEnvelopes(list: Envelope[], accountID: string, serverSalt: Buffer, epoch: number): void {
   const methods = list.map(envelopeMethod);
   const ok = list.every((envelope) => envelope.accountID.toLowerCase() === accountID && envelope.keyEpoch === epoch)
     && methods.filter((method) => method === "password").length === 1
-    && methods.includes("recoveryKey")
+    && methods.filter((method) => method === "recoveryKey").length === 1
     && list.every((envelope) => !("password" in envelope.method) || (sameBytes(canonicalBase64(envelope.method.password.serverSalt)!, serverSalt) && envelope.method.password.iterations === iterations));
   if (!ok) throw new Refusal(400, "badEnvelopes");
 }

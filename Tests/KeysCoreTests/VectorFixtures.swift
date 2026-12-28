@@ -41,11 +41,12 @@ private let vectorsFile = URL(fileURLWithPath: #filePath).deletingLastPathCompon
 let writingVectors = ProcessInfo.processInfo.environment["KEYS_WRITE_VECTORS"] != nil
 
 /// Writes the vectors anew: an account signing up on one Mac, the first version of its vault, a
-/// second device added, the keys sent to it, and a second version.
+/// second device added, the keys sent to it, a second version, and a third device added with the
+/// recovery kit.
 func writeVectors() throws {
     let date = Date(timeIntervalSince1970: 1_798_329_600)
     let accountID = UUID(), vaultKey = VaultKey(), secretKey = AccountSecretKey(), recovery = RecoveryKey()
-    let mac = PairedDevice(), other = PairedDevice()
+    let mac = PairedDevice(), other = PairedDevice(), new = PairedDevice()
     let password = "açaí com granola, às 7h", serverSalt = KeyEnvelope.randomBytes(32), iterations = MasterPassword.iterations
     let prfOutput = KeyEnvelope.randomBytes(32)
 
@@ -53,7 +54,7 @@ func writeVectors() throws {
         DeviceRecord(deviceID: device.id, name: name, signingKey: device.signing.publicKey, agreementKey: device.agreement.publicKey, addedAt: date, addedBy: mac.id)
     }
     let alone = DeviceListContents(devices: [record(mac, "Mac de casa")])
-    let l1 = try DeviceList.write(alone, with: vaultKey, accountID: accountID, after: nil, vault: .start, signer: mac.signer)
+    let l1 = try DeviceList.write(alone, with: vaultKey, accountID: accountID, after: nil, vault: .start, newKit: recovery.kit(), signer: mac.signer)
     let s1 = try l1.open(with: vaultKey, accountID: accountID, after: nil)
 
     let blobContents = [#"{"projects":[]}"#, #"{"projects":[{"name":"Loja – produção"}]}"#]
@@ -62,6 +63,8 @@ func writeVectors() throws {
     let l2 = try DeviceList.write(both, with: vaultKey, accountID: accountID, after: s1, vault: v1.head, signer: mac.signer)
     let s2 = try l2.open(with: vaultKey, accountID: accountID, after: s1)
     let v2 = try CloudBlob.seal(Data(blobContents[1].utf8), with: vaultKey, accountID: accountID, under: s2, after: v1.head, device: mac.signer, at: date.addingTimeInterval(60))
+    let l3 = try DeviceList.adding(record(new, "Mac novo"), with: recovery, vaultKey: vaultKey, accountID: accountID, after: s2, vault: v2.head)
+    let s3 = try l3.open(with: vaultKey, accountID: accountID, after: s2)
 
     let payload = KeyDelivery.Payload(secretKey: secretKey, vaultKey: vaultKey)
     let vectors = Vectors(
@@ -77,7 +80,7 @@ func writeVectors() throws {
             try .passkey(prfOutput: prfOutput, credentialID: KeyEnvelope.randomBytes(20), prfSalt: KeyEnvelope.randomBytes(32), sealing: vaultKey, accountID: accountID),
         ],
         blobs: zip([v1, v2], blobContents).map { .init(blob: $0, hash: $0.head.hash, contents: $1) },
-        deviceLists: [.init(list: l1, hash: l1.head.hash, contents: alone), .init(list: l2, hash: l2.head.hash, contents: both)],
+        deviceLists: [.init(list: l1, hash: l1.head.hash, contents: alone), .init(list: l2, hash: l2.head.hash, contents: both), .init(list: l3, hash: l3.head.hash, contents: s3.contents)],
         deliveries: [.init(
             delivery: try .seal(payload, to: other.id, agreementKey: other.agreement.publicKey.x963Representation, accountID: accountID, list: l2.head, from: mac.signer),
             payload: payload
@@ -119,6 +122,8 @@ func vectorMismatches() -> [String] {
         for (state, item) in zip(lists, all.deviceLists) {
             check("list v\(item.list.version)") { state.contents == item.contents && state.head.hash == item.hash }
         }
+        // A kit already printed must go on signing as itself.
+        check("the kit's key") { lists.last.map { recovery.kit(id: $0.kit.kitID) == $0.kit } ?? false }
         var head = ChainHead.start
         for item in all.blobs {
             check("blob v\(item.blob.link.version)") {
@@ -130,11 +135,11 @@ func vectorMismatches() -> [String] {
         for item in all.deliveries {
             check("delivery") {
                 let key = try P256.KeyAgreement.PrivateKey(rawRepresentation: all.keys.recipientAgreementKey)
-                guard let sender = lists.last?.contents.signingKey(of: item.delivery.senderID) else { return false }
-                return try item.delivery.open(as: all.keys.recipientID, agreementKey: key, accountID: id, senderKey: sender) == item.payload && item.delivery.list == lists.last?.head
+                guard let list = lists.first(where: { $0.head == item.delivery.list }), let sender = list.contents.managingKey(of: item.delivery.senderID) else { return false }
+                return try item.delivery.open(as: all.keys.recipientID, agreementKey: key, accountID: id, senderKey: sender) == item.payload
             }
         }
-        if [all.envelopes.count, all.deviceLists.count, all.blobs.count, all.deliveries.count] != [3, 2, 2, 1] { mismatches.append("vectors missing") }
+        if [all.envelopes.count, all.deviceLists.count, all.blobs.count, all.deliveries.count] != [3, 3, 2, 1] { mismatches.append("vectors missing") }
     } catch {
         mismatches.append("unreadable: \(error)")
     }

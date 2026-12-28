@@ -3,7 +3,7 @@ import { z } from "zod";
 import { type Context, parse, Refusal, requireSession } from "../app.js";
 import { bytes, type Db } from "../db.js";
 import { canonicalBase64, sha256 } from "../crypto.js";
-import { type Blob, blobSchema, type ChainHead, type DeviceList, deviceListSchema, deviceListSignedBytes, MiB, vaultLinkSignedBytes } from "../formats.js";
+import { type Blob, blobSchema, type ChainHead, type DeviceList, deviceListSchema, deviceListSignedBytes, MiB, type RecoveryKit, vaultLinkSignedBytes } from "../formats.js";
 import { Purpose, verifySigned } from "../signatures.js";
 
 /** What one read returns at most, in bytes (always at least one version). */
@@ -22,6 +22,8 @@ interface Link {
   signedBytes: Buffer;
   /** Where the other chain stood when this was written. */
   other: ChainHead;
+  /** The recovery kit a device list names. */
+  kit?: RecoveryKit;
 }
 
 interface Chain {
@@ -54,9 +56,11 @@ const chains: Chain[] = [
  * next one (its number one up, naming the hash of the one before) and names where the other chain
  * stands, so the two have one order; at its list's epoch for the vault, at the same epoch or the
  * next for a list; and signed by the device whose session sends it with the key it proved at
- * sign-in. Two devices writing at once can't both win: the second is told both heads, reads what
- * it missed and writes again. Devices check all of this again themselves; the server keeps it
- * honest for them and keeps anyone with only a session token from writing.
+ * sign-in. A list may be signed by the account's recovery kit instead (a new device, signed in,
+ * getting itself trusted), and changes the kit exactly when it changes the epoch. Two devices
+ * writing at once can't both win: the second is told both heads, reads what it missed and writes
+ * again. Devices check all of this again themselves; the server keeps it honest for them and keeps
+ * anyone with only a session token from writing.
  */
 export async function chainRoutes(app: FastifyInstance, ctx: Context): Promise<void> {
   for (const chain of chains) {
@@ -87,13 +91,17 @@ export async function chainRoutes(app: FastifyInstance, ctx: Context): Promise<v
       const item = parse(z.object({ [chain.field]: chain.schema }), request.body)[chain.field];
       const link = chain.link(item as never);
       if (link.accountID.toLowerCase() !== session.accountID) throw new Refusal(400, "otherAccount");
-      if (link.signerID.toLowerCase() !== session.deviceID || !verifySigned(chain.purpose, link.signedBytes, canonicalBase64(link.signature)!, session.signingKey)) {
-        throw new Refusal(403, "notSignedByThisDevice");
-      }
       const hash = sha256(link.signedBytes);
       const text = JSON.stringify(item);
       return ctx.db.transaction(async (db) => {
         await db.query("SELECT id FROM accounts WHERE id = $1 FOR UPDATE", [session.accountID]);
+        const kit = link.kit && (await kitOf(db, session.accountID));
+        const signer = link.signerID.toLowerCase();
+        const byKit = kit !== undefined && signer === kit.kitID.toLowerCase();
+        const signingKey = byKit ? canonicalBase64(kit.signingKey)! : signer === session.deviceID ? session.signingKey : null;
+        if (!signingKey || !verifySigned(chain.purpose, link.signedBytes, canonicalBase64(link.signature)!, signingKey)) {
+          throw new Refusal(403, "notSignedByThisDevice");
+        }
         const head = await headOf(db, chain.table, session.accountID);
         const other = await headOf(db, chain.other.table, session.accountID);
         const follows = link.version === head.version + 1 && link.previousHash === head.hash
@@ -101,6 +109,11 @@ export async function chainRoutes(app: FastifyInstance, ctx: Context): Promise<v
           // (A vault version's is the list's, which only goes up.) One step at a time, as KeysCore reads it.
           && link.epoch >= head.epoch && (chain.table === "vault_versions" || link.epoch <= head.epoch + 1);
         if (!follows) throw new Refusal(409, "notNext", { head, [chain.other.name]: other });
+        if (kit && link.kit) {
+          const kept = link.kit.kitID.toLowerCase() === kit.kitID.toLowerCase() && link.kit.signingKey === kit.signingKey;
+          const right = link.epoch === head.epoch ? kept : !byKit && link.kit.signingKey !== kit.signingKey;
+          if (!right) throw new Refusal(400, "wrongKit");
+        }
         // (The head goes too once this one replaces it; refused, the transaction puts it all back.)
         if (chain.table === "vault_versions") await pruneVault(db, session.accountID, link.version);
         await checkQuota(db, ctx, session.accountID, text.length);
@@ -142,6 +155,12 @@ export async function headOf(db: Db, table: Table, accountID: string): Promise<C
   return row
     ? { version: Number(row.version), hash: bytes(row.hash).toString("base64"), epoch: Number(row.key_epoch) }
     : { version: 0, hash: Buffer.alloc(32).toString("base64"), epoch: 0 };
+}
+
+/** The recovery kit in use: the one the newest device list names (every account has a list from its start). */
+async function kitOf(db: Db, accountID: string): Promise<RecoveryKit> {
+  const [row] = await db.query<{ body: string }>("SELECT body FROM device_lists WHERE account_id = $1 ORDER BY version DESC LIMIT 1", [accountID]);
+  return (JSON.parse(row!.body) as DeviceList).kit;
 }
 
 /** Refuses what would take the account past its quota (call inside a transaction holding the account). */

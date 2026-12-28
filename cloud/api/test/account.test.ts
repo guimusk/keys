@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { normalizedEmail } from "../src/crypto.js";
-import { advance, b64, codeFor, confirmation, deviceList, envelopes, type Harness, harness, logIn, signUp, TestDevice, upper } from "./helpers.js";
+import { advance, b64, codeFor, confirmation, deviceList, envelopes, type Harness, harness, logIn, signUp, TestDevice, TestKit, upper } from "./helpers.js";
 
 let h: Harness;
 beforeEach(async () => { h = await harness(); });
@@ -58,6 +58,8 @@ describe("signing up", () => {
     expect((await finish((payload, start) => { payload.envelopes = envelopes(start.accountID, b64(32, 1)); })).json().error).toBe("badEnvelopes");
     expect((await finish((payload, start) => { payload.envelopes = envelopes(crypto.randomUUID(), start.serverSalt); })).json().error).toBe("badEnvelopes");
     expect((await finish((payload, start) => { payload.envelopes = envelopes(start.accountID, start.serverSalt, 2); })).json().error).toBe("badEnvelopes");
+    // There is one kit at a time.
+    expect((await finish((payload, start) => { const both = envelopes(start.accountID, start.serverSalt); payload.envelopes = [...both, both[1]]; })).json().error).toBe("badEnvelopes");
   });
 
   it("needs the first device list, signed by the device signing up", async () => {
@@ -66,6 +68,11 @@ describe("signing up", () => {
     expect((await finish((payload, start, device) => { payload.deviceList = deviceList(start.accountID, new TestDevice(), 1, undefined, 1, { signerID: device.id }).list; })).statusCode).toBe(400);
     // The first list comes before any version of the vault.
     expect((await finish((payload, start, device) => { payload.deviceList = deviceList(start.accountID, device, 1, undefined, 1, { vault: { version: 1, hash: b64(32, 1), epoch: 1 } }).list; })).statusCode).toBe(400);
+    // It names a recovery kit, which is no device.
+    expect((await finish((payload) => { delete (payload.deviceList as { kit?: unknown }).kit; })).statusCode).toBe(400);
+    for (const same of [(device: TestDevice) => ({ kitID: upper(device.id) }), (device: TestDevice) => ({ signingKey: device.publicKey })]) {
+      expect((await finish((payload, start, device) => { payload.deviceList = deviceList(start.accountID, device, 1, undefined, 1, { kit: { ...new TestKit().record, ...same(device) } }).list; })).statusCode).toBe(400);
+    }
   });
 
   it("expires after half an hour", async () => {

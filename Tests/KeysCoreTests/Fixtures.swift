@@ -20,7 +20,7 @@ func pbkdf2Hex(_ password: String, salt: String, iterations: Int) -> String {
 /// A device list as accepted, trusting `devices`, without the sealing: what versions are checked
 /// against.
 func list(_ devices: [PairedDevice], version: UInt64 = 1, epoch: UInt32 = 1, at vault: ChainHead = .start) -> DeviceList.State {
-    DeviceList.State(head: ChainHead(version: version, hash: Data(repeating: UInt8(version), count: 32), epoch: epoch), vault: vault, contents: DeviceListContents(devices: devices.map { $0.record() }))
+    DeviceList.State(head: ChainHead(version: version, hash: Data(repeating: UInt8(version), count: 32), epoch: epoch), vault: vault, kit: RecoveryKey().kit(), contents: DeviceListContents(devices: devices.map { $0.record() }))
 }
 
 extension CloudBlob {
@@ -273,7 +273,7 @@ func firstFormats() -> [String] {
             return "opened"
         },
         describe {
-            var list = try DeviceList.write(DeviceListContents(devices: [mac.record()]), with: key, accountID: account, after: nil, vault: .start, signer: mac.signer)
+            var list = try writeList(DeviceListContents(devices: [mac.record()]), with: key, accountID: account, after: nil, vault: .start, signer: mac.signer)
             list.format = "keys-cloud-devices/1"
             list.signature = try mac.signer.sign(list.signedBytes, for: .deviceList)
             _ = try list.open(with: key, accountID: account, after: nil)

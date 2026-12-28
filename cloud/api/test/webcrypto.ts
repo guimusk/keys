@@ -70,7 +70,7 @@ export const linkHeader = (link: VaultLink): Buffer =>
   utf8([link.format, link.accountID.toLowerCase(), link.version, link.previousHash, headText(link.list), link.deviceID.toLowerCase(), link.createdAtMillis].join("|"));
 
 export const listHeader = (list: DeviceList): Buffer =>
-  utf8([list.format, list.accountID.toLowerCase(), list.version, list.previousHash, list.keyEpoch, headText(list.vault), list.signerID.toLowerCase()].join("|"));
+  utf8([list.format, list.accountID.toLowerCase(), list.version, list.previousHash, list.keyEpoch, headText(list.vault), list.kit.kitID.toLowerCase(), list.kit.signingKey, list.signerID.toLowerCase()].join("|"));
 
 /** `CloudBlob.unpad`: the length (8 bytes, big-endian), the contents, zeros. */
 export const unpad = (padded: Buffer): Buffer => padded.subarray(8, 8 + Number(padded.readBigUInt64BE(0)));

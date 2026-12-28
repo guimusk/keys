@@ -24,7 +24,7 @@ change is a `/3`, with a way to read `/2`.
 | Signatures cover the content's hash, not the content | A device that is far behind can check the chain without downloading every old vault | In |
 | Each vault version names the device list it was written under, and each list the newest vault version | Both chains have one order that everyone can check: a removed device can't add a version after it left, and the next version gives away a server that hides the removal | In |
 | The server keeps a version's signed header when its contents go | A device new or far behind always finds the chain whole | To do |
-| Roles in the device list: Mac, recovery kit, later a browser | The kit can add a device and do nothing else | To do |
+| The device list names the recovery kit, and says what each device may do: the app, or later a browser | Whoever lost every Mac gets a new one trusted with the kit, which can do nothing else | In |
 | Removing a device, the new key and the vault under it go in one write | A crash halfway locks nobody out | To do |
 | A receipt signed by each device after a rotation | "Removed" is shown on the devices' word, not the server's | To do |
 | A lowest format accepted, which only goes up | A hostile server can't serve an older, weaker format | To do |
@@ -58,6 +58,28 @@ list 1 ◄── version 1 ◄── list 2 (removes the phone) ◄── versio
 This doesn't catch a server that simply stops showing a device anything new. The receipts are for
 that.
 
+## Who may sign what
+
+| | The vault's versions | Device lists, keys sent to a device |
+|---|---|---|
+| The app (a Mac, an iPhone) | Yes | Yes |
+| A browser | Yes | No: its code comes from a server each time |
+| The recovery kit | No | One list that adds one app, the rest as it was |
+
+- **The kit is not a device.** It is a field of the list, its key derived from the printed recovery
+  key. So the rules for devices never apply to it by accident, and using it leaves a mark on every
+  device: the one it added says so.
+- **A new vault key always comes with a new kit, and a new kit with a new key.** A device removed,
+  or whoever found an old kit, may know the old one. It opens nothing that comes after and signs
+  nothing that counts. In turn, the kit in hand opens the newest key or none, so a server can't
+  hand someone recovering the account as it was before the last change of key.
+- **The list names the kit in the clear** (an id and a public key), so the server can take what it
+  signs. That tells the server only that a kit exists.
+- **A list says who added each device, and when, once**: whoever signs it in. Nobody can say later
+  that someone else did.
+- A role a device doesn't know makes the list unreadable to it, not a device trusted with who knows
+  what.
+
 ## What was weighed
 
 - **Keeping ChaCha20-Poly1305** with a JavaScript library in the browser. It works, but adds a
@@ -73,6 +95,11 @@ that.
 - **Checking versions against today's list**, as the first format did. A device catching up would
   refuse what a device since removed wrote in good faith, and nothing would tell a version slipped
   in after the removal from one written before.
+- **Keeping the kit when a device is removed**, so nothing has to be printed again. The Mac removed
+  may have kept the kit it once showed, and the kit's sheet also has the account secret key, which
+  changes then anyway.
+- **The kit as one more device in the list.** Each rule about devices would need its exception for
+  the kit, and one forgotten would let a sheet of paper write the vault.
 
 ## Consequences
 

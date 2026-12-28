@@ -81,6 +81,67 @@ struct DeviceListTests {
     }
 }
 
+@Suite("Keys Cloud: the recovery kit")
+struct RecoveryKitTests {
+    @Test func getsANewMacTrustedWhenTheOnlyOneIsLost() {
+        #expect(recoveryKit(.addsAnApp) == "2 devices, v2, added by the kit, writes v2")
+        // From there the new Mac removes the lost one, and the kit is replaced with the key.
+        #expect(recoveryKit(.thenTheLostMacGoes) == "1 devices, v3")
+    }
+
+    @Test func addsOneAppAndDoesNothingElse() {
+        #expect(recoveryKit(.addsABrowser) == "untrustedSignature")
+        #expect(recoveryKit(.addsTwo) == "untrustedSignature")
+        #expect(recoveryKit(.addsNone) == "untrustedSignature")
+        #expect(recoveryKit(.putsItFirst) == "untrustedSignature")
+        #expect(recoveryKit(.renames) == "untrustedSignature")
+        #expect(recoveryKit(.removes) == "untrustedSignature")
+        #expect(recoveryKit(.rotates) == "untrustedSignature")
+        #expect(recoveryKit(.writesTheVault) == "untrustedSignature")
+        #expect(recoveryKit(.sendsKeys) == "untrustedSignature")
+    }
+
+    @Test func onlyTheKitInUseCounts() {
+        #expect(recoveryKit(.otherKey) == "untrustedSignature")
+        #expect(recoveryKit(.oldKit) == "untrustedSignature")
+        #expect(recoveryKit(.oldKitSigns) == "untrustedSignature")
+    }
+
+    @Test func isReplacedWithTheVaultKeyAndOnlyThen() {
+        #expect(recoveryKit(.keptByARotation) == "unknownFormat")
+        #expect(recoveryKit(.replacedWithoutOne) == "rotationRequired")
+    }
+
+    @Test func isNoDevice() {
+        #expect(recoveryKit(.sharesADevicesID) == "unknownFormat")
+        #expect(recoveryKit(.sharesADevicesKey) == "unknownFormat")
+        #expect(recoveryKit(.badKey) == "unknownFormat")
+    }
+}
+
+@Suite("Keys Cloud: what each device may do")
+struct DeviceRoleTests {
+    @Test func aBrowserWritesTheVaultAndNothingElse() {
+        #expect(role(.browserWrites) == "v1")
+        #expect(role(.browserAdds) == "untrustedSignature")
+        #expect(role(.browserStartsAnAccount) == "untrustedSignature")
+        #expect(role(.browserSendsKeys) == "untrustedSignature")
+        #expect(role(.browserPairs) == "unknownFormat")
+        #expect(role(.browserInvites) == "untrustedSignature")
+        #expect(role(.browserSignsTheInvite) == "untrustedSignature")
+        // It becomes an app only as another device would: removed, and added with a new key.
+        #expect(role(.browserBecomesAnApp) == "rotationRequired")
+        #expect(role(.unknownRole) == "unreadable")
+    }
+
+    @Test func aListSaysTrulyWhoAddedEachDevice() {
+        #expect(role(.addedByAnother) == "unknownFormat")
+        #expect(role(.anotherAdder) == "unknownFormat")
+        #expect(role(.anotherDate) == "unknownFormat")
+        #expect(role(.renamed) == "2 devices, v2")
+    }
+}
+
 @Suite("Keys Cloud: pairing a device")
 struct PairingTests {
     @Test func bothSidesShowTheSameCodeForTheCommittedRequest() {

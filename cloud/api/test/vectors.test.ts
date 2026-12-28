@@ -29,16 +29,18 @@ describe("what KeysCore sealed and signed", () => {
     for (const [i, list] of lists.entries()) expect(deviceListHash(list).toString("base64")).toBe(vectors.deviceLists[i].hash);
   });
 
-  it("is signed by its device, each for its own purpose", () => {
+  it("is signed by its device, or the third list by the recovery kit, each for its own purpose", () => {
     const delivery = deliverySchema.parse(vectors.deliveries[0].delivery);
-    const signed: [string, Buffer, string][] = [
-      ...blobs.map(({ link }): [string, Buffer, string] => [Purpose.blob, vaultLinkSignedBytes(link), link.signature]),
-      ...lists.map((list): [string, Buffer, string] => [Purpose.deviceList, deviceListSignedBytes(list), list.signature]),
-      [Purpose.keyDelivery, deliverySignedBytes(delivery), delivery.signature],
+    type Signed = [string, Buffer, string, Buffer];
+    const signed: Signed[] = [
+      ...blobs.map(({ link }): Signed => [Purpose.blob, vaultLinkSignedBytes(link), link.signature, signingKey]),
+      ...lists.map((list): Signed => [Purpose.deviceList, deviceListSignedBytes(list), list.signature, list.signerID === list.kit.kitID ? bytes(list.kit.signingKey) : signingKey]),
+      [Purpose.keyDelivery, deliverySignedBytes(delivery), delivery.signature, signingKey],
     ];
-    for (const [purpose, data, signature] of signed) {
-      expect(verifySigned(purpose, data, bytes(signature), signingKey)).toBe(true);
-      expect(verifySigned(Purpose.login, data, bytes(signature), signingKey)).toBe(false);
+    expect(lists.map((list) => list.signerID === list.kit.kitID)).toEqual([false, false, true]);
+    for (const [purpose, data, signature, key] of signed) {
+      expect(verifySigned(purpose, data, bytes(signature), key)).toBe(true);
+      expect(verifySigned(Purpose.login, data, bytes(signature), key)).toBe(false);
     }
   });
 
@@ -70,7 +72,10 @@ describe("what KeysCore sealed and signed", () => {
     }
     for (const [i, list] of lists.entries()) {
       expect(JSON.parse((await web.open(key, web.listHeader(list), bytes(list.sealed))).toString("utf8"))).toEqual(vectors.deviceLists[i].contents);
-      for (const changed of changes(list, { accountID: keys.recipientID, version: 9, previousHash: account.serverSalt, keyEpoch: 2, vault: other, signerID: keys.recipientID })) {
+      for (const changed of changes(list, {
+        accountID: keys.recipientID, version: 9, previousHash: account.serverSalt, keyEpoch: 2, vault: other, signerID: keys.recipientID,
+        kit: { ...list.kit, kitID: keys.recipientID },
+      }).concat({ ...list, kit: { ...list.kit, signingKey: account.login.signingKey } })) {
         await expect(web.open(key, web.listHeader(changed), bytes(changed.sealed))).rejects.toThrow();
       }
     }
@@ -108,5 +113,6 @@ describe("a sign-up as the app makes it", () => {
     expect(await write("/v1/vault", { blob: vectors.blobs[0].blob })).toEqual({ head: { version: 1, hash: vectors.blobs[0].hash, epoch: 1 } });
     expect(await write("/v1/devices", { list: vectors.deviceLists[1].list })).toEqual({ head: { version: 2, hash: vectors.deviceLists[1].hash, epoch: 1 } });
     expect(await write("/v1/vault", { blob: vectors.blobs[1].blob })).toEqual({ head: { version: 2, hash: vectors.blobs[1].hash, epoch: 1 } });
+    expect(await write("/v1/devices", { list: vectors.deviceLists[2].list })).toEqual({ head: { version: 3, hash: vectors.deviceLists[2].hash, epoch: 1 } });
   });
 });
