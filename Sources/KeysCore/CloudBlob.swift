@@ -86,7 +86,7 @@ public struct ChainHead: Codable, Equatable, Sendable {
 /// seal together. The header says which account, which version, the hash of the version before
 /// (so versions form a chain), the vault key's epoch, which device wrote it and when.
 public struct CloudBlob: Codable, Equatable, Sendable {
-    public static let format = "keys-cloud-blob/1"
+    public static let format = "keys-cloud-blob/2"
     /// Contents are padded to a multiple of this, so the size seen says little about the vault.
     static let paddingBlock = 4096
 
@@ -100,7 +100,7 @@ public struct CloudBlob: Codable, Equatable, Sendable {
     public var deviceID: UUID
     /// Milliseconds since 1970, as written by the device (its clock: shown, never trusted).
     public var createdAtMillis: Int64
-    /// ChaCha20-Poly1305: nonce, ciphertext and tag, over the padded contents.
+    /// AES-256-GCM (`CloudSeal`): nonce, ciphertext and tag, over the padded contents.
     public var sealed: Data
     /// P256 ECDSA by the writing device, over `signedBytes` (see `DeviceSigner.Purpose`).
     public var signature: Data
@@ -129,7 +129,7 @@ public struct CloudBlob: Codable, Equatable, Sendable {
             deviceID: device.deviceID, createdAtMillis: Int64((date.timeIntervalSince1970 * 1000).rounded(.down)),
             sealed: Data(), signature: Data()
         )
-        blob.sealed = try ChaChaPoly.seal(pad(contents), using: vaultKey.key, authenticating: blob.header).combined
+        blob.sealed = try CloudSeal.seal(pad(contents), using: vaultKey.key, authenticating: blob.header)
         blob.signature = try device.sign(blob.signedBytes, for: .blob)
         return blob
     }
@@ -180,7 +180,7 @@ public struct CloudBlob: Codable, Equatable, Sendable {
         if keyEpoch < vaultKey.epoch { throw KeysCore.Failure.rolledBack }
         guard keyEpoch == vaultKey.epoch else { throw KeysCore.Failure.cannotOpen }
         do {
-            return try Self.unpad(ChaChaPoly.open(ChaChaPoly.SealedBox(combined: sealed), using: vaultKey.key, authenticating: header))
+            return try Self.unpad(CloudSeal.open(sealed, using: vaultKey.key, authenticating: header))
         } catch {
             throw KeysCore.Failure.cannotOpen
         }

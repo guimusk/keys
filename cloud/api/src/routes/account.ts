@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { type Context, type Session, parse, Refusal, requireSession } from "../app.js";
 import { bytes, type Db } from "../db.js";
-import { canonicalBase64, hashLoginSecret, hmac, newID, newToken, normalizedIdentity, random, sameBytes, sha256, uuidFrom } from "../crypto.js";
+import { canonicalBase64, hashLoginSecret, hmac, newID, newToken, normalizedEmail, random, sameBytes, sha256, uuidFrom } from "../crypto.js";
 import { deviceListHash, deviceListSchema, deviceListSignedBytes, type Envelope, envelopeMethod, envelopeSchema, type LoginProof, loginProofSchema, uuidString } from "../formats.js";
 import { loginStatement, Purpose, verifySigned } from "../signatures.js";
 import { totpURI, verifyTOTP } from "../totp.js";
@@ -15,8 +15,8 @@ const codeWindowMinutes = 15;
 /** How far a device's clock may be from the server's when it signs in. */
 const proofDriftSeconds = 300;
 
-/** An email as KeysCore reads it: one "@", no control characters, at most 254 characters. */
-const email = z.string().max(254).transform(normalizedIdentity).refine((text) => /^[^@\p{Cc}]+@[^@\p{Cc}]+$/u.test(text), "email");
+/** An email, normalized: one "@", no control characters, at most 254 characters. */
+const email = z.string().max(254).transform(normalizedEmail).refine((text) => /^[^@\p{Cc}]+@[^@\p{Cc}]+$/u.test(text), "email");
 const uuid = uuidString.transform((text) => text.toLowerCase());
 const loginSecret = z.string().refine((text) => canonicalBase64(text)?.length === 32, "login secret");
 const envelopes = z.array(envelopeSchema).min(2).max(20);
@@ -27,7 +27,7 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
   const authLimit = { config: { rateLimit: { max: ctx.config.authPerMinute, timeWindow: "1 minute" } } };
   const fakeKey = sha256(`keys-cloud/unknown-email/1|${ctx.config.secretsKey}`);
 
-  /** Starts an account: its id and salt (the derivation is bound to both) and an authenticator seed. */
+  /** Starts an account: its id, salt and rounds (what the device derives with, along with the password and the secret key) and an authenticator seed. */
   app.post("/signup/start", authLimit, async (request) => {
     const body = parse(z.object({ email }), request.body);
     const accountID = newID();

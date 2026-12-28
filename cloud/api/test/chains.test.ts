@@ -74,7 +74,7 @@ describe("the vault's versions", () => {
   it("must be well formed", async () => {
     const item = blob(account.accountID, account.device, 1, zeros).blob;
     for (const broken of [
-      { ...item, format: "keys-cloud-blob/2" },
+      { ...item, format: "keys-cloud-blob/1" }, // the first format, which nothing was stored in
       { ...item, previousHash: "not base64!" },
       { ...item, previousHash: b64(31) },
       { ...item, signature: b64(70) },

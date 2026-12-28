@@ -70,9 +70,14 @@ struct KeyEnvelopeTests {
         #expect(passwordEnvelope(attempt: "correct horse batterY") == "cannotOpen")
         #expect(passwordEnvelope(secret: AccountSecretKey()) == "cannotOpen")
         #expect(passwordEnvelope(openAs: otherAccount) == "cannotOpen")
-        #expect(passwordEnvelope(openIdentity: "outra@example.com") == "cannotOpen")
-        // The email is read without case or surrounding spaces.
-        #expect(passwordEnvelope(openIdentity: "  Pessoa@Example.COM ") == "same key")
+    }
+
+    @Test func thePasswordEnvelopeIsUnderTheSaltTheAccountWasGiven() {
+        #expect(envelopeUsesTheAccountsSalt())
+    }
+
+    @Test func theFirstFormatsAreRefused() {
+        #expect(firstFormats() == Array(repeating: "unknownFormat", count: 4))
     }
 
     @Test func thePasswordReadsTheSameHoweverAccentsAreTyped() {
@@ -91,15 +96,6 @@ struct KeyEnvelopeTests {
 
     @Test func oneServerSaltCannotServeManyAccounts() {
         #expect(sameServerSaltGivesDifferentSecrets())
-        #expect(pipeInIdentityIsUnambiguous())
-    }
-
-    @Test func theEmailIsReadTheSameEverywhere() {
-        // The steps the web app follows too: trim ASCII spaces, tabs and line breaks, NFC, lower case.
-        #expect(normalized("  Pessoa@Example.COM\n") == "pessoa@example.com")
-        #expect(normalized("Jose\u{0301}@x.com") == "jos\u{00E9}@x.com")
-        // Other spaces are part of the name, as JavaScript's own rules would differ on them.
-        #expect(normalized("\u{00A0}a@x.com") == "\u{00A0}a@x.com")
     }
 
     @Test func theLoginSecretOpensNothingAndNeedsTheSecretKey() {

@@ -1,11 +1,11 @@
 # Keys Cloud API
 
-Stores what Keys devices seal and never holds a key that opens it. The format and the checks devices make are in `Sources/KeysCore`; the plan is in `.claude/plans/keys-cloud.md` (local).
+Stores what Keys devices seal and never holds a key that opens it. The formats and the checks devices make are in `Sources/KeysCore`, and why they are as they are in [docs/adr/0001-cloud-formats.md](../../docs/adr/0001-cloud-formats.md).
 
 ## What it checks
 - **Shapes and sizes** of everything devices send (KeysCore's JSON, byte lengths, canonical base64).
 - **Who signed it**: each device registers its signing key when it signs in, proving it holds it (a signed, timestamped statement). Vault versions, device lists and deliveries are taken only when signed by the device whose session sends them. The server can't judge whether a device *should* be trusted (devices check the list themselves), but a stolen session token alone can't write anything.
-- **The chains**: a vault version or device list is taken only if it is the next one (number one up, naming the hash of the head), so two devices can't both write version N. Epochs are capped: a vault version no higher than the newest device list, a device list at most one above it, so nobody can jam the chain at an epoch no device holds. The hash is computed exactly as KeysCore does (`cloud/vectors` keeps the two in step).
+- **The chains**: a vault version or device list is taken only if it is the next one (number one up, naming the hash of the head), so two devices can't both write version N. Epochs are capped: a vault version no higher than the newest device list, a device list at most one above it, so nobody can jam the chain at an epoch no device holds. The hash is computed exactly as KeysCore does (`cloud/vectors`, written by KeysCore and opened by the tests of both, keeps the two in step).
 - **Sign-in**: the login secret (a key derived from the master password and the account secret key) hashed with scrypt, plus an authenticator code (TOTP), each code good once. Codes are counted only after a correct login secret, ten per 15 minutes, reserved atomically, so a stranger can't lock anyone out and parallel requests can't try more. Attempts are also limited per address (behind `TRUST_PROXY_HOPS` proxies). An email without an account gets made-up values that stay the same and the same answer to a wrong secret, so the API doesn't say whether one exists.
 - **Confirmation for what can't be undone**: replacing envelopes, ending another session and removing a device ask again for the login secret and a fresh code.
 - Envelopes are replaced all at once, exactly at the newest device list's epoch.

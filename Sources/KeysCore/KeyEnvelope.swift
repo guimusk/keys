@@ -9,11 +9,11 @@ import Foundation
 /// be moved to another account, passed off as another epoch, or have its parameters weakened
 /// without failing to open.
 public struct KeyEnvelope: Codable, Equatable, Sendable {
-    public static let format = "keys-cloud-envelope/1"
+    public static let format = "keys-cloud-envelope/2"
 
     public enum Method: Codable, Equatable, Sendable {
         /// PBKDF2-HMAC-SHA256 over the master password, with the account secret key mixed in
-        /// (see `MasterPassword`), using this salt (from the server) and round count.
+        /// (see `MasterPassword`), using the account's salt and round count.
         case password(serverSalt: Data, iterations: Int)
         /// The recovery kit's recovery key, through HKDF (it is random and long: no stretching).
         case recoveryKey(salt: Data)
@@ -39,11 +39,11 @@ public struct KeyEnvelope: Codable, Equatable, Sendable {
 
     // MARK: Sealing
 
-    /// The vault key sealed with the master password and the account secret key, with a fresh
-    /// server salt. `identity` is the account's sign-in name (its email), which the salt is bound to.
-    public static func password(_ password: String, secretKey: AccountSecretKey, identity: String, sealing vaultKey: VaultKey, accountID: UUID, iterations: Int = MasterPassword.iterations) throws -> KeyEnvelope {
-        let serverSalt = randomBytes(16)
-        let keys = try MasterPassword.derive(password, secretKey: secretKey, identity: identity, accountID: accountID, serverSalt: serverSalt, iterations: iterations)
+    /// The vault key sealed with the master password and the account secret key. The salt and the
+    /// rounds are the account's, as signing up (or signing in) gave them: the server takes an
+    /// envelope under no others.
+    public static func password(_ password: String, secretKey: AccountSecretKey, sealing vaultKey: VaultKey, accountID: UUID, serverSalt: Data, iterations: Int) throws -> KeyEnvelope {
+        let keys = try MasterPassword.derive(password, secretKey: secretKey, accountID: accountID, serverSalt: serverSalt, iterations: iterations)
         return try seal(vaultKey, with: keys.wrappingKey, accountID: accountID, method: .password(serverSalt: serverSalt, iterations: iterations))
     }
 
@@ -61,7 +61,7 @@ public struct KeyEnvelope: Codable, Equatable, Sendable {
 
     private static func seal(_ vaultKey: VaultKey, with wrappingKey: SymmetricKey, accountID: UUID, method: Method) throws -> KeyEnvelope {
         var envelope = KeyEnvelope(accountID: accountID, keyEpoch: vaultKey.epoch, method: method, sealed: Data())
-        envelope.sealed = try ChaChaPoly.seal(vaultKey.rawRepresentation, using: wrappingKey, authenticating: envelope.header).combined
+        envelope.sealed = try CloudSeal.seal(vaultKey.rawRepresentation, using: wrappingKey, authenticating: envelope.header)
         return envelope
     }
 
@@ -71,10 +71,10 @@ public struct KeyEnvelope: Codable, Equatable, Sendable {
     /// `currentEpoch` (so an old envelope the server replays doesn't hand back a retired key), and
     /// the password and secret key open it. `currentEpoch` comes from this device's chain head
     /// (and later the authenticated device list), never from the server.
-    public func open(password: String, secretKey: AccountSecretKey, identity: String, accountID expected: UUID, currentEpoch: UInt32) throws -> VaultKey {
+    public func open(password: String, secretKey: AccountSecretKey, accountID expected: UUID, currentEpoch: UInt32) throws -> VaultKey {
         guard case .password(let serverSalt, let iterations) = method else { throw KeysCore.Failure.cannotOpen }
         try check(expected, currentEpoch)
-        let keys = try MasterPassword.derive(password, secretKey: secretKey, identity: identity, accountID: expected, serverSalt: serverSalt, iterations: iterations)
+        let keys = try MasterPassword.derive(password, secretKey: secretKey, accountID: expected, serverSalt: serverSalt, iterations: iterations)
         return try open(with: keys.wrappingKey)
     }
 
@@ -98,7 +98,7 @@ public struct KeyEnvelope: Codable, Equatable, Sendable {
 
     private func open(with wrappingKey: SymmetricKey) throws -> VaultKey {
         do {
-            let raw = try ChaChaPoly.open(ChaChaPoly.SealedBox(combined: sealed), using: wrappingKey, authenticating: header)
+            let raw = try CloudSeal.open(sealed, using: wrappingKey, authenticating: header)
             return try VaultKey(rawRepresentation: raw, epoch: keyEpoch)
         } catch {
             throw KeysCore.Failure.cannotOpen
@@ -110,7 +110,7 @@ public struct KeyEnvelope: Codable, Equatable, Sendable {
     /// account and the credential.
     static func passkeyWrappingKey(prfOutput: Data, accountID: UUID, credentialID: Data) throws -> SymmetricKey {
         guard prfOutput.count == 32, !credentialID.isEmpty else { throw KeysCore.Failure.unknownFormat }
-        let info = Data("keys-cloud/passkey-wrap/1|\(accountID.uuidString.lowercased())|".utf8) + credentialID
+        let info = Data("keys-cloud/passkey-wrap/2|\(accountID.uuidString.lowercased())|".utf8) + credentialID
         return HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: prfOutput), info: info, outputByteCount: 32)
     }
 
@@ -133,7 +133,7 @@ public struct KeyEnvelope: Codable, Equatable, Sendable {
 /// database, would have to guess it along with the password. The password is still stretched
 /// (PBKDF2, 650,000 rounds) for a device that is itself stolen.
 public enum MasterPassword {
-    /// Rounds for a new password: above OWASP's floor of 600,000 for PBKDF2-SHA256.
+    /// Rounds the API gives a new account: above OWASP's floor of 600,000 for PBKDF2-SHA256.
     public static let iterations = 650_000
     /// The bounds any derivation accepts, whoever asks: a server offering 1 round (to get back a
     /// cheap secret) or 2³² (to crash the app) is refused before any work is done.
@@ -146,32 +146,19 @@ public enum MasterPassword {
         public let loginSecret: Data
     }
 
-    /// Derives both keys. The salt the server gives is bound here to the account and to the
-    /// sign-in name the person typed, so a server can't hand many accounts one salt (and one
-    /// precomputed pass). The password is read in Unicode NFC, so "ç" typed either way is the same.
-    public static func derive(_ password: String, secretKey: AccountSecretKey, identity: String, accountID: UUID, serverSalt: Data, iterations: Int) throws -> Keys {
+    /// Derives both keys. The salt the server gives is bound here to the account's id, so a server
+    /// can't hand many accounts one salt (and one precomputed pass). The email stays out of it, so
+    /// changing it changes no key. The password is read in Unicode NFC, so "ç" typed either way is
+    /// the same.
+    public static func derive(_ password: String, secretKey: AccountSecretKey, accountID: UUID, serverSalt: Data, iterations: Int) throws -> Keys {
         guard iterationRange.contains(iterations), serverSalt.count >= 16, serverSalt.count <= 64 else { throw KeysCore.Failure.unknownFormat }
-        // The identity hashed on its own first, so nothing in it (an email may contain "|") can
-        // shift the boundary with the salt that follows.
-        let identityHash = Data(SHA256.hash(data: Data(normalizedIdentity(identity).utf8)))
-        let salt = Data(SHA256.hash(data: Data("keys-cloud/password-salt/1|\(accountID.uuidString.lowercased())|".utf8) + identityHash + serverSalt))
+        // The account's id has one length, so nothing can shift the boundary with the salt after it.
+        let salt = Data(SHA256.hash(data: Data("keys-cloud/password-salt/2|\(accountID.uuidString.lowercased())|".utf8) + serverSalt))
         let stretched = try pbkdf2(password.precomposedStringWithCanonicalMapping, salt: salt, iterations: iterations)
         let master = SymmetricKey(data: stretched + secretKey.bytes)
-        let wrapping = HKDF<SHA256>.deriveKey(inputKeyMaterial: master, salt: salt, info: Data("keys-cloud/password-wrap/1".utf8), outputByteCount: 32)
+        let wrapping = HKDF<SHA256>.deriveKey(inputKeyMaterial: master, salt: salt, info: Data("keys-cloud/password-wrap/2".utf8), outputByteCount: 32)
         let login = HKDF<SHA256>.deriveKey(inputKeyMaterial: master, salt: salt, info: Data("keys-cloud/password-login/1".utf8), outputByteCount: 32)
         return Keys(wrappingKey: wrapping, loginSecret: login.withUnsafeBytes { Data($0) })
-    }
-
-    /// The sign-in name as the derivation reads it, the same on every platform: ASCII spaces,
-    /// tabs and line breaks trimmed from both ends, Unicode NFC, then lower case. (The web app
-    /// follows these steps exactly; test vectors keep the two in line.)
-    public static func normalizedIdentity(_ identity: String) -> String {
-        // "\r\n" is one Character in Swift: listed too, so it is trimmed as JavaScript trims it.
-        let trimmable: Set<Character> = [" ", "\t", "\n", "\r", "\r\n"]
-        var text = Substring(identity)
-        while let first = text.first, trimmable.contains(first) { text = text.dropFirst() }
-        while let last = text.last, trimmable.contains(last) { text = text.dropLast() }
-        return String(text).precomposedStringWithCanonicalMapping.lowercased()
     }
 
     /// Whether a master password is long enough to set: 12 characters at the least. (The
@@ -262,7 +249,7 @@ public struct RecoveryKey: Equatable, Sendable {
     public var text: String { Base32Key.text(bytes) }
 
     func wrappingKey(salt: Data) -> SymmetricKey {
-        HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: bytes), salt: salt, info: Data("keys-cloud/recovery-wrap/1".utf8), outputByteCount: 32)
+        HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: bytes), salt: salt, info: Data("keys-cloud/recovery-wrap/2".utf8), outputByteCount: 32)
     }
 }
 

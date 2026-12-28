@@ -41,6 +41,8 @@ async function freshPostgres(url: string): Promise<Db> {
   };
 }
 
+export const secretsKey = "test-secrets-key-test-secrets-key-0123";
+
 export interface Harness {
   app: FastifyInstance;
   db: Db;
@@ -54,7 +56,7 @@ export async function harness(options: { webOrigin?: string; authPerMinute?: num
   const clock = { now: new Date("2026-12-02T12:00:00Z") };
   const app = await buildApp({
     db,
-    config: { port: 0, databaseURL: "pglite", secretsKey: "test-secrets-key-test-secrets-key-0123", webOrigin: options.webOrigin ?? null, sessionDays: 30, authPerMinute: options.authPerMinute ?? 1000, trustProxyHops: 1, loginHashCost: 10, quotaBytes: options.quotaBytes ?? 256 * 1024 * 1024 },
+    config: { port: 0, databaseURL: "pglite", secretsKey, webOrigin: options.webOrigin ?? null, sessionDays: 30, authPerMinute: options.authPerMinute ?? 1000, trustProxyHops: 1, loginHashCost: 10, quotaBytes: options.quotaBytes ?? 256 * 1024 * 1024 },
     now: () => clock.now,
   });
   return { app, db, clock, close: async () => { await app.close(); await db.close(); } };
@@ -101,7 +103,7 @@ export function codeFor(uri: string, now: Date, stepOffset = 0): string {
 }
 
 export function envelope(accountID: string, method: Record<string, unknown>, keyEpoch = 1) {
-  return { format: "keys-cloud-envelope/1", accountID: upper(accountID), keyEpoch, method, sealed: b64(60) };
+  return { format: "keys-cloud-envelope/2", accountID: upper(accountID), keyEpoch, method, sealed: b64(60) };
 }
 
 export function envelopes(accountID: string, serverSalt: string, keyEpoch = 1) {
@@ -112,19 +114,19 @@ export function envelopes(accountID: string, serverSalt: string, keyEpoch = 1) {
 }
 
 export function deviceList(accountID: string, signer: TestDevice, version = 1, previousHash = zeros, keyEpoch = 1, signerID = signer.id) {
-  const list = { format: "keys-cloud-devices/1", accountID: upper(accountID), version, previousHash, keyEpoch, signerID: upper(signerID), sealed: b64(200, version), signature: "" };
+  const list = { format: "keys-cloud-devices/2", accountID: upper(accountID), version, previousHash, keyEpoch, signerID: upper(signerID), sealed: b64(200, version), signature: "" };
   list.signature = signer.sign(Purpose.deviceList, deviceListSignedBytes(list as never));
   return { list, hash: deviceListHash(list as never).toString("base64") };
 }
 
 export function blob(accountID: string, signer: TestDevice, version: number, previousHash: string, keyEpoch = 1, size = 4096 + 28) {
-  const item = { format: "keys-cloud-blob/1", accountID: upper(accountID), version, previousHash, keyEpoch, deviceID: upper(signer.id), createdAtMillis: 1_764_676_800_000 + version, sealed: b64(size, version), signature: "" };
+  const item = { format: "keys-cloud-blob/2", accountID: upper(accountID), version, previousHash, keyEpoch, deviceID: upper(signer.id), createdAtMillis: 1_764_676_800_000 + version, sealed: b64(size, version), signature: "" };
   item.signature = signer.sign(Purpose.blob, blobSignedBytes(item as never));
   return { blob: item, hash: blobHash(item as never).toString("base64") };
 }
 
 export function delivery(accountID: string, sender: TestDevice, recipientID: string, listHead = { version: 2, hash: b64(32, 4), epoch: 2 }) {
-  const item = { format: "keys-cloud-delivery/1", accountID: upper(accountID), recipientID: upper(recipientID), senderID: upper(sender.id), list: listHead, ephemeralKey: Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 1)]).toString("base64"), sealed: b64(120), signature: "" };
+  const item = { format: "keys-cloud-delivery/2", accountID: upper(accountID), recipientID: upper(recipientID), senderID: upper(sender.id), list: listHead, ephemeralKey: Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 1)]).toString("base64"), sealed: b64(120), signature: "" };
   item.signature = sender.sign(Purpose.keyDelivery, deliverySignedBytes(item as never));
   return item;
 }

@@ -21,7 +21,7 @@ const b64 = (min: number, max: number) =>
 export const MiB = 1024 * 1024;
 
 export const blobSchema = z.object({
-  format: z.literal("keys-cloud-blob/1"),
+  format: z.literal("keys-cloud-blob/2"),
   accountID: uuid,
   version: uint.min(1),
   previousHash: b64(32, 32),
@@ -34,7 +34,7 @@ export const blobSchema = z.object({
 export type Blob = z.infer<typeof blobSchema>;
 
 export const deviceListSchema = z.object({
-  format: z.literal("keys-cloud-devices/1"),
+  format: z.literal("keys-cloud-devices/2"),
   accountID: uuid,
   version: uint.min(1),
   previousHash: b64(32, 32),
@@ -48,7 +48,7 @@ export type DeviceList = z.infer<typeof deviceListSchema>;
 const chainHead = z.object({ version: uint, hash: b64(32, 32), epoch: z.number().int().min(0).max(0xffff_ffff) });
 
 export const deliverySchema = z.object({
-  format: z.literal("keys-cloud-delivery/1"),
+  format: z.literal("keys-cloud-delivery/2"),
   accountID: uuid,
   recipientID: uuid,
   senderID: uuid,
@@ -66,7 +66,7 @@ const method = z.union([
 ]);
 
 export const envelopeSchema = z.object({
-  format: z.literal("keys-cloud-envelope/1"),
+  format: z.literal("keys-cloud-envelope/2"),
   accountID: uuid,
   keyEpoch: epoch,
   method,
