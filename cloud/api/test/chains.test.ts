@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type Account, advance, b64, blob, confirmation, deviceList, type Harness, harness, logIn, signUp, TestDevice, zeros } from "./helpers.js";
+import { type Account, advance, b64, blob, confirmation, deviceList, type Harness, harness, logIn, signUp, start, TestDevice, zeros } from "./helpers.js";
 
 let h: Harness;
 let account: Account;
@@ -11,75 +11,84 @@ const postList = (item: unknown, auth = account.auth) => h.app.inject({ method: 
 
 describe("the vault's versions", () => {
   it("are taken one after the other, each naming the one before", async () => {
-    const v1 = blob(account.accountID, account.device, 1, zeros);
+    const v1 = blob(account, 1, zeros);
     expect((await postBlob(v1.blob)).json()).toEqual({ head: { version: 1, hash: v1.hash, epoch: 1 } });
-    const v2 = blob(account.accountID, account.device, 2, v1.hash);
+    const v2 = blob(account, 2, v1.hash);
     expect((await postBlob(v2.blob)).statusCode).toBe(200);
     const read = (await h.app.inject({ method: "GET", url: "/v1/vault?after=1", headers: account.auth })).json();
     expect(read.head).toEqual({ version: 2, hash: v2.hash, epoch: 1 });
     expect(read.blobs).toEqual([v2.blob]);
   });
 
-  it("refuse a second writer, a fork, a gap or a lower epoch, and say where the head is", async () => {
-    const v1 = blob(account.accountID, account.device, 1, zeros);
+  it("refuse a second writer, a fork or a gap, and say where both chains are", async () => {
+    const v1 = blob(account, 1, zeros);
     await postBlob(v1.blob);
     const head = { version: 1, hash: v1.hash, epoch: 1 };
     for (const item of [
-      blob(account.accountID, account.device, 1, zeros).blob, // the same number again
-      blob(account.accountID, account.device, 2, b64(32, 1)).blob, // not after the head
-      blob(account.accountID, account.device, 3, v1.hash).blob, // a gap
+      blob(account, 1, zeros).blob, // the same number again
+      blob(account, 2, b64(32, 1)).blob, // not after the head
+      blob(account, 3, v1.hash).blob, // a gap
     ]) {
       const response = await postBlob(item);
       expect(response.statusCode).toBe(409);
-      expect(response.json()).toEqual({ error: "notNext", head });
+      expect(response.json()).toEqual({ error: "notNext", head, list: account.list });
     }
   });
 
-  it("are never under a key newer than the device list's", async () => {
-    // A session can't jam the chain at an epoch no device will ever reach.
-    expect((await postBlob(blob(account.accountID, account.device, 1, zeros, 4_294_967_295).blob)).statusCode).toBe(409);
-    expect((await postBlob(blob(account.accountID, account.device, 1, zeros, 2).blob)).statusCode).toBe(409);
-    const v2 = deviceList(account.accountID, account.device, 2, deviceList(account.accountID, account.device).hash, 2);
-    // (The first list was written at sign-up; its hash is what the server holds.)
-    const head = (await h.app.inject({ method: "GET", url: "/v1/devices", headers: account.auth })).json().head;
-    const next = deviceList(account.accountID, account.device, 2, head.hash, 2);
-    void v2;
+  it("name the device list in force, and are at its epoch", async () => {
+    const v1 = blob(account, 1, zeros);
+    await postBlob(v1.blob);
+    const vault = { version: 1, hash: v1.hash, epoch: 1 };
+    const next = deviceList(account.accountID, account.device, 2, account.list.hash, 2, { vault });
+    const list = { version: 2, hash: next.hash, epoch: 2 };
+    // Not one yet to come,
+    expect((await postBlob(blob(account, 2, v1.hash, { list }).blob)).statusCode).toBe(409);
     expect((await postList(next.list)).statusCode).toBe(200);
-    expect((await postBlob(blob(account.accountID, account.device, 1, zeros, 2).blob)).statusCode).toBe(200);
+    // nor the one replaced, as a device that hasn't heard (or was removed) would write,
+    const late = await postBlob(blob(account, 2, v1.hash).blob);
+    expect(late.statusCode).toBe(409);
+    expect(late.json()).toEqual({ error: "notNext", head: vault, list });
+    // nor its number with another list's hash, or an epoch no device will ever reach.
+    for (const wrong of [{ ...list, hash: b64(32, 1) }, { ...list, epoch: 4_294_967_295 }]) {
+      expect((await postBlob(blob(account, 2, v1.hash, { list: wrong }).blob)).statusCode).toBe(409);
+    }
+    expect((await postBlob(blob(account, 2, v1.hash, { list }).blob)).json().head).toMatchObject({ version: 2, epoch: 2 });
   });
 
   it("must be signed by the device whose session sends them, with its own key", async () => {
     const stranger = new TestDevice();
     // Signed by another key, under this device's id.
-    const forged = blob(account.accountID, Object.assign(stranger, { id: account.deviceID }), 1, zeros).blob;
+    const forged = blob(account, 1, zeros, { signer: Object.assign(stranger, { id: account.deviceID }) }).blob;
     expect((await postBlob(forged)).json().error).toBe("notSignedByThisDevice");
     // Signed by another device of the account, sent with this session.
     const phone = new TestDevice();
     advance(h, 30);
     await logIn(h, account, phone);
-    expect((await postBlob(blob(account.accountID, phone, 1, zeros).blob)).json().error).toBe("notSignedByThisDevice");
+    expect((await postBlob(blob(account, 1, zeros, { signer: phone }).blob)).json().error).toBe("notSignedByThisDevice");
     // Changed after it was signed.
-    const changed = { ...blob(account.accountID, account.device, 1, zeros).blob, sealed: b64(100, 1) };
-    expect((await postBlob(changed)).json().error).toBe("notSignedByThisDevice");
+    const { link, sealed } = blob(account, 1, zeros).blob;
+    expect((await postBlob({ link: { ...link, createdAtMillis: 1 }, sealed })).json().error).toBe("notSignedByThisDevice");
   });
 
   it("are the account's own", async () => {
     const other = await signUp(h, "other@example.com");
-    expect((await postBlob(blob(account.accountID, other.device, 1, zeros).blob, other.auth)).json().error).toBe("otherAccount");
-    await postBlob(blob(account.accountID, account.device, 1, zeros).blob);
+    expect((await postBlob(blob(account, 1, zeros, { signer: other.device }).blob, other.auth)).json().error).toBe("otherAccount");
+    await postBlob(blob(account, 1, zeros).blob);
     expect((await h.app.inject({ method: "GET", url: "/v1/vault", headers: other.auth })).json().blobs).toEqual([]);
     expect((await h.app.inject({ method: "GET", url: "/v1/vault" })).statusCode).toBe(401);
   });
 
   it("must be well formed", async () => {
-    const item = blob(account.accountID, account.device, 1, zeros).blob;
+    const { link, sealed } = blob(account, 1, zeros).blob;
     for (const broken of [
-      { ...item, format: "keys-cloud-blob/1" }, // the first format, which nothing was stored in
-      { ...item, previousHash: "not base64!" },
-      { ...item, previousHash: b64(31) },
-      { ...item, signature: b64(70) },
-      { ...item, version: 2 ** 60 },
-      { ...item, sealed: "AB==" }, // decodes, but isn't how Swift would write it
+      { link: { ...link, format: "keys-cloud-blob/1" }, sealed }, // the first format, which nothing was stored in
+      { link: { ...link, previousHash: "not base64!" }, sealed },
+      { link: { ...link, previousHash: b64(31) }, sealed },
+      { link: { ...link, signature: b64(70) }, sealed },
+      { link: { ...link, version: 2 ** 60 }, sealed },
+      { link, sealed: "AB==" }, // decodes, but isn't how Swift would write it
+      { link, sealed: b64(100, 1) }, // not what the link names
+      { link },
     ]) {
       expect((await postBlob(broken)).statusCode).toBe(400);
     }
@@ -94,12 +103,12 @@ describe("the vault's versions", () => {
     const phoneAuth = { authorization: `Bearer ${(await logIn(small, owner, phone)).json().token}` };
     let previous = zeros;
     for (let version = 1; version <= 3; version++) {
-      const item = blob(owner.accountID, owner.device, version, previous, 1, 700 * 1024);
+      const item = blob(owner, version, previous, { size: 700 * 1024 });
       const response = await small.app.inject({ method: "POST", url: "/v1/vault", headers: owner.auth, payload: { blob: item.blob } });
       expect(response.statusCode).toBe(200);
       previous = item.hash;
     }
-    const tooMuch = blob(owner.accountID, owner.device, 4, previous, 1, 900 * 1024).blob;
+    const tooMuch = blob(owner, 4, previous, { size: 900 * 1024 }).blob;
     expect((await small.app.inject({ method: "POST", url: "/v1/vault", headers: owner.auth, payload: { blob: tooMuch } })).json().error).toBe("quotaReached");
     // Once the phone has caught up, the versions it went past make room.
     await small.app.inject({ method: "GET", url: "/v1/vault?after=3", headers: phoneAuth });
@@ -113,7 +122,7 @@ describe("the vault's versions", () => {
     const phoneAuth = { authorization: `Bearer ${(await logIn(h, account, phone)).json().token}` };
     const kept = async () => (await h.db.query<{ version: string }>("SELECT version::text FROM vault_versions ORDER BY vault_versions.version")).map((row) => Number(row.version));
     const write = async (version: number, previous: string) => {
-      const item = blob(account.accountID, account.device, version, previous);
+      const item = blob(account, version, previous);
       expect((await postBlob(item.blob)).statusCode).toBe(200);
       return item.hash;
     };
@@ -145,7 +154,7 @@ describe("the vault's versions", () => {
     const phoneAuth = { authorization: `Bearer ${(await logIn(h, account, phone)).json().token}` };
     const hashes: string[] = [];
     for (let version = 1; version <= 120; version++) {
-      const item = blob(account.accountID, account.device, version, hashes.at(-1) ?? zeros, 1, 64);
+      const item = blob(account, version, hashes.at(-1) ?? zeros, { size: 64 });
       const response = await postBlob(item.blob);
       expect(response.json()).toEqual({ head: { version, hash: item.hash, epoch: 1 } });
       hashes.push(item.hash);
@@ -157,8 +166,8 @@ describe("the vault's versions", () => {
       const read = (await h.app.inject({ method: "GET", url: `/v1/vault?after=${held.version}`, headers: phoneAuth })).json();
       expect(read.head).toEqual({ version: 120, hash: hashes[119], epoch: 1 });
       for (const item of read.blobs) {
-        expect(item).toMatchObject({ version: held.version + 1, previousHash: held.hash });
-        held = { version: item.version, hash: hashes[item.version - 1]! };
+        expect(item.link).toMatchObject({ version: held.version + 1, previousHash: held.hash });
+        held = { version: item.link.version, hash: hashes[item.link.version - 1]! };
       }
     }
   });
@@ -171,13 +180,13 @@ describe("the vault's versions", () => {
     await logIn(roomy, owner, phone);
     let previous = zeros;
     for (let version = 1; version <= 3; version++) {
-      const item = blob(owner.accountID, owner.device, version, previous, 1, 2 * 1024 * 1024);
+      const item = blob(owner, version, previous, { size: 2 * 1024 * 1024 });
       expect((await roomy.app.inject({ method: "POST", url: "/v1/vault", headers: owner.auth, payload: { blob: item.blob } })).statusCode).toBe(200);
       previous = item.hash;
     }
     // About 2.8 MB each as JSON: two fit in 8 MiB, the third would pass it.
     const read = (await roomy.app.inject({ method: "GET", url: "/v1/vault", headers: owner.auth })).json();
-    expect(read.blobs.map((item: { version: number }) => item.version)).toEqual([1, 2]);
+    expect(read.blobs.map((item: { link: { version: number } }) => item.link.version)).toEqual([1, 2]);
     await roomy.close();
   });
 });
@@ -203,8 +212,20 @@ describe("the device list", () => {
       expect(response.json()).toEqual({ head: { version, hash: next.hash, epoch } });
       hash = next.hash;
     }
-    // What is sealed under the newest key is held to that list, not to one from ten lists ago.
-    expect((await postBlob(blob(account.accountID, account.device, 1, zeros, 61).blob)).statusCode).toBe(409);
-    expect((await postBlob(blob(account.accountID, account.device, 1, zeros, 60).blob)).statusCode).toBe(200);
+    // A version is held to that list, not to one from ten lists ago.
+    expect((await postBlob(blob(account, 1, zeros).blob)).statusCode).toBe(409);
+    expect((await postBlob(blob(account, 1, zeros, { list: { version: 120, hash, epoch: 60 } }).blob)).statusCode).toBe(200);
+  });
+
+  it("names the vault's newest version, so one written meanwhile is read first", async () => {
+    const v1 = blob(account, 1, zeros);
+    await postBlob(v1.blob);
+    const vault = { version: 1, hash: v1.hash, epoch: 1 };
+    const write = (named: typeof vault) => postList(deviceList(account.accountID, account.device, 2, account.list.hash, 1, { vault: named }).list);
+    const late = await write(start);
+    expect(late.statusCode).toBe(409);
+    expect(late.json()).toEqual({ error: "notNext", head: account.list, vault });
+    for (const wrong of [{ ...vault, version: 2 }, { ...vault, hash: b64(32, 1) }, { ...vault, epoch: 0 }]) expect((await write(wrong)).statusCode).toBe(409);
+    expect((await write(vault)).statusCode).toBe(200);
   });
 });

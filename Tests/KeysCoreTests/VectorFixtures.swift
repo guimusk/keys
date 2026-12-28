@@ -40,8 +40,8 @@ private let vectorsFile = URL(fileURLWithPath: #filePath).deletingLastPathCompon
 
 let writingVectors = ProcessInfo.processInfo.environment["KEYS_WRITE_VECTORS"] != nil
 
-/// Writes the vectors anew: an account signing up on one Mac, two versions of its vault, a second
-/// device added, and the keys sent to it.
+/// Writes the vectors anew: an account signing up on one Mac, the first version of its vault, a
+/// second device added, the keys sent to it, and a second version.
 func writeVectors() throws {
     let date = Date(timeIntervalSince1970: 1_798_329_600)
     let accountID = UUID(), vaultKey = VaultKey(), secretKey = AccountSecretKey(), recovery = RecoveryKey()
@@ -49,17 +49,19 @@ func writeVectors() throws {
     let password = "açaí com granola, às 7h", serverSalt = KeyEnvelope.randomBytes(32), iterations = MasterPassword.iterations
     let prfOutput = KeyEnvelope.randomBytes(32)
 
-    let blobContents = [#"{"projects":[]}"#, #"{"projects":[{"name":"Loja – produção"}]}"#]
-    let v1 = try CloudBlob.seal(Data(blobContents[0].utf8), with: vaultKey, accountID: accountID, after: .start, device: mac.signer, at: date)
-    let v2 = try CloudBlob.seal(Data(blobContents[1].utf8), with: vaultKey, accountID: accountID, after: v1.head, device: mac.signer, at: date.addingTimeInterval(60))
-
     func record(_ device: PairedDevice, _ name: String) -> DeviceRecord {
         DeviceRecord(deviceID: device.id, name: name, signingKey: device.signing.publicKey, agreementKey: device.agreement.publicKey, addedAt: date, addedBy: mac.id)
     }
-    let alone = DeviceListContents(devices: [record(mac, "Mac de casa")], checkpoint: nil)
-    let l1 = try DeviceList.write(alone, with: vaultKey, accountID: accountID, after: nil, signer: mac.signer)
-    let both = DeviceListContents(devices: [record(mac, "Mac de casa"), record(other, "Mac do escritório")], checkpoint: v2.head)
-    let l2 = try DeviceList.write(both, with: vaultKey, accountID: accountID, after: .init(head: l1.head, contents: alone), signer: mac.signer)
+    let alone = DeviceListContents(devices: [record(mac, "Mac de casa")])
+    let l1 = try DeviceList.write(alone, with: vaultKey, accountID: accountID, after: nil, vault: .start, signer: mac.signer)
+    let s1 = try l1.open(with: vaultKey, accountID: accountID, after: nil)
+
+    let blobContents = [#"{"projects":[]}"#, #"{"projects":[{"name":"Loja – produção"}]}"#]
+    let v1 = try CloudBlob.seal(Data(blobContents[0].utf8), with: vaultKey, accountID: accountID, under: s1, after: .start, device: mac.signer, at: date)
+    let both = DeviceListContents(devices: [record(mac, "Mac de casa"), record(other, "Mac do escritório")])
+    let l2 = try DeviceList.write(both, with: vaultKey, accountID: accountID, after: s1, vault: v1.head, signer: mac.signer)
+    let s2 = try l2.open(with: vaultKey, accountID: accountID, after: s1)
+    let v2 = try CloudBlob.seal(Data(blobContents[1].utf8), with: vaultKey, accountID: accountID, under: s2, after: v1.head, device: mac.signer, at: date.addingTimeInterval(60))
 
     let payload = KeyDelivery.Payload(secretKey: secretKey, vaultKey: vaultKey)
     let vectors = Vectors(
@@ -113,17 +115,14 @@ func vectorMismatches() -> [String] {
             }
         }
 
-        var state: DeviceList.State?
-        for item in all.deviceLists {
-            check("list v\(item.list.version)") {
-                state = try item.list.open(with: vaultKey, accountID: id, after: state)
-                return state?.contents == item.contents && item.list.head.hash == item.hash
-            }
+        let lists = try DeviceList.walk(all.deviceLists.map(\.list), from: nil, with: vaultKey, accountID: id)
+        for (state, item) in zip(lists, all.deviceLists) {
+            check("list v\(item.list.version)") { state.contents == item.contents && state.head.hash == item.hash }
         }
         var head = ChainHead.start
         for item in all.blobs {
-            check("blob v\(item.blob.version)") {
-                let contents = try item.blob.open(with: vaultKey, accountID: id, trustedDevices: state?.contents.trustedDevices ?? [:], after: head)
+            check("blob v\(item.blob.link.version)") {
+                let contents = try item.blob.open(with: vaultKey, accountID: id, lists: lists, after: head)
                 head = item.blob.head
                 return contents == Data(item.contents.utf8) && head.hash == item.hash
             }
@@ -131,8 +130,8 @@ func vectorMismatches() -> [String] {
         for item in all.deliveries {
             check("delivery") {
                 let key = try P256.KeyAgreement.PrivateKey(rawRepresentation: all.keys.recipientAgreementKey)
-                guard let sender = state?.contents.trustedDevices[item.delivery.senderID] else { return false }
-                return try item.delivery.open(as: all.keys.recipientID, agreementKey: key, accountID: id, senderKey: sender) == item.payload && item.delivery.list == state?.head
+                guard let sender = lists.last?.contents.signingKey(of: item.delivery.senderID) else { return false }
+                return try item.delivery.open(as: all.keys.recipientID, agreementKey: key, accountID: id, senderKey: sender) == item.payload && item.delivery.list == lists.last?.head
             }
         }
         if [all.envelopes.count, all.deviceLists.count, all.blobs.count, all.deliveries.count] != [3, 2, 2, 1] { mismatches.append("vectors missing") }

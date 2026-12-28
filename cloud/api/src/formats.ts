@@ -20,17 +20,26 @@ const b64 = (min: number, max: number) =>
 
 export const MiB = 1024 * 1024;
 
-export const blobSchema = z.object({
+const chainHead = z.object({ version: uint, hash: b64(32, 32), epoch: z.number().int().min(0).max(0xffff_ffff) });
+export type ChainHead = z.infer<typeof chainHead>;
+
+/** `VaultLink`: a vault version but its contents, which are only named by their hash. */
+const vaultLinkSchema = z.object({
   format: z.literal("keys-cloud-blob/2"),
   accountID: uuid,
   version: uint.min(1),
   previousHash: b64(32, 32),
-  keyEpoch: epoch,
+  list: chainHead,
   deviceID: uuid,
   createdAtMillis: z.number().int().min(Number.MIN_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
-  sealed: b64(1, 32 * MiB),
+  sealedHash: b64(32, 32),
   signature: b64(64, 64),
 });
+export type VaultLink = z.infer<typeof vaultLinkSchema>;
+
+export const blobSchema = z
+  .object({ link: vaultLinkSchema, sealed: b64(1, 32 * MiB) })
+  .refine(({ link, sealed }) => sealedHash(sealed) === link.sealedHash, "sealedHash");
 export type Blob = z.infer<typeof blobSchema>;
 
 export const deviceListSchema = z.object({
@@ -39,13 +48,12 @@ export const deviceListSchema = z.object({
   version: uint.min(1),
   previousHash: b64(32, 32),
   keyEpoch: epoch,
+  vault: chainHead,
   signerID: uuid,
   sealed: b64(1, MiB),
   signature: b64(64, 64),
 });
 export type DeviceList = z.infer<typeof deviceListSchema>;
-
-const chainHead = z.object({ version: uint, hash: b64(32, 32), epoch: z.number().int().min(0).max(0xffff_ffff) });
 
 export const deliverySchema = z.object({
   format: z.literal("keys-cloud-delivery/2"),
@@ -92,29 +100,35 @@ export const loginProofSchema = z.object({
 });
 export type LoginProof = z.infer<typeof loginProofSchema>;
 
-const signed = (header: string, sealed: string): Buffer => Buffer.concat([Buffer.from(`${header}|`, "utf8"), canonicalBase64(sealed) ?? Buffer.alloc(0)]);
+const sealedHash = (sealed: string): string => sha256(canonicalBase64(sealed) ?? Buffer.alloc(0)).toString("base64");
 
-/** `CloudBlob.signedBytes`: the header, "|", and the sealed bytes. */
-export function blobSignedBytes(blob: Blob): Buffer {
-  return signed([blob.format, blob.accountID.toLowerCase(), blob.version, blob.previousHash, blob.keyEpoch, blob.deviceID.toLowerCase(), blob.createdAtMillis].join("|"), blob.sealed);
+/** `KeysCore.signedBytes`: what a device signs is the header and the hash of what is sealed. */
+const signed = (header: Buffer | string, hash: string): Buffer => Buffer.concat([Buffer.from(header), Buffer.from(`|${hash}`, "utf8")]);
+
+/** `ChainHead.text`. */
+const headText = (head: ChainHead): string => [head.version, head.hash, head.epoch].join("|");
+
+/** `VaultLink.signedBytes`. */
+export function vaultLinkSignedBytes(link: VaultLink): Buffer {
+  return signed([link.format, link.accountID.toLowerCase(), link.version, link.previousHash, headText(link.list), link.deviceID.toLowerCase(), link.createdAtMillis].join("|"), link.sealedHash);
 }
 
 /** `DeviceList.signedBytes`. */
 export function deviceListSignedBytes(list: DeviceList): Buffer {
-  return signed([list.format, list.accountID.toLowerCase(), list.version, list.previousHash, list.keyEpoch, list.signerID.toLowerCase()].join("|"), list.sealed);
+  return signed([list.format, list.accountID.toLowerCase(), list.version, list.previousHash, list.keyEpoch, headText(list.vault), list.signerID.toLowerCase()].join("|"), sealedHash(list.sealed));
 }
 
-/** `KeyDelivery.signedBytes`: what it is bound to (the ephemeral key's bytes last), "|", the sealed bytes. */
+/** `KeyDelivery.signedBytes`: what it is bound to ends with the ephemeral key's bytes. */
 export function deliverySignedBytes(delivery: Delivery): Buffer {
   const bound = Buffer.concat([
-    Buffer.from([delivery.format, delivery.accountID.toLowerCase(), delivery.recipientID.toLowerCase(), delivery.senderID.toLowerCase(), delivery.list.version, delivery.list.hash, delivery.list.epoch, ""].join("|"), "utf8"),
+    Buffer.from([delivery.format, delivery.accountID.toLowerCase(), delivery.recipientID.toLowerCase(), delivery.senderID.toLowerCase(), headText(delivery.list), ""].join("|"), "utf8"),
     canonicalBase64(delivery.ephemeralKey) ?? Buffer.alloc(0),
   ]);
-  return Buffer.concat([bound, Buffer.from("|", "utf8"), canonicalBase64(delivery.sealed) ?? Buffer.alloc(0)]);
+  return signed(bound, sealedHash(delivery.sealed));
 }
 
-/** `CloudBlob.head.hash`: SHA-256 of the signed bytes. */
-export const blobHash = (blob: Blob): Buffer => sha256(blobSignedBytes(blob));
+/** `VaultLink.head.hash`: SHA-256 of the signed bytes. */
+export const vaultLinkHash = (link: VaultLink): Buffer => sha256(vaultLinkSignedBytes(link));
 
 /** `DeviceList.head.hash`. */
 export const deviceListHash = (list: DeviceList): Buffer => sha256(deviceListSignedBytes(list));

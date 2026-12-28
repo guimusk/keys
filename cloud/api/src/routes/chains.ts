@@ -2,57 +2,61 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { type Context, parse, Refusal, requireSession } from "../app.js";
 import { bytes, type Db } from "../db.js";
-import { canonicalBase64, sameBytes, sha256 } from "../crypto.js";
-import { blobSchema, blobSignedBytes, deviceListSchema, deviceListSignedBytes, MiB } from "../formats.js";
+import { canonicalBase64, sha256 } from "../crypto.js";
+import { type Blob, blobSchema, type ChainHead, type DeviceList, deviceListSchema, deviceListSignedBytes, MiB, vaultLinkSignedBytes } from "../formats.js";
 import { Purpose, verifySigned } from "../signatures.js";
 
 /** What one read returns at most, in bytes (always at least one version). */
 const readBytes = 8 * MiB;
 
+type Table = "vault_versions" | "device_lists";
+
+/** What the server checks of a version of either chain. */
 interface Link {
   accountID: string;
   version: number;
   previousHash: string;
-  keyEpoch: number;
+  epoch: number;
+  signerID: string;
   signature: string;
+  signedBytes: Buffer;
+  /** Where the other chain stood when this was written. */
+  other: ChainHead;
 }
 
 interface Chain {
-  table: "vault_versions" | "device_lists";
+  table: Table;
   path: string;
   field: string;
-  schema: z.ZodType<Link>;
-  /** The device that signed it. */
-  signer: (item: Link) => string;
-  signedBytes: (item: Link) => Buffer;
+  schema: z.ZodType<Blob | DeviceList>;
+  link: (item: never) => Link;
   purpose: string;
   bodyLimit: number;
-  /** The highest epoch it may be at, given its head's and the device list's. */
-  maximumEpoch: (head: number, listEpoch: number) => number;
+  /** The chain its versions name the head of, and what to call it in an answer. */
+  other: { table: Table; name: "list" | "vault" };
 }
 
 const chains: Chain[] = [
   {
-    table: "vault_versions", path: "/vault", field: "blob", schema: blobSchema as never, signer: (item) => (item as unknown as { deviceID: string }).deviceID,
-    signedBytes: (item) => blobSignedBytes(item as never), purpose: Purpose.blob, bodyLimit: 48 * MiB,
-    // Never under a key newer than the device list's: that is where an epoch starts.
-    maximumEpoch: (_head, listEpoch) => listEpoch,
+    table: "vault_versions", path: "/vault", field: "blob", schema: blobSchema, purpose: Purpose.blob, bodyLimit: 48 * MiB,
+    link: ({ link }: Blob) => ({ ...link, epoch: link.list.epoch, signerID: link.deviceID, signedBytes: vaultLinkSignedBytes(link), other: link.list }),
+    other: { table: "device_lists", name: "list" },
   },
   {
-    table: "device_lists", path: "/devices", field: "list", schema: deviceListSchema as never, signer: (item) => (item as unknown as { signerID: string }).signerID,
-    signedBytes: (item) => deviceListSignedBytes(item as never), purpose: Purpose.deviceList, bodyLimit: 2 * MiB,
-    // One step at a time, as KeysCore reads it.
-    maximumEpoch: (head) => head + 1,
+    table: "device_lists", path: "/devices", field: "list", schema: deviceListSchema, purpose: Purpose.deviceList, bodyLimit: 2 * MiB,
+    link: (list: DeviceList) => ({ ...list, epoch: list.keyEpoch, signedBytes: deviceListSignedBytes(list), other: list.vault }),
+    other: { table: "vault_versions", name: "vault" },
   },
 ];
 
 /**
  * The vault's versions and the device list, each a chain: a version is taken only if it is the
- * next one (its number one up, naming the hash of the one before, at an epoch no lower and not
- * out of reach), signed by the device whose session sends it with the key it proved at sign-in.
- * Two devices writing at once can't both win: the second is told the head and merges. Devices
- * check all of this again themselves; the server keeps it honest for them and keeps anyone with
- * only a session token from writing.
+ * next one (its number one up, naming the hash of the one before) and names where the other chain
+ * stands, so the two have one order; at its list's epoch for the vault, at the same epoch or the
+ * next for a list; and signed by the device whose session sends it with the key it proved at
+ * sign-in. Two devices writing at once can't both win: the second is told both heads, reads what
+ * it missed and writes again. Devices check all of this again themselves; the server keeps it
+ * honest for them and keeps anyone with only a session token from writing.
  */
 export async function chainRoutes(app: FastifyInstance, ctx: Context): Promise<void> {
   for (const chain of chains) {
@@ -80,32 +84,34 @@ export async function chainRoutes(app: FastifyInstance, ctx: Context): Promise<v
 
     app.post(chain.path, { bodyLimit: chain.bodyLimit }, async (request) => {
       const session = requireSession(request);
-      const item = parse(z.object({ [chain.field]: chain.schema }), request.body)[chain.field] as Link;
-      if (item.accountID.toLowerCase() !== session.accountID) throw new Refusal(400, "otherAccount");
-      const signedBytes = chain.signedBytes(item);
-      if (chain.signer(item).toLowerCase() !== session.deviceID || !verifySigned(chain.purpose, signedBytes, canonicalBase64(item.signature)!, session.signingKey)) {
+      const item = parse(z.object({ [chain.field]: chain.schema }), request.body)[chain.field];
+      const link = chain.link(item as never);
+      if (link.accountID.toLowerCase() !== session.accountID) throw new Refusal(400, "otherAccount");
+      if (link.signerID.toLowerCase() !== session.deviceID || !verifySigned(chain.purpose, link.signedBytes, canonicalBase64(link.signature)!, session.signingKey)) {
         throw new Refusal(403, "notSignedByThisDevice");
       }
-      const hash = sha256(signedBytes);
+      const hash = sha256(link.signedBytes);
       const text = JSON.stringify(item);
       return ctx.db.transaction(async (db) => {
         await db.query("SELECT id FROM accounts WHERE id = $1 FOR UPDATE", [session.accountID]);
         const head = await headOf(db, chain.table, session.accountID);
-        const listEpoch = chain.table === "device_lists" ? head.epoch : (await headOf(db, "device_lists", session.accountID)).epoch;
-        const follows = item.version === head.version + 1 && sameBytes(canonicalBase64(item.previousHash)!, Buffer.from(head.hash, "base64"))
-          && item.keyEpoch >= head.epoch && item.keyEpoch <= chain.maximumEpoch(head.epoch, listEpoch);
-        if (!follows) throw new Refusal(409, "notNext", { head });
+        const other = await headOf(db, chain.other.table, session.accountID);
+        const follows = link.version === head.version + 1 && link.previousHash === head.hash
+          && link.other.version === other.version && link.other.hash === other.hash && link.other.epoch === other.epoch
+          // (A vault version's is the list's, which only goes up.) One step at a time, as KeysCore reads it.
+          && link.epoch >= head.epoch && (chain.table === "vault_versions" || link.epoch <= head.epoch + 1);
+        if (!follows) throw new Refusal(409, "notNext", { head, [chain.other.name]: other });
         // (The head goes too once this one replaces it; refused, the transaction puts it all back.)
-        if (chain.table === "vault_versions") await pruneVault(db, session.accountID, item.version);
+        if (chain.table === "vault_versions") await pruneVault(db, session.accountID, link.version);
         await checkQuota(db, ctx, session.accountID, text.length);
         await db.query(`INSERT INTO ${chain.table} (account_id, version, hash, key_epoch, size, body) VALUES ($1, $2, $3, $4, $5, $6)`, [
-          session.accountID, item.version, hash, item.keyEpoch, text.length, text,
+          session.accountID, link.version, hash, link.epoch, text.length, text,
         ]);
         // The device that wrote it holds it.
         if (chain.table === "vault_versions") {
-          await db.query("UPDATE devices SET vault_seen = $3 WHERE account_id = $1 AND device_id = $2", [session.accountID, session.deviceID, item.version]);
+          await db.query("UPDATE devices SET vault_seen = $3 WHERE account_id = $1 AND device_id = $2", [session.accountID, session.deviceID, link.version]);
         }
-        return { head: { version: item.version, hash: hash.toString("base64"), epoch: item.keyEpoch } };
+        return { head: { version: link.version, hash: hash.toString("base64"), epoch: link.epoch } };
       });
     });
   }
@@ -128,7 +134,7 @@ export async function pruneVault(db: Db, accountID: string, headVersion: number)
  * Where a chain stands. The order names the table's column: a bare `version` would be the text
  * selected here, which puts 9 after 10 and would stop every chain at its tenth version.
  */
-export async function headOf(db: Db, table: "vault_versions" | "device_lists", accountID: string): Promise<{ version: number; hash: string; epoch: number }> {
+export async function headOf(db: Db, table: Table, accountID: string): Promise<ChainHead> {
   const [row] = await db.query<{ version: string; hash: unknown; key_epoch: string }>(
     `SELECT version::text, hash, key_epoch::text FROM ${table} WHERE account_id = $1 ORDER BY ${table}.version DESC LIMIT 1`,
     [accountID],

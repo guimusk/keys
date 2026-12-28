@@ -1,4 +1,4 @@
-import type { Blob, Delivery, DeviceList, Envelope } from "../src/formats.js";
+import type { ChainHead, Delivery, DeviceList, Envelope, VaultLink } from "../src/formats.js";
 
 /**
  * Opens what KeysCore seals with WebCrypto alone, as a browser would: the proof that the formats
@@ -45,9 +45,8 @@ export async function passkeyKey(prfOutput: Buffer, envelope: Envelope): Promise
 
 /** `KeyDelivery`: the key both sides agree on, and what the delivery is bound to. */
 export async function deliveryKey(delivery: Delivery, recipientKey: Buffer): Promise<{ key: CryptoKey; bound: Buffer }> {
-  const { version, hash, epoch } = delivery.list;
   const ids = [delivery.accountID, delivery.recipientID, delivery.senderID].map((id) => id.toLowerCase());
-  const bound = Buffer.concat([utf8([delivery.format, ...ids, version, hash, epoch, ""].join("|")), base64(delivery.ephemeralKey)]);
+  const bound = Buffer.concat([utf8([delivery.format, ...ids, headText(delivery.list), ""].join("|")), base64(delivery.ephemeralKey)]);
   const curve = { name: "ECDH", namedCurve: "P-256" };
   // PKCS #8 is the only way in for a private scalar without its public half.
   const pkcs8 = Buffer.concat([Buffer.from("3041020100301306072a8648ce3d020106082a8648ce3d030107042730250201010420", "hex"), recipientKey]);
@@ -65,11 +64,13 @@ export function envelopeHeader(envelope: Envelope): Buffer {
   return utf8([envelope.format, envelope.accountID.toLowerCase(), envelope.keyEpoch, ...way].join("|"));
 }
 
-export const blobHeader = (blob: Blob): Buffer =>
-  utf8([blob.format, blob.accountID.toLowerCase(), blob.version, blob.previousHash, blob.keyEpoch, blob.deviceID.toLowerCase(), blob.createdAtMillis].join("|"));
+const headText = ({ version, hash, epoch }: ChainHead): string => [version, hash, epoch].join("|");
+
+export const linkHeader = (link: VaultLink): Buffer =>
+  utf8([link.format, link.accountID.toLowerCase(), link.version, link.previousHash, headText(link.list), link.deviceID.toLowerCase(), link.createdAtMillis].join("|"));
 
 export const listHeader = (list: DeviceList): Buffer =>
-  utf8([list.format, list.accountID.toLowerCase(), list.version, list.previousHash, list.keyEpoch, list.signerID.toLowerCase()].join("|"));
+  utf8([list.format, list.accountID.toLowerCase(), list.version, list.previousHash, list.keyEpoch, headText(list.vault), list.signerID.toLowerCase()].join("|"));
 
 /** `CloudBlob.unpad`: the length (8 bytes, big-endian), the contents, zeros. */
 export const unpad = (padded: Buffer): Buffer => padded.subarray(8, 8 + Number(padded.readBigUInt64BE(0)));

@@ -63,7 +63,9 @@ describe("signing up", () => {
   it("needs the first device list, signed by the device signing up", async () => {
     expect((await finish((payload, start) => { payload.deviceList = deviceList(start.accountID, new TestDevice()).list; })).statusCode).toBe(400);
     expect((await finish((payload, start, device) => { payload.deviceList = deviceList(start.accountID, device, 2).list; })).statusCode).toBe(400);
-    expect((await finish((payload, start, device) => { payload.deviceList = deviceList(start.accountID, new TestDevice(), 1, undefined, 1, device.id).list; })).statusCode).toBe(400);
+    expect((await finish((payload, start, device) => { payload.deviceList = deviceList(start.accountID, new TestDevice(), 1, undefined, 1, { signerID: device.id }).list; })).statusCode).toBe(400);
+    // The first list comes before any version of the vault.
+    expect((await finish((payload, start, device) => { payload.deviceList = deviceList(start.accountID, device, 1, undefined, 1, { vault: { version: 1, hash: b64(32, 1), epoch: 1 } }).list; })).statusCode).toBe(400);
   });
 
   it("expires after half an hour", async () => {

@@ -59,7 +59,7 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
     checkEnvelopes(body.envelopes, body.accountID, serverSalt, 1);
     const list = body.deviceList;
     const firstList = list.accountID.toLowerCase() === body.accountID && list.version === 1 && list.keyEpoch === 1
-      && canonicalBase64(list.previousHash)!.every((byte) => byte === 0) && list.signerID.toLowerCase() === device.deviceID
+      && list.vault.version === 0 && list.vault.epoch === 0 && [list.previousHash, list.vault.hash].every((hash) => canonicalBase64(hash)!.every((byte) => byte === 0)) && list.signerID.toLowerCase() === device.deviceID
       && verifySigned(Purpose.deviceList, deviceListSignedBytes(list), canonicalBase64(list.signature)!, device.signingKey);
     if (!firstList) throw new Refusal(400, "badRequest");
 
@@ -117,7 +117,8 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
       );
       if (known && !(known.device_id === device.deviceID && sameBytes(bytes(known.signing_key), device.signingKey))) throw new Refusal(409, "deviceKeyChanged");
       if (!known) {
-        // A new device reads the head first (trusted on first sight), so it needs nothing older.
+        // A new device holds back nothing older than the head. (It checks the head against the
+        // version its list names; the headers between them are still to be kept: ADR 1.)
         const added = await db.query(
           `INSERT INTO devices (account_id, device_id, signing_key, vault_seen)
            VALUES ($1, $2, $3, GREATEST(COALESCE((SELECT max(version) FROM vault_versions WHERE account_id = $1), 0) - 1, 0))
