@@ -29,8 +29,9 @@ struct CloudBlobTests {
         #expect(blobChain(.skipsAhead) == "missingVersions")
     }
 
-    @Test func aRetiredKeyEpochIsRefused() {
+    @Test func onlyTheEpochHeldOpens() {
         #expect(blobChain(.oldEpoch) == "rolledBack")
+        #expect(blobChain(.laterEpoch) == "cannotOpen")
     }
 
     @Test func eachVersionNamesTheDeviceListInForce() {

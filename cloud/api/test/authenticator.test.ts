@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Purpose } from "../src/signatures.js";
-import { type Account, advance, b64, blob, codeFor, deviceList, envelopes, type Harness, harness, kitProof, logIn, newAuthenticator, rotate, rotation, signUp, start, TestDevice, TestKit } from "./helpers.js";
+import { type Account, advance, b64, blob, codeFor, deviceList, envelopes, fillUp, type Harness, harness, kitProof, logIn, newAuthenticator, rotate, rotation, signUp, start, TestDevice, TestKit } from "./helpers.js";
 
 let h: Harness;
 let account: Account;
@@ -241,18 +241,13 @@ describe("a code of the authenticator just replaced", () => {
 describe("whoever lost every device and the authenticator", () => {
   it("gets back in with the sheet and the password, and removes what was lost, even with the account full", async () => {
     await h.close();
-    h = await harness({ quotaBytes: 1024 * 1024 });
+    const quotaBytes = 1024 * 1024;
+    h = await harness({ quotaBytes });
     account = await signUp(h);
     advance(h, 30);
     const behind = new TestDevice();
     await logIn(h, account, behind);
-    let vault = start;
-    for (const size of [200 * 1024, 20 * 1024, 2 * 1024, 200, 1]) {
-      for (let error: string | undefined; !error;) {
-        const { head, error: refused } = (await h.app.inject({ method: "POST", url: "/v1/vault", headers: account.auth, payload: { blob: blob(account, vault.version + 1, vault.hash, { size }).blob } })).json();
-        [vault, error] = [head ?? vault, refused];
-      }
-    }
+    const vault = await fillUp(h, account, start, quotaBytes);
     advance(h, 3600);
 
     const mac = new TestDevice(), made = newAuthenticator(h, account);

@@ -79,9 +79,10 @@ public struct KeyRotation: Codable, Equatable, Sendable {
     /// from what it holds, which must be the newest there is (the server refuses it otherwise:
     /// read what's missing and make it again), unless it is to go around what came after, which no
     /// device takes. `adding` is the kit's list that put `device` in `held.list`, if it isn't on the
-    /// server yet. `contents` is the vault as of `held.vault`; the
-    /// password is the current one, and its salt and rounds the account's. Returns what this
-    /// device holds once the server has taken it, and not before.
+    /// server yet. `contents` is the vault as of `held.vault`, or
+    /// as it was before the device removed spoiled it (`AccountState.open`). The password is the
+    /// current one, and its salt and rounds the account's. Returns what this device holds once the
+    /// server has taken it, and not before.
     public static func make(removing gone: Set<UUID> = [], adding: DeviceList? = nil, from held: AccountState, vault contents: Data, password: String, serverSalt: Data, iterations: Int, sheet: RecoverySheet, device: DeviceSigner, at date: Date = Date()) throws -> (rotation: KeyRotation, held: AccountState) {
         let accountID = held.accountID, before = held.list.contents
         let staying = before.devices.filter { !gone.contains($0.deviceID) }

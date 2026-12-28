@@ -218,8 +218,13 @@ public struct CloudBlob: Codable, Equatable, Sendable {
     /// the link says, under exactly the key held (an older epoch is a retired key: refused).
     public func open(with vaultKey: VaultKey, accountID expected: UUID, lists: [DeviceList.State], after known: ChainHead) throws -> Data {
         try link.verify(accountID: expected, lists: lists, after: known)
-        guard Data(SHA256.hash(data: sealed)) == link.sealedHash else { throw KeysCore.Failure.untrustedSignature }
         if link.list.epoch < vaultKey.epoch { throw KeysCore.Failure.rolledBack }
+        return try contents(with: vaultKey)
+    }
+
+    /// What is sealed, once the link is known to be good: as the link says, under exactly its key.
+    fileprivate func contents(with vaultKey: VaultKey) throws -> Data {
+        guard Data(SHA256.hash(data: sealed)) == link.sealedHash else { throw KeysCore.Failure.untrustedSignature }
         guard link.list.epoch == vaultKey.epoch else { throw KeysCore.Failure.cannotOpen }
         do {
             return try Self.unpad(CloudSeal.open(sealed, using: vaultKey.key, authenticating: link.header))
@@ -243,6 +248,32 @@ public struct CloudBlob: Codable, Equatable, Sendable {
         guard length <= UInt64(padded.count - 8) else { throw KeysCore.Failure.cannotOpen }
         // A copy, so its indices start at 0 like any other Data.
         return Data(padded.dropFirst(8).prefix(Int(length)))
+    }
+}
+
+extension AccountState {
+    /// The contents of an earlier version of the vault, to bring back what was in it: the server
+    /// keeps some for a while, for when a device in the wrong hands empties the vault, or writes
+    /// something that doesn't open. To bring it back is to write it again as the next version, or in
+    /// the rotation that removes that device (`KeyRotation.make`).
+    ///
+    /// `later` is the links of every version after it, up to the one this device holds. Each names
+    /// the hash of the one before, so the one held, already accepted, answers for all of them. What
+    /// comes back is what was in the vault then, whoever has left since and however many times the
+    /// key changed: the newest device list has the keys from before.
+    public func open(_ earlier: CloudBlob, before later: [VaultLink]) throws -> Data {
+        guard earlier.link.format == CloudBlob.format else { throw KeysCore.Failure.unknownFormat }
+        guard earlier.link.accountID == accountID else { throw KeysCore.Failure.cannotOpen }
+        guard earlier.head.version <= vault.version, vault.version - earlier.head.version == UInt64(later.count) else { throw KeysCore.Failure.missingVersions }
+        var hash = vault.hash
+        for link in later.reversed() {
+            guard link.head.hash == hash else { throw KeysCore.Failure.forked }
+            hash = link.previousHash
+        }
+        guard earlier.head.hash == hash else { throw KeysCore.Failure.forked }
+        let epoch = earlier.link.list.epoch
+        guard let key = epoch == vaultKey.epoch ? vaultKey : list.contents.retiredKey(epoch: epoch) else { throw KeysCore.Failure.cannotOpen }
+        return try earlier.contents(with: key)
     }
 }
 

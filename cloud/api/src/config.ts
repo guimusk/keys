@@ -17,7 +17,11 @@ export interface Config {
    * limits key on the address this leaves, so it must not count a hop a client controls.
    */
   trustProxyHops: number;
-  /** What one account may store in all (versions, device lists, deliveries), in bytes. */
+  /**
+   * What one account may store, in bytes: the vault, with its history in what is left, and the
+   * lists, links and deliveries since the last change of keys. Below some 200 MiB, the largest
+   * vault leaves the history less than its half.
+   */
   quotaBytes: number;
   /** scrypt's cost for login secrets, as log2(N): 16 (64 MiB) in production; tests use less. */
   loginHashCost: number;

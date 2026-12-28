@@ -7,6 +7,7 @@ beforeEach(async () => { h = await harness(); account = await signUp(h); });
 afterEach(async () => { await h.close(); });
 
 const postBlob = (item: unknown, auth = account.auth) => h.app.inject({ method: "POST", url: "/v1/vault", headers: auth, payload: { blob: item } });
+const read = async (url: string, auth = account.auth) => (await h.app.inject({ method: "GET", url, headers: auth })).json();
 const postList = (item: unknown, auth = account.auth) => h.app.inject({ method: "POST", url: "/v1/devices", headers: auth, payload: { list: item } });
 
 describe("a device list's size", () => {
@@ -31,9 +32,11 @@ describe("the vault's versions", () => {
     expect((await postBlob(v1.blob)).json()).toEqual({ head: { version: 1, hash: v1.hash, epoch: 1 } });
     const v2 = blob(account, 2, v1.hash);
     expect((await postBlob(v2.blob)).statusCode).toBe(200);
-    const read = (await h.app.inject({ method: "GET", url: "/v1/vault?after=1", headers: account.auth })).json();
-    expect(read.head).toEqual({ version: 2, hash: v2.hash, epoch: 1 });
-    expect(read.blobs).toEqual([v2.blob]);
+    expect(await read("/v1/vault?after=1")).toEqual({ head: { version: 2, hash: v2.hash, epoch: 1 }, links: [v2.blob.link], kept: [2] });
+    expect(await read("/v1/vault")).toMatchObject({ links: [v1.blob.link, v2.blob.link], kept: [1, 2] });
+    for (const { blob: item } of [v1, v2]) expect(await read(`/v1/vault/${item.link.version}`)).toEqual({ blob: item });
+    for (const version of ["3", "9007199254740991"]) expect(await read(`/v1/vault/${version}`)).toEqual({ error: "notKept" });
+    for (const version of ["0", "-1", "1.5", "head", "9007199254740992"]) expect(await read(`/v1/vault/${version}`)).toEqual({ error: "badRequest" });
   });
 
   it("refuse a second writer, a fork or a gap, and say where both chains are", async () => {
@@ -90,8 +93,9 @@ describe("the vault's versions", () => {
     const other = await signUp(h, "other@example.com");
     expect((await postBlob(blob(account, 1, zeros, { signer: other.device }).blob, other.auth)).json().error).toBe("otherAccount");
     await postBlob(blob(account, 1, zeros).blob);
-    expect((await h.app.inject({ method: "GET", url: "/v1/vault", headers: other.auth })).json().blobs).toEqual([]);
-    expect((await h.app.inject({ method: "GET", url: "/v1/vault" })).statusCode).toBe(401);
+    expect(await read("/v1/vault", other.auth)).toMatchObject({ links: [], kept: [] });
+    expect(await read("/v1/vault/1", other.auth)).toEqual({ error: "notKept" });
+    for (const url of ["/v1/vault", "/v1/vault/1"]) expect((await h.app.inject({ method: "GET", url })).statusCode).toBe(401);
   });
 
   it("must be well formed", async () => {
@@ -110,60 +114,6 @@ describe("the vault's versions", () => {
     }
   });
 
-  it("fit the account's quota", async () => {
-    const small = await harness({ quotaBytes: 3 * 1024 * 1024 });
-    const owner = await signUp(small);
-    // A second device that hasn't read anything yet keeps every version.
-    const phone = new TestDevice();
-    advance(small, 30);
-    const phoneAuth = { authorization: `Bearer ${(await logIn(small, owner, phone)).json().token}` };
-    let previous = zeros;
-    for (let version = 1; version <= 3; version++) {
-      const item = blob(owner, version, previous, { size: 700 * 1024 });
-      const response = await small.app.inject({ method: "POST", url: "/v1/vault", headers: owner.auth, payload: { blob: item.blob } });
-      expect(response.statusCode).toBe(200);
-      previous = item.hash;
-    }
-    const tooMuch = blob(owner, 4, previous, { size: 900 * 1024 }).blob;
-    expect((await small.app.inject({ method: "POST", url: "/v1/vault", headers: owner.auth, payload: { blob: tooMuch } })).json().error).toBe("quotaReached");
-    // Once the phone has caught up, the versions it went past make room.
-    await small.app.inject({ method: "GET", url: "/v1/vault?after=3", headers: phoneAuth });
-    expect((await small.app.inject({ method: "POST", url: "/v1/vault", headers: owner.auth, payload: { blob: tooMuch } })).statusCode).toBe(200);
-    await small.close();
-  });
-
-  it("go once every device holds a later one, never the head", async () => {
-    const phone = new TestDevice();
-    advance(h, 30);
-    const phoneAuth = { authorization: `Bearer ${(await logIn(h, account, phone)).json().token}` };
-    const kept = async () => (await h.db.query<{ version: string }>("SELECT version::text FROM vault_versions ORDER BY vault_versions.version")).map((row) => Number(row.version));
-    const write = async (version: number, previous: string) => {
-      const item = blob(account, version, previous);
-      expect((await postBlob(item.blob)).statusCode).toBe(200);
-      return item.hash;
-    };
-    let previous = zeros;
-    for (let version = 1; version <= 3; version++) previous = await write(version, previous);
-    expect(await kept()).toEqual([1, 2, 3]);
-    // The phone holds 2, which stays: a rotation may have to go back to it.
-    await h.app.inject({ method: "GET", url: "/v1/vault?after=2", headers: phoneAuth });
-    previous = await write(4, previous);
-    expect(await kept()).toEqual([2, 3, 4]);
-    // A device can't claim more than there is.
-    await h.app.inject({ method: "GET", url: "/v1/vault?after=99", headers: phoneAuth });
-    expect(await h.db.query("SELECT vault_seen::text AS seen FROM devices WHERE device_id = $1", [phone.id])).toEqual([{ seen: "4" }]);
-    previous = await write(5, previous);
-    expect(await kept()).toEqual([4, 5]);
-    // Behind again, the phone keeps what it hasn't read.
-    previous = await write(6, previous);
-    previous = await write(7, previous);
-    expect(await kept()).toEqual([4, 5, 6, 7]);
-    // Removed, a device holds nothing back; the head always stays.
-    expect((await h.app.inject({ method: "POST", url: `/v1/devices/${phone.id}/remove`, headers: account.auth, payload: confirmation(h, account) })).statusCode).toBe(200);
-    await write(8, previous);
-    expect(await kept()).toEqual([7, 8]);
-  });
-
   it("go on past any number of digits, and a device far behind walks them all", async () => {
     const phone = new TestDevice();
     advance(h, 30);
@@ -179,35 +129,32 @@ describe("the vault's versions", () => {
     let held = { version: 0, hash: zeros };
     for (let reads = 0; held.version < 120; reads++) {
       expect(reads).toBeLessThan(20);
-      const read = (await h.app.inject({ method: "GET", url: `/v1/vault?after=${held.version}`, headers: phoneAuth })).json();
-      expect(read.head).toEqual({ version: 120, hash: hashes[119], epoch: 1 });
-      for (const item of read.blobs) {
-        expect(item.link).toMatchObject({ version: held.version + 1, previousHash: held.hash });
-        held = { version: item.link.version, hash: hashes[item.link.version - 1]! };
+      const page = await read(`/v1/vault?after=${held.version}&limit=50`, phoneAuth);
+      expect(page.head).toEqual({ version: 120, hash: hashes[119], epoch: 1 });
+      for (const link of page.links) {
+        expect(link).toMatchObject({ version: held.version + 1, previousHash: held.hash });
+        held = { version: link.version, hash: hashes[link.version - 1]! };
       }
     }
-  });
-
-  it("are read a few megabytes at a time, never past the cap", async () => {
-    const roomy = await harness({ quotaBytes: 64 * 1024 * 1024 });
-    const owner = await signUp(roomy);
-    const phone = new TestDevice();
-    advance(roomy, 30);
-    await logIn(roomy, owner, phone);
-    let previous = zeros;
-    for (let version = 1; version <= 3; version++) {
-      const item = blob(owner, version, previous, { size: 2 * 1024 * 1024 });
-      expect((await roomy.app.inject({ method: "POST", url: "/v1/vault", headers: owner.auth, payload: { blob: item.blob } })).statusCode).toBe(200);
-      previous = item.hash;
-    }
-    // About 2.8 MB each as JSON: two fit in 8 MiB, the third would pass it.
-    const read = (await roomy.app.inject({ method: "GET", url: "/v1/vault", headers: owner.auth })).json();
-    expect(read.blobs.map((item: { link: { version: number } }) => item.link.version)).toEqual([1, 2]);
-    await roomy.close();
+    // Links are small, so it needn't stop that often: a thousand at a time, and no more.
+    expect((await read("/v1/vault", phoneAuth)).links).toHaveLength(120);
+    expect(await read("/v1/vault?limit=1000", phoneAuth)).toMatchObject({ head: { version: 120 } });
+    expect(await read("/v1/vault?limit=1001", phoneAuth)).toEqual({ error: "badRequest" });
   });
 });
 
 describe("the device list", () => {
+  it("is read a few megabytes at a time, never past the cap", async () => {
+    let head = account.list;
+    for (let version = 2; version <= 7; version++) {
+      head = (await postList(deviceList(account.accountID, account.device, version, head.hash, 1, { kit: account.kit.record, size: 1024 * 1024 }).list)).json().head;
+    }
+    // About 1.4 MB each as JSON: five fit in 8 MiB after the small first one, the next would pass it.
+    const versions = async (after: number) => (await read(`/v1/devices?after=${after}`)).lists.map((list: { version: number }) => list.version);
+    expect(await versions(0)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(await versions(6)).toEqual([7]);
+  });
+
   it("starts with the one written at sign-up, and stays at its epoch: only a rotation raises it", async () => {
     const read = (await h.app.inject({ method: "GET", url: "/v1/devices", headers: account.auth })).json();
     expect(read.head.version).toBe(1);
@@ -233,6 +180,7 @@ describe("the device list", () => {
       const added = { version, hash: next.hash, epoch: version / 2 };
       expect((await postList(next.list)).json()).toEqual({ head: added });
       const rotated = rotation(account, { list: added, vault });
+      advance(h, 3 * 3600);
       expect((await rotate(h, account, rotated.rotation)).json()).toEqual({ list: { version: version + 1, hash: rotated.list.hash, epoch: version / 2 + 1 }, vault: rotated.vault, removed: [] });
       ({ list, vault } = rotated);
       kit = rotated.rotation.list.kit;

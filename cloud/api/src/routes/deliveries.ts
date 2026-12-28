@@ -5,7 +5,7 @@ import type { Db } from "../db.js";
 import { type ChainHead, type Delivery, deliverySignedBytes, loginProofSchema, uuidString } from "../formats.js";
 import { Purpose, verifySigned } from "../signatures.js";
 import { checkProof } from "./account.js";
-import { checkQuota, extraRoom, listChain, pageQuery, readPage } from "./chains.js";
+import { extraRoom, makeRoom, pageQuery, readLists } from "./chains.js";
 
 /**
  * The keys a rotation sent each device that stays (`rotation.ts`), sealed for it alone: the server
@@ -23,7 +23,7 @@ export async function deliveryRoutes(app: FastifyInstance, ctx: Context): Promis
     const [known] = await ctx.db.query("SELECT 1 FROM devices WHERE account_id = $1 AND device_id = $2 AND signing_key = $3", [accountID, deviceID, signingKey]);
     if (!known) throw new Refusal(401, "loginFailed");
     const [row] = await ctx.db.query<{ body: string }>("SELECT body FROM deliveries WHERE account_id = $1 AND recipient_id = $2", [accountID, deviceID]);
-    return { delivery: row ? JSON.parse(row.body) : null, ...(await readPage(ctx.db, listChain, accountID, query)) };
+    return { delivery: row ? JSON.parse(row.body) : null, ...(await readLists(ctx.db, accountID, query)) };
   });
 }
 
@@ -46,11 +46,11 @@ export function recipientsOf(deliveries: Delivery[], session: Session, list: Cha
 /** Puts `deliveries` in place of the last rotation's: a device needs only the newest keys, which open the earlier ones. */
 export async function replaceDeliveries(db: Db, ctx: Context, accountID: string, deliveries: Delivery[]): Promise<void> {
   await db.query("DELETE FROM deliveries WHERE account_id = $1", [accountID]);
-  const bodies = deliveries.map((delivery) => JSON.stringify(delivery));
-  await checkQuota(db, ctx, accountID, bodies.reduce((total, text) => total + text.length, 0), extraRoom.rotation);
-  for (const [i, text] of bodies.entries()) {
+  for (const delivery of deliveries) {
+    const text = JSON.stringify(delivery);
     await db.query("INSERT INTO deliveries (account_id, recipient_id, size, body, created_at) VALUES ($1, $2, $3, $4, $5)", [
-      accountID, deliveries[i]!.recipientID.toLowerCase(), text.length, text, ctx.now(),
+      accountID, delivery.recipientID.toLowerCase(), text.length, text, ctx.now(),
     ]);
   }
+  await makeRoom(db, ctx, accountID, extraRoom.rotation);
 }

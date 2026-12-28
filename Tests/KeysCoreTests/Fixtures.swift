@@ -37,7 +37,7 @@ func describe(_ body: () throws -> String) -> String {
 enum BlobChange {
     case none, sealedByte, sealedSwapped, version, otherAccount, untrustedDevice, otherKey
     case olderThanKnown, sameVersionOtherContent, sameVersionSameContent, skipsAhead, wrongParent
-    case oldEpoch, hugeDate, signedForAnotherPurpose
+    case oldEpoch, laterEpoch, hugeDate, signedForAnotherPurpose
 }
 
 /// A chain of versions 1 and 2; version 2 (or a variant of it) is opened by a device that holds
@@ -67,6 +67,7 @@ func blobChain(_ change: BlobChange) -> String {
         case .skipsAhead: known = .start
         case .wrongParent: v2 = try seal("fork", after: ChainHead(version: 1, hash: Data(repeating: 9, count: 32), epoch: 1))
         case .oldEpoch: openKey = try VaultKey(rawRepresentation: key.rawRepresentation, epoch: 2)
+        case .laterEpoch: openKey = try VaultKey(rawRepresentation: key.rawRepresentation, epoch: 0)
         case .hugeDate:
             var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(v2)) as! [String: Any]
             var link = json["link"] as! [String: Any]
