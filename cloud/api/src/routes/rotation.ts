@@ -1,14 +1,15 @@
 import type { FastifyInstance } from "fastify";
-import { z } from "zod";
 import { type Context, holdAccount, parse, Refusal, requireSession } from "../app.js";
-import { MiB, rotationSchema } from "../formats.js";
-import { newLogin, replaceEnvelopes, secondFactor } from "./account.js";
+import { confirmedRotationSchema, MiB } from "../formats.js";
+import { kitRotationStatement, Purpose } from "../signatures.js";
+import { holdPassed, kitFactor, newLogin, replaceEnvelopes, secondFactor } from "./account.js";
 import { append, checkNext, listChain, vaultChain } from "./chains.js";
 import { recipientsOf, replaceDeliveries } from "./deliveries.js";
 
 /**
  * A device removed, or the keys changed with nobody leaving (`KeyRotation`), in one write and with
- * the password and the authenticator again: the device list without who left, the vault under the
+ * the password and the authenticator again, or the recovery kit in force for whoever lost that
+ * (often with the phone being removed): the device list without who left, the vault under the
  * new key, the envelopes that open it, the new keys to each device that stays, and what signs in
  * from here on. All of it or none. A new key taken without the vault under it, or without a way to
  * reach it, would lock someone out, so no other route takes one.
@@ -25,10 +26,12 @@ export async function rotationRoutes(app: FastifyInstance, ctx: Context): Promis
     onRequest: async (request) => { requireSession(request); },
   }, async (request) => {
     const session = requireSession(request);
-    const { rotation, totpCode } = parse(z.object({ rotation: rotationSchema, totpCode: z.string() }), request.body);
+    const { rotation, totpCode, kit } = parse(confirmedRotationSchema, request.body);
     // Another device wrote first: said before the code is spent, so it serves for the next try.
     await checkNext(ctx.db, session.accountID, listChain, rotation.list);
-    await secondFactor(ctx, session.accountID, { loginSecret: rotation.loginSecret, totpCode });
+    const passed = kit
+      ? await kitFactor(ctx, session.accountID, { loginSecret: rotation.loginSecret, kit }, Purpose.kitRotation, kitRotationStatement(rotation, kit.timestamp))
+      : await secondFactor(ctx, session.accountID, { loginSecret: rotation.loginSecret, totpCode: totpCode! });
     const login = await newLogin(ctx, rotation.newLoginSecret);
 
     return ctx.db.transaction(async (db) => {
@@ -44,6 +47,8 @@ export async function rotationRoutes(app: FastifyInstance, ctx: Context): Promis
       const vault = await append(db, ctx, session, vaultChain, rotation.blob, true);
       await replaceEnvelopes(db, session.accountID, rotation.envelopes);
       await replaceDeliveries(db, ctx, session.accountID, rotation.deliveries);
+      // After the chains, so losing to another rotation still says where they stand.
+      await holdPassed(db, passed);
       await db.query("UPDATE accounts SET login_salt = $2, login_hash = $3 WHERE id = $1", [session.accountID, login.salt, login.hash]);
       return { list, vault, removed };
     });

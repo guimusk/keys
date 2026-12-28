@@ -26,15 +26,20 @@ private struct Vectors: Codable {
     struct BlobCase: Codable { var blob: CloudBlob; var hash: Data; var contents: String }
     struct ListCase: Codable { var list: DeviceList; var hash: Data; var contents: DeviceListContents }
     struct DeliveryCase: Codable { var delivery: KeyDelivery; var payload: KeyDelivery.Payload }
-    /// The third device removed, and what opens the account from there on.
+    /// The third device removed, confirmed by the recovery kit, and what opens the account from there on.
     struct RotationCase: Codable {
         var rotation: KeyRotation
+        var kit: KitProof
         var vaultKey: Data
         var secretKey: String
         var recoveryKey: String
         var contents: String
         var devices: DeviceListContents
     }
+
+    /// A new authenticator, set with the recovery kit before the removal. Its code is made up:
+    /// whoever sends it puts in the one its seed gives at the time.
+    struct AuthenticatorCase: Codable { var change: AuthenticatorChange; var uri: String }
 
     var note = "Written by KeysCore (KEYS_WRITE_VECTORS=1 scripts/test.sh --filter VectorTests), read by its tests and the API's. Every key here is a throwaway."
     var account: Account
@@ -43,6 +48,7 @@ private struct Vectors: Codable {
     var blobs: [BlobCase]
     var deviceLists: [ListCase]
     var deliveries: [DeliveryCase]
+    var authenticator: AuthenticatorCase
     var rotation: RotationCase
 }
 
@@ -52,7 +58,7 @@ let writingVectors = ProcessInfo.processInfo.environment["KEYS_WRITE_VECTORS"] !
 
 /// Writes the vectors anew: an account signing up on one Mac, the first version of its vault, a
 /// second device added, the keys sent to it, a second version, a third device added with the
-/// recovery kit, and that one removed.
+/// recovery kit, a new authenticator set with it, and the third device removed with it.
 func writeVectors() throws {
     let date = Date(timeIntervalSince1970: 1_798_329_600)
     let accountID = UUID(), vaultKey = VaultKey(), secretKey = AccountSecretKey(), recovery = RecoveryKey()
@@ -81,10 +87,12 @@ func writeVectors() throws {
     let removed = try KeyRotation.make(removing: [new.id], from: held, vault: Data(last.utf8), password: password, serverSalt: serverSalt, iterations: iterations, sheet: sheet, device: mac.signer, at: date.addingTimeInterval(120))
 
     let payload = KeyDelivery.Payload(secretKey: secretKey, vaultKey: vaultKey)
+    let loginSecret = try MasterPassword.derive(password, secretKey: secretKey, accountID: accountID, serverSalt: serverSalt, iterations: iterations).loginSecret
+    let authenticator = NewAuthenticator(), email = "pessoa@example.com"
     let vectors = Vectors(
         account: .init(
             accountID: accountID, password: password, secretKey: secretKey.text, serverSalt: serverSalt, iterations: iterations,
-            loginSecret: try MasterPassword.derive(password, secretKey: secretKey, accountID: accountID, serverSalt: serverSalt, iterations: iterations).loginSecret,
+            loginSecret: loginSecret,
             login: try LoginProof(signer: mac.signer, accountID: accountID, at: date)
         ),
         keys: .init(vaultKey: vaultKey.rawRepresentation, recoveryKey: recovery.text, prfOutput: prfOutput, recipientID: other.id, recipientAgreementKey: other.agreement.rawRepresentation),
@@ -99,7 +107,11 @@ func writeVectors() throws {
             delivery: try .seal(payload, to: other.id, agreementKey: other.agreement.publicKey.x963Representation, accountID: accountID, list: l2.head, from: mac.signer),
             payload: payload
         )],
-        rotation: .init(rotation: removed.rotation, vaultKey: removed.held.vaultKey.rawRepresentation, secretKey: sheet.secretKey.text, recoveryKey: sheet.recovery.text, contents: last, devices: removed.held.list.contents)
+        authenticator: .init(
+            change: try AuthenticatorChange(authenticator, email: email, loginSecret: loginSecret, newCode: "000000", recovery: recovery, accountID: accountID, at: date.addingTimeInterval(90)),
+            uri: authenticator.uri(email: email)
+        ),
+        rotation: .init(rotation: removed.rotation, kit: try recovery.confirm(removed.rotation, at: date.addingTimeInterval(90)), vaultKey: removed.held.vaultKey.rawRepresentation, secretKey: sheet.secretKey.text, recoveryKey: sheet.recovery.text, contents: last, devices: removed.held.list.contents)
     )
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -172,6 +184,10 @@ func vectorMismatches() -> [String] {
             guard let delivery = sent.deliveries.first(where: { $0.recipientID == all.keys.recipientID }), let sender = after.devices.managingKey(of: delivery.senderID) else { return false }
             let payload = try delivery.open(as: all.keys.recipientID, agreementKey: key, accountID: id, senderKey: sender)
             return payload.vaultKey == after.vaultKey && payload.secretKey == AccountSecretKey(after.secretKey)?.bytes && sent.deliveries.count == 2
+        }
+        check("what the kit confirms") {
+            let change = all.authenticator.change
+            return recovery.confirmed(sent, with: after.kit) && change.isConfirmed(by: recovery, accountID: id) && NewAuthenticator(seed: change.seed).uri(email: change.email) == all.authenticator.uri
         }
         if [all.envelopes.count, all.deviceLists.count, all.blobs.count, all.deliveries.count] != [3, 3, 2, 1] { mismatches.append("vectors missing") }
     } catch {

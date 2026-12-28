@@ -24,10 +24,10 @@ change is a `/3`, with a way to read `/2`.
 | Signatures cover the content's hash, not the content | A device that is far behind can check the chain without downloading every old vault | In |
 | Each vault version names the device list it was written under, and each list the newest vault version | Both chains have one order that everyone can check: a removed device can't add a version after it left, and the next version gives away a server that hides the removal | In |
 | The server keeps a version's signed header when its contents go | A device new or far behind always finds the chain whole | To do |
-| The device list names the recovery kit, and says what each device may do: the app, or later a browser | Whoever lost every Mac gets a new one trusted with the kit, which can do nothing else | In |
+| The device list names the recovery kit, and says what each device may do: the app, or later a browser | Whoever lost every Mac gets a new one trusted with the kit, and that is the only list it can sign | In |
 | Removing a device, the new key and the vault under it go in one write | A crash halfway locks nobody out | In |
 | A removal can go around a device list nobody can open | A trusted device in the wrong hands can add one, and would block its own removal | To do |
-| The recovery kit can confirm a removal, and set a new authenticator | The phone that was lost often had the authenticator | To do |
+| The recovery kit can confirm a removal, and set a new authenticator | The phone that was lost often had the authenticator | In |
 | A receipt signed by each device after a rotation | "Removed" is shown on the devices' word, not the server's | To do |
 | A lowest format accepted, which only goes up | A hostile server can't serve an older, weaker format | To do |
 
@@ -116,6 +116,34 @@ all:
   device's side could keep it there, going on with what the device writes. The honest devices then
   part from it for good, and the receipts are to give that away.
 
+## When the authenticator is lost
+
+The recovery kit stands in for its code in two things: confirming one removal, and setting a new
+authenticator. Whoever lost only the authenticator needs the second alone. Whoever lost every device
+sets a new authenticator, signs in on a new Mac, gets it trusted with the kit, and removes the rest.
+
+- **Never in place of the password.** The sheet has the account secret key and the recovery key, so
+  with the password it is now all it takes to get into the account, with no authenticator. That is
+  the price of not being locked out for good by a lost phone. The sheet without the password still
+  signs nobody in, and neither does the password alone.
+- **Passwords tried with the sheet are counted.** It leaves only the password to guess, so ten wrong
+  ones make the kit wait a quarter of an hour. Someone without the sheet can't cause that wait.
+- **The kit signs, and is never sent.** Each signature is for one thing, within five minutes: this
+  removal (its list, and what signs in after it) or this authenticator, for this account. No device
+  takes either for a list or a version.
+- **Only the kit in force counts,** the one the newest list names. A removal is confirmed by the
+  sheet the person already had, and from then on by the new one.
+- **The new authenticator proves itself first,** with a code. One set up wrong would shut its owner
+  out again.
+- **With the kit it takes no session.** Someone who lost everything is signed in nowhere, and signing
+  in takes the code they no longer have. Whoever still has the old authenticator can sign in, so its
+  code changes it only from there. Otherwise one code given away would be the whole account.
+- **The last one set stays.** A request that comes late, or again, doesn't put an older one back. The
+  order goes by the clock of the device where the kit signed, which may be five minutes off.
+- **It works on a full account.** Like a removal, the list that gets the new Mac trusted has room
+  kept for it. A thief could otherwise fill the account and shut its owner out.
+- **It signs nobody out.** A phone lost with the authenticator in it is still to be removed.
+
 ## What was weighed
 
 - **Keeping ChaCha20-Poly1305** with a JavaScript library in the browser. It works, but adds a
@@ -138,6 +166,11 @@ all:
   between that every device understands, and a Mac lost halfway leaves the account in one of them.
 - **Keeping the login secret when a device is removed.** The password didn't change, but the device
   knows the secret key: whoever has both, and a code, would sign in again.
+- **Printed one-time codes for a lost authenticator.** They would be one more thing to keep, and a
+  secret that travels to the server. The sheet is already there, and already able to sign.
+- **A wait of some days before the kit's new authenticator counts,** so the owner could stop someone
+  with the sheet and the password. It would leave a stolen phone in the account meanwhile, and
+  nothing tells the owner yet. To weigh again once the server can write to them.
 - **The kit as one more device in the list.** Each rule about devices would need its exception for
   the kit, and one forgotten would let a sheet of paper write the vault.
 

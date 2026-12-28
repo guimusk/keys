@@ -61,8 +61,9 @@ public struct DeviceRecord: Codable, Equatable, Hashable, Sendable {
 
 /// The recovery kit in use, as the device lists name it: who the printed recovery key is, once
 /// it signs. It is no device. It writes no version of the vault and sends no keys: all it can sign
-/// is a list that adds one device, so whoever lost every Mac gets a new one trusted, and every
-/// device sees that the kit was used.
+/// that a device takes is a list that adds one device, so whoever lost every Mac gets a new one
+/// trusted, and every device sees that the kit was used. To the server alone it can also stand in
+/// for a lost authenticator (`RecoveryKey.confirm`, `AuthenticatorChange`).
 ///
 /// The kit is replaced with the vault key, and only then: a kit lost or seen by a device removed
 /// neither opens nor signs what comes after, and the kit in hand opens the newest key or none (a

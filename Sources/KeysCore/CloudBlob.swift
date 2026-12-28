@@ -257,6 +257,9 @@ public struct DeviceSigner: Sendable {
         case keyDelivery = "keys-cloud/sign/key-delivery/1"
         /// Signing in: proves to the server that the device holds its key (`LoginProof`).
         case login = "keys-cloud/sign/login/1"
+        /// The recovery kit in place of an authenticator code (`KitConfirmation.swift`).
+        case kitRotation = "keys-cloud/sign/kit-rotation/1"
+        case authenticator = "keys-cloud/sign/authenticator/1"
     }
 
     public let deviceID: UUID

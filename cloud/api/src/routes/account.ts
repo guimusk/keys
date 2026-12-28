@@ -1,22 +1,25 @@
+import { createECDH } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { type Context, holdAccount, type Session, parse, Refusal, requireSession } from "../app.js";
 import { bytes, type Db } from "../db.js";
-import { canonicalBase64, hashLoginSecret, hmac, newID, newToken, normalizedEmail, random, sameBytes, sha256, uuidFrom } from "../crypto.js";
-import { deviceListHash, deviceListSchema, deviceListSignedBytes, type Envelope, envelopeMethod, envelopesSchema, type LoginProof, loginProofSchema, loginSecret, uuidString } from "../formats.js";
+import { canonicalBase64, hashLoginSecret, hmac, newID, newToken, random, sameBytes, sha256, uuidFrom } from "../crypto.js";
+import { deviceListHash, deviceListSchema, deviceListSignedBytes, email, type Envelope, envelopeMethod, envelopesSchema, type KitProof, type LoginProof, loginProofSchema, loginSecret, uuidString } from "../formats.js";
 import { loginStatement, Purpose, verifySigned } from "../signatures.js";
 import { totpURI, verifyTOTP } from "../totp.js";
+import { kitOf } from "./chains.js";
 
 /** Rounds of PBKDF2 a new account is given (KeysCore's `MasterPassword.iterations`). */
 export const iterations = 650_000;
-/** Authenticator codes tried after a right login secret, per window, before the account waits. */
-const maximumCodeAttempts = 10;
-const codeWindowMinutes = 15;
+/** Authenticator codes tried after a right login secret, and login secrets with the kit's word, per window, before the account waits. */
+const maximumTries = 10;
+const tryWindowMinutes = 15;
+/** Stands in for the kit of an email without an account, so checking takes the same work. */
+const nobodysKey = createECDH("prime256v1").generateKeys();
+const nobody = "00000000-0000-0000-0000-000000000000";
 /** How far a device's clock may be from the server's when it signs in. */
 const proofDriftSeconds = 300;
 
-/** An email, normalized: one "@", no control characters, at most 254 characters. */
-const email = z.string().max(254).transform(normalizedEmail).refine((text) => /^[^@\p{Cc}]+@[^@\p{Cc}]+$/u.test(text), "email");
 const uuid = uuidString.transform((text) => text.toLowerCase());
 /** The password and the authenticator again, for what can't be undone. */
 const confirmation = z.object({ loginSecret, totpCode: z.string() });
@@ -68,7 +71,7 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
         const taken = await db.query("SELECT 1 FROM accounts WHERE email = $1", [body.email]);
         if (taken.length > 0) throw new Refusal(409, "emailTaken");
         await db.query(
-          "INSERT INTO accounts (id, email, server_salt, iterations, login_salt, login_hash, totp_secret, totp_last_step, totp_window, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)",
+          "INSERT INTO accounts (id, email, server_salt, iterations, login_salt, login_hash, totp_secret, totp_last_step, totp_window, kit_window, kit_rotation_window, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $9, $9)",
           [body.accountID, body.email, serverSalt, iterations, login.salt, login.hash, ctx.totpBox.seal(seed, body.accountID), step, ctx.now()],
         );
         await db.query("INSERT INTO devices (account_id, device_id, signing_key) VALUES ($1, $2, $3)", [body.accountID, device.deviceID, device.signingKey]);
@@ -109,9 +112,8 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
     const passed = await secondFactor(ctx, accountID, body, body.email);
     const device = checkProof(ctx, body.device, accountID!);
     return ctx.db.transaction(async (db) => {
-      // Still what signs in: a device removed meanwhile (which replaces it) doesn't come back.
-      const [current] = await db.query<{ login_hash: unknown }>("SELECT login_hash FROM accounts WHERE id = $1 FOR UPDATE", [accountID]);
-      if (!current || !sameBytes(bytes(current.login_hash), passed)) throw new Refusal(401, "loginFailed");
+      // A device removed meanwhile, or whoever has an authenticator just replaced, doesn't come back.
+      await holdPassed(db, passed);
       const [known] = await db.query<{ device_id: string; signing_key: unknown }>(
         "SELECT device_id, signing_key FROM devices WHERE account_id = $1 AND (device_id = $2 OR signing_key = $3)",
         [accountID, device.deviceID, device.signingKey],
@@ -158,9 +160,10 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
   app.post("/sessions/:id/end", authLimit, async (request) => {
     const session = requireSession(request);
     const { id } = parse(z.object({ id: uuid }), request.params);
-    await secondFactor(ctx, session.accountID, parse(confirmation, request.body));
+    const passed = await secondFactor(ctx, session.accountID, parse(confirmation, request.body));
     await ctx.db.transaction(async (db) => {
       await holdAccount(db, session);
+      await holdPassed(db, passed);
       const removed = await db.query("DELETE FROM sessions WHERE id = $1 AND account_id = $2 RETURNING id", [id, session.accountID]);
       if (removed.length === 0) throw new Refusal(404, "notFound");
     });
@@ -175,9 +178,10 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
   app.post("/devices/:id/remove", authLimit, async (request) => {
     const session = requireSession(request);
     const { id } = parse(z.object({ id: uuid }), request.params);
-    await secondFactor(ctx, session.accountID, parse(confirmation, request.body));
+    const passed = await secondFactor(ctx, session.accountID, parse(confirmation, request.body));
     await ctx.db.transaction(async (db) => {
       await holdAccount(db, session);
+      await holdPassed(db, passed);
       const removed = await db.query("DELETE FROM devices WHERE account_id = $1 AND device_id = $2 RETURNING device_id", [session.accountID, id]);
       if (removed.length === 0) throw new Refusal(404, "notFound");
     });
@@ -197,9 +201,10 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
   app.put("/envelopes", authLimit, async (request) => {
     const session = requireSession(request);
     const body = parse(confirmation.extend({ envelopes: envelopesSchema }), request.body);
-    await secondFactor(ctx, session.accountID, body);
+    const passed = await secondFactor(ctx, session.accountID, body);
     await ctx.db.transaction(async (db) => {
       await holdAccount(db, session);
+      await holdPassed(db, passed);
       await replaceEnvelopes(db, session.accountID, body.envelopes);
     });
     return { ok: true };
@@ -218,39 +223,77 @@ export async function replaceEnvelopes(db: Db, accountID: string, list: Envelope
   await storeEnvelopes(db, accountID, list);
 }
 
-/**
- * The login secret and an authenticator code for `accountID` (null for an email without an
- * account), or a refusal that reads the same whatever was wrong. The slow hash runs either way.
- * Only codes tried after a right login secret count toward the wait (a stranger can't make an
- * account wait), and each attempt is reserved before the code is checked, so a burst of requests
- * at once gets no more tries than one after another. Returns the hash the login secret matched.
- */
-export async function secondFactor(ctx: Context, accountID: string | null, body: { loginSecret: string; totpCode: string }, email = ""): Promise<Buffer> {
-  // The same query either way, so a known email takes no longer to refuse than an unknown one.
-  const [account] = await ctx.db.query<{ login_salt: unknown; login_hash: unknown; totp_secret: unknown }>(
-    "SELECT login_salt, login_hash, totp_secret FROM accounts WHERE id = $1",
-    [accountID ?? "00000000-0000-0000-0000-000000000000"],
-  );
-  const hash = await hashLoginSecret(canonicalBase64(body.loginSecret)!, account ? bytes(account.login_salt) : sha256(`unknown|${email}`).subarray(0, 16), ctx.config.loginHashCost);
-  if (!account || !accountID || !sameBytes(hash, bytes(account.login_hash))) throw new Refusal(401, "loginFailed");
+/** What someone was let through on: the login secret's hash and the authenticator's seed, as kept. */
+export interface Passed { accountID: string; hash: Buffer; seed: Buffer }
 
+/**
+ * Holds the account until the transaction ends, or refuses, once either was replaced: what was
+ * checked before it no longer lets anyone through (a removal replaces the login secret, say).
+ */
+export async function holdPassed(db: Db, { accountID, hash, seed }: Passed): Promise<void> {
+  const [current] = await db.query<{ login_hash: unknown; totp_secret: unknown }>("SELECT login_hash, totp_secret FROM accounts WHERE id = $1 FOR UPDATE", [accountID]);
+  if (!current || !sameBytes(bytes(current.login_hash), hash) || !sameBytes(bytes(current.totp_secret), seed)) throw new Refusal(401, "loginFailed");
+}
+
+/** The account (null for an email without one) and whether the login secret is its own. The slow hash runs either way. */
+async function readLogin(ctx: Context, accountID: string | null, secret: string, email: string): Promise<(Passed & { right: boolean }) | null> {
+  // The same query either way, so a known email takes no longer to refuse than an unknown one.
+  const [account] = await ctx.db.query<{ login_salt: unknown; login_hash: unknown; totp_secret: unknown }>("SELECT login_salt, login_hash, totp_secret FROM accounts WHERE id = $1", [accountID ?? nobody]);
+  const hash = await hashLoginSecret(canonicalBase64(secret)!, account ? bytes(account.login_salt) : sha256(`unknown|${email}`).subarray(0, 16), ctx.config.loginHashCost);
+  return account && accountID ? { accountID, hash, seed: bytes(account.totp_secret), right: sameBytes(hash, bytes(account.login_hash)) } : null;
+}
+
+/** Reserves one of the tries an account has per window, before what was tried is checked: a burst of requests at once gets no more than one after another. */
+async function reserveTry(ctx: Context, accountID: string, kind: "totp" | "kit" | "kit_rotation"): Promise<void> {
   const now = ctx.now();
-  const windowStart = new Date(now.getTime() - codeWindowMinutes * 60_000);
   const reserved = await ctx.db.query(
     `UPDATE accounts SET
-       totp_attempts = CASE WHEN totp_window <= $2 THEN 1 ELSE totp_attempts + 1 END,
-       totp_window = CASE WHEN totp_window <= $2 THEN $3 ELSE totp_window END
-     WHERE id = $1 AND (totp_window <= $2 OR totp_attempts < $4) RETURNING id`,
-    [accountID, windowStart, now, maximumCodeAttempts],
+       ${kind}_attempts = CASE WHEN ${kind}_window <= $2 THEN 1 ELSE ${kind}_attempts + 1 END,
+       ${kind}_window = CASE WHEN ${kind}_window <= $2 THEN $3 ELSE ${kind}_window END
+     WHERE id = $1 AND (${kind}_window <= $2 OR ${kind}_attempts < $4) RETURNING id`,
+    [accountID, new Date(now.getTime() - tryWindowMinutes * 60_000), now, maximumTries],
   );
   if (reserved.length === 0) throw new Refusal(401, "loginFailed");
+}
+
+/**
+ * The login secret and the recovery kit's word for `statement`, made about now, in place of an
+ * authenticator code: by the kit the newest device list names, so one replaced confirms nothing. A
+ * refusal reads the same whatever was wrong. Whoever has the sheet lacks only the password, so
+ * with the kit's word each one tried counts (and without it none does: a stranger can't make an
+ * account wait). They don't count with the codes (whoever used those up can still use the kit), and
+ * those in a rotation, which takes a session, count apart: someone who found the sheet can't keep
+ * its owner, still signed in somewhere, from the rotation that makes it worthless.
+ */
+export async function kitFactor(ctx: Context, account: string | null, body: { loginSecret: string; kit: KitProof }, purpose: typeof Purpose.kitRotation | typeof Purpose.authenticator, statement: Buffer, email = ""): Promise<Passed> {
+  const login = await readLogin(ctx, account, body.loginSecret, email);
+  const kit = await kitOf(ctx.db, account ?? nobody);
+  const signed = verifySigned(purpose, statement, canonicalBase64(body.kit.signature)!, kit ? canonicalBase64(kit.signingKey)! : nobodysKey);
+  if (!login || !signed || !isRecent(ctx, body.kit.timestamp)) throw new Refusal(401, "loginFailed");
+  const kind = purpose === Purpose.kitRotation ? "kit_rotation" : "kit";
+  await reserveTry(ctx, login.accountID, kind);
+  if (!login.right) throw new Refusal(401, "loginFailed");
+  await ctx.db.query(`UPDATE accounts SET ${kind}_attempts = 0 WHERE id = $1`, [login.accountID]);
+  return login;
+}
+
+/**
+ * The login secret and an authenticator code, or a refusal that reads the same whatever was wrong.
+ * Only codes tried after a right login secret count toward the wait (a stranger can't make an
+ * account wait).
+ */
+export async function secondFactor(ctx: Context, account: string | null, body: { loginSecret: string; totpCode: string }, email = ""): Promise<Passed> {
+  const login = await readLogin(ctx, account, body.loginSecret, email);
+  if (!login?.right) throw new Refusal(401, "loginFailed");
+  const { accountID, seed } = login;
+  await reserveTry(ctx, accountID, "totp");
   const [state] = await ctx.db.query<{ last: string }>("SELECT totp_last_step::text AS last FROM accounts WHERE id = $1", [accountID]);
-  const step = verifyTOTP(ctx.totpBox.open(bytes(account.totp_secret), accountID), body.totpCode, now, Number(state?.last ?? 0));
+  const step = verifyTOTP(ctx.totpBox.open(seed, accountID), body.totpCode, ctx.now(), Number(state?.last ?? 0));
   if (step === null) throw new Refusal(401, "loginFailed");
   // A code is good once: the same code again (replayed, or raced) is refused.
   const used = await ctx.db.query("UPDATE accounts SET totp_last_step = $2, totp_attempts = 0 WHERE id = $1 AND totp_last_step < $2 RETURNING id", [accountID, step]);
   if (used.length === 0) throw new Refusal(401, "loginFailed");
-  return hash;
+  return login;
 }
 
 /** A login secret as the server keeps it: a salt of its own and the slow hash. */
@@ -259,11 +302,15 @@ export async function newLogin(ctx: Context, secret: string): Promise<{ salt: Bu
   return { salt, hash: await hashLoginSecret(canonicalBase64(secret)!, salt, ctx.config.loginHashCost) };
 }
 
+/** Whether a proof's time is about now. */
+export function isRecent(ctx: Context, timestamp: number): boolean {
+  return Math.abs(ctx.now().getTime() / 1000 - timestamp) <= proofDriftSeconds;
+}
+
 /** The device and its key, once its proof is signed by that key, for this account, about now. */
 export function checkProof(ctx: Context, proof: LoginProof, accountID: string): { deviceID: string; signingKey: Buffer } {
   const signingKey = canonicalBase64(proof.signingKey)!;
-  const fresh = Math.abs(ctx.now().getTime() / 1000 - proof.timestamp) <= proofDriftSeconds;
-  if (!fresh || !verifySigned(Purpose.login, loginStatement(accountID, proof.deviceID, proof.timestamp), canonicalBase64(proof.signature)!, signingKey)) {
+  if (!isRecent(ctx, proof.timestamp) || !verifySigned(Purpose.login, loginStatement(accountID, proof.deviceID, proof.timestamp), canonicalBase64(proof.signature)!, signingKey)) {
     throw new Refusal(401, "loginFailed");
   }
   return { deviceID: proof.deviceID.toLowerCase(), signingKey };
