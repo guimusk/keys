@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { normalizedEmail } from "../src/crypto.js";
 import { advance, b64, codeFor, confirmation, deviceList, envelopes, type Harness, harness, logIn, signUp, TestDevice, upper } from "./helpers.js";
 
 let h: Harness;
@@ -15,7 +16,14 @@ describe("signing up", () => {
     expect(me.json()).toMatchObject({ accountID: account.accountID, deviceID: account.deviceID, email: "pessoa@example.com" });
   });
 
-  it("reads the email as the apps do", async () => {
+  it("reads an email the same however it is typed", async () => {
+    const same: [string, string][] = [
+      ["Pessoa@Example.com", "pessoa@example.com"], ["  pessoa@example.com\t", "pessoa@example.com"], ["\r\npessoa@example.com\r\n", "pessoa@example.com"],
+      ["C\u0327@exemplo.com.br", "\u00e7@exemplo.com.br"], ["\u00c7@EXEMPLO.com.br", "\u00e7@exemplo.com.br"], ["\u00c9LODIE@exemple.fr", "\u00e9lodie@exemple.fr"],
+      ["a b@c.d", "a b@c.d"], ["\u00a0x@y.z", "\u00a0x@y.z"],
+    ];
+    for (const [typed, kept] of same) expect(normalizedEmail(typed)).toBe(kept);
+
     expect((await post("/v1/signup/start", { email: "  Pessoa@Example.COM\n" })).statusCode).toBe(200);
     expect((await post("/v1/signup/start", { email: "a b@c.d" })).statusCode).toBe(200);
     expect((await post("/v1/signup/start", { email: "no-at-sign" })).statusCode).toBe(400);

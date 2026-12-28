@@ -7,7 +7,8 @@ import Foundation
 
 let account = UUID()
 let otherAccount = UUID()
-let email = "pessoa@example.com"
+/// The salt an account is given when it signs up.
+let accountSalt = Data(repeating: 6, count: 32)
 
 func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined() }
 
@@ -128,18 +129,6 @@ func firstByteOfOpened() -> UInt8? {
     return data[0]
 }
 
-/// The login secrets for the identity "x" with a server salt starting with "|", and for "x|":
-/// whether they differ.
-func pipeInIdentityIsUnambiguous() -> Bool {
-    let iterations = MasterPassword.iterationRange.lowerBound
-    let rest = Data(repeating: 4, count: 16)
-    guard let a = try? MasterPassword.derive("pw", secretKey: secretKey, identity: "x", accountID: account, serverSalt: Data("|".utf8) + rest, iterations: iterations),
-          let b = try? MasterPassword.derive("pw", secretKey: secretKey, identity: "x|", accountID: account, serverSalt: rest + Data([4]), iterations: iterations) else { return false }
-    return a.loginSecret != b.loginSecret
-}
-
-func normalized(_ identity: String) -> String { MasterPassword.normalizedIdentity(identity) }
-
 /// Whether a blob read back from JSON (as the server returns it) still opens.
 func blobSurvivesJSON() -> Bool {
     let key = VaultKey(), device = Device()
@@ -168,11 +157,11 @@ let secretKey = AccountSecretKey()
 
 /// Seals a vault key with `password` and opens it as asked: "same key" when it gives back the key
 /// sealed, else the failure.
-func passwordEnvelope(password: String = "correct horse battery", attempt: String = "correct horse battery", secret: AccountSecretKey = secretKey, identity: String = email, openIdentity: String = email, openAs accountID: UUID = account) -> String {
+func passwordEnvelope(password: String = "correct horse battery", attempt: String = "correct horse battery", secret: AccountSecretKey = secretKey, openAs accountID: UUID = account) -> String {
     describe {
         let key = VaultKey()
-        let envelope = try KeyEnvelope.password(password, secretKey: secretKey, identity: identity, sealing: key, accountID: account, iterations: MasterPassword.iterationRange.lowerBound)
-        let opened = try envelope.open(password: attempt, secretKey: secret, identity: openIdentity, accountID: accountID, currentEpoch: 1)
+        let envelope = try KeyEnvelope.password(password, secretKey: secretKey, sealing: key, accountID: account, serverSalt: accountSalt, iterations: MasterPassword.iterationRange.lowerBound)
+        let opened = try envelope.open(password: attempt, secretKey: secret, accountID: accountID, currentEpoch: 1)
         return opened.rawRepresentation == key.rawRepresentation ? "same key" : "other key"
     }
 }
@@ -180,10 +169,10 @@ func passwordEnvelope(password: String = "correct horse battery", attempt: Strin
 /// An envelope whose stored round count or salt was changed after sealing.
 func passwordEnvelopeChanged(iterations: Int? = nil, saltLength: Int? = nil) -> String {
     describe {
-        var envelope = try KeyEnvelope.password("pw-long-enough", secretKey: secretKey, identity: email, sealing: VaultKey(), accountID: account, iterations: MasterPassword.iterationRange.lowerBound)
+        var envelope = try KeyEnvelope.password("pw-long-enough", secretKey: secretKey, sealing: VaultKey(), accountID: account, serverSalt: accountSalt, iterations: MasterPassword.iterationRange.lowerBound)
         guard case .password(let salt, let rounds) = envelope.method else { return "not a password envelope" }
         envelope.method = .password(serverSalt: saltLength.map { Data(repeating: 1, count: $0) } ?? salt, iterations: iterations ?? rounds)
-        _ = try envelope.open(password: "pw-long-enough", secretKey: secretKey, identity: email, accountID: account, currentEpoch: 1)
+        _ = try envelope.open(password: "pw-long-enough", secretKey: secretKey, accountID: account, currentEpoch: 1)
         return "opened"
     }
 }
@@ -191,18 +180,18 @@ func passwordEnvelopeChanged(iterations: Int? = nil, saltLength: Int? = nil) -> 
 /// Deriving with parameters a server might send, before any work: "derived" or the failure.
 func deriveWith(iterations: Int, saltLength: Int) -> String {
     describe {
-        _ = try MasterPassword.derive("pw", secretKey: secretKey, identity: email, accountID: account, serverSalt: Data(repeating: 3, count: saltLength), iterations: iterations)
+        _ = try MasterPassword.derive("pw", secretKey: secretKey, accountID: account, serverSalt: Data(repeating: 3, count: saltLength), iterations: iterations)
         return "derived"
     }
 }
 
 /// The login secrets two accounts get from the same password and the same server salt: whether
-/// they differ (the salt is bound to each account and email).
+/// they differ (the salt is bound to each account).
 func sameServerSaltGivesDifferentSecrets() -> Bool {
     let salt = Data(repeating: 5, count: 16)
     let iterations = MasterPassword.iterationRange.lowerBound
-    guard let a = try? MasterPassword.derive("pw", secretKey: secretKey, identity: "a@example.com", accountID: UUID(), serverSalt: salt, iterations: iterations),
-          let b = try? MasterPassword.derive("pw", secretKey: secretKey, identity: "b@example.com", accountID: UUID(), serverSalt: salt, iterations: iterations) else { return false }
+    guard let a = try? MasterPassword.derive("pw", secretKey: secretKey, accountID: UUID(), serverSalt: salt, iterations: iterations),
+          let b = try? MasterPassword.derive("pw", secretKey: secretKey, accountID: UUID(), serverSalt: salt, iterations: iterations) else { return false }
     return a.loginSecret != b.loginSecret
 }
 
@@ -211,11 +200,54 @@ func sameServerSaltGivesDifferentSecrets() -> Bool {
 func loginSecretIsApart() -> (differs: Bool, stable: Bool, needsSecretKey: Bool) {
     let salt = Data(repeating: 7, count: 16)
     let iterations = MasterPassword.iterationRange.lowerBound
-    guard let a = try? MasterPassword.derive("pw", secretKey: secretKey, identity: email, accountID: account, serverSalt: salt, iterations: iterations),
-          let b = try? MasterPassword.derive("pw", secretKey: secretKey, identity: email, accountID: account, serverSalt: salt, iterations: iterations),
-          let c = try? MasterPassword.derive("pw", secretKey: AccountSecretKey(), identity: email, accountID: account, serverSalt: salt, iterations: iterations) else { return (false, false, false) }
+    guard let a = try? MasterPassword.derive("pw", secretKey: secretKey, accountID: account, serverSalt: salt, iterations: iterations),
+          let b = try? MasterPassword.derive("pw", secretKey: secretKey, accountID: account, serverSalt: salt, iterations: iterations),
+          let c = try? MasterPassword.derive("pw", secretKey: AccountSecretKey(), accountID: account, serverSalt: salt, iterations: iterations) else { return (false, false, false) }
     let wrapping = a.wrappingKey.withUnsafeBytes { Data($0) }
     return (wrapping != a.loginSecret, a.loginSecret == b.loginSecret, a.loginSecret != c.loginSecret)
+}
+
+/// Whether a password envelope is under the salt and rounds the account was given (the server
+/// refuses any other).
+func envelopeUsesTheAccountsSalt() -> Bool {
+    let iterations = MasterPassword.iterationRange.lowerBound + 1
+    guard let envelope = try? KeyEnvelope.password("pw", secretKey: secretKey, sealing: VaultKey(), accountID: account, serverSalt: accountSalt, iterations: iterations) else { return false }
+    return envelope.method == .password(serverSalt: accountSalt, iterations: iterations)
+}
+
+/// What each kind of sealed thing answers when it says it is of the first format, which nothing
+/// was ever stored in.
+func firstFormats() -> [String] {
+    let key = VaultKey(), mac = PairedDevice(), recovery = RecoveryKey()
+    return [
+        describe {
+            var envelope = try KeyEnvelope.recoveryKey(recovery, sealing: key, accountID: account)
+            envelope.format = "keys-cloud-envelope/1"
+            _ = try envelope.open(recoveryKey: recovery, accountID: account, currentEpoch: 1)
+            return "opened"
+        },
+        describe {
+            var blob = try CloudBlob.seal(Data("v1".utf8), with: key, accountID: account, after: .start, device: mac.signer)
+            blob.format = "keys-cloud-blob/1"
+            blob.signature = try mac.signer.sign(blob.signedBytes, for: .blob)
+            _ = try blob.open(with: key, accountID: account, trustedDevices: [mac.id: mac.signing.publicKey], after: .start)
+            return "opened"
+        },
+        describe {
+            var list = try DeviceList.write(DeviceListContents(devices: [mac.record()], checkpoint: nil), with: key, accountID: account, after: nil, signer: mac.signer)
+            list.format = "keys-cloud-devices/1"
+            list.signature = try mac.signer.sign(list.signedBytes, for: .deviceList)
+            _ = try list.open(with: key, accountID: account, after: nil)
+            return "opened"
+        },
+        describe {
+            var delivery = try KeyDelivery.seal(.init(secretKey: secretKey, vaultKey: key), to: mac.id, agreementKey: mac.agreement.publicKey.x963Representation, accountID: account, list: ChainHead(version: 1, hash: Data(repeating: 1, count: 32), epoch: 1), from: mac.signer)
+            delivery.format = "keys-cloud-delivery/1"
+            delivery.signature = try mac.signer.sign(delivery.signedBytes, for: .keyDelivery)
+            _ = try delivery.open(as: mac.id, agreementKey: mac.agreement, accountID: account, senderKey: mac.signing.publicKey)
+            return "opened"
+        },
+    ]
 }
 
 /// An envelope of epoch `sealedEpoch` opened when the account is at `currentEpoch`.
@@ -262,7 +294,7 @@ func passkeyEnvelope(prfLength: Int = 32, samePRF: Bool = true, otherCredential:
 /// A password envelope given a recovery key.
 func envelopeOpenedTheWrongWay() -> String {
     describe {
-        let envelope = try KeyEnvelope.password("pw-long-enough", secretKey: secretKey, identity: email, sealing: VaultKey(), accountID: account, iterations: MasterPassword.iterationRange.lowerBound)
+        let envelope = try KeyEnvelope.password("pw-long-enough", secretKey: secretKey, sealing: VaultKey(), accountID: account, serverSalt: accountSalt, iterations: MasterPassword.iterationRange.lowerBound)
         _ = try envelope.open(recoveryKey: RecoveryKey(), accountID: account, currentEpoch: 1)
         return "opened"
     }

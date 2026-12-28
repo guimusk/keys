@@ -120,7 +120,7 @@ public struct DeviceListContents: Codable, Equatable, Sendable {
 /// own. A device whose key came from an envelope the server chose may hold an old one; closing that
 /// (rotating the secret and recovery keys on removal, a fork alert) is the app's and the server's.
 public struct DeviceList: Codable, Equatable, Sendable {
-    public static let format = "keys-cloud-devices/1"
+    public static let format = "keys-cloud-devices/2"
     /// The most a list may weigh sealed: well above a thousand devices, far below what would hurt.
     static let maximumSealedSize = 1 << 20
 
@@ -164,7 +164,7 @@ public struct DeviceList: Codable, Equatable, Sendable {
             accountID: accountID, version: parent.version + 1, previousHash: parent.hash, keyEpoch: vaultKey.epoch,
             signerID: signer.deviceID, sealed: Data(), signature: Data()
         )
-        list.sealed = try ChaChaPoly.seal(encoder.encode(contents), using: vaultKey.key, authenticating: list.header).combined
+        list.sealed = try CloudSeal.seal(encoder.encode(contents), using: vaultKey.key, authenticating: list.header)
         list.signature = try signer.sign(list.signedBytes, for: .deviceList)
         // What a reader would refuse, the writer refuses first.
         _ = try list.open(with: vaultKey, accountID: accountID, after: previous)
@@ -277,7 +277,7 @@ public struct DeviceList: Codable, Equatable, Sendable {
     private func decrypt(with key: VaultKey) throws -> DeviceListContents {
         let contents: DeviceListContents
         do {
-            let data = try ChaChaPoly.open(ChaChaPoly.SealedBox(combined: sealed), using: key.key, authenticating: header)
+            let data = try CloudSeal.open(sealed, using: key.key, authenticating: header)
             contents = try JSONDecoder().decode(DeviceListContents.self, from: data)
         } catch {
             throw KeysCore.Failure.cannotOpen
@@ -315,12 +315,12 @@ public struct DeviceList: Codable, Equatable, Sendable {
 // MARK: Delivering keys to one device
 
 /// Keys sent to one listed device, readable only by it: sealed to its key-agreement key with an
-/// ephemeral key (ECDH, HKDF, ChaCha20-Poly1305), signed by the sending device, and bound to the
+/// ephemeral key (ECDH, HKDF, AES-256-GCM), signed by the sending device, and bound to the
 /// account and to the device list (head) that lists the recipient. Used when pairing (the
 /// secret key and the vault key) and when the vault key rotates (the new vault key, to each device
 /// that stays). The server relays it and learns nothing.
 public struct KeyDelivery: Codable, Equatable, Sendable {
-    public static let format = "keys-cloud-delivery/1"
+    public static let format = "keys-cloud-delivery/2"
 
     public var format = KeyDelivery.format
     public var accountID: UUID
@@ -357,7 +357,7 @@ public struct KeyDelivery: Codable, Equatable, Sendable {
         guard let recipientKey = try? P256.KeyAgreement.PublicKey(x963Representation: agreementKey), payload.keyEpoch == list.epoch else { throw KeysCore.Failure.unknownFormat }
         var delivery = KeyDelivery(accountID: accountID, recipientID: recipient, senderID: sender.deviceID, list: list, ephemeralKey: ephemeral.publicKey.x963Representation, sealed: Data(), signature: Data())
         let key = try Self.key(ephemeral.sharedSecretFromKeyAgreement(with: recipientKey), delivery.bound)
-        delivery.sealed = try ChaChaPoly.seal(JSONEncoder().encode(payload), using: key, authenticating: delivery.bound).combined
+        delivery.sealed = try CloudSeal.seal(JSONEncoder().encode(payload), using: key, authenticating: delivery.bound)
         delivery.signature = try sender.sign(delivery.signedBytes, for: .keyDelivery)
         return delivery
     }
@@ -383,7 +383,7 @@ public struct KeyDelivery: Codable, Equatable, Sendable {
         guard let ephemeral = try? P256.KeyAgreement.PublicKey(x963Representation: ephemeralKey) else { throw KeysCore.Failure.unknownFormat }
         do {
             let key = try Self.key(agreementKey.sharedSecretFromKeyAgreement(with: ephemeral), bound)
-            let payload = try JSONDecoder().decode(Payload.self, from: ChaChaPoly.open(ChaChaPoly.SealedBox(combined: sealed), using: key, authenticating: bound))
+            let payload = try JSONDecoder().decode(Payload.self, from: CloudSeal.open(sealed, using: key, authenticating: bound))
             guard payload.vaultKey.count == 32, payload.secretKey.map({ $0.count == 16 }) ?? true, payload.keyEpoch == list.epoch else { throw KeysCore.Failure.unknownFormat }
             return payload
         } catch {
@@ -392,7 +392,7 @@ public struct KeyDelivery: Codable, Equatable, Sendable {
     }
 
     private static func key(_ secret: SharedSecret, _ bound: Data) throws -> SymmetricKey {
-        secret.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data(SHA256.hash(data: bound)), sharedInfo: Data("keys-cloud/key-delivery/1".utf8), outputByteCount: 32)
+        secret.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data(SHA256.hash(data: bound)), sharedInfo: Data("keys-cloud/key-delivery/2".utf8), outputByteCount: 32)
     }
 }
 

@@ -34,12 +34,11 @@ export function hashLoginSecret(secret: Buffer, salt: Buffer, cost = 16): Promis
 }
 
 /**
- * The sign-in name as KeysCore reads it (`MasterPassword.normalizedIdentity`): ASCII spaces, tabs
- * and line breaks trimmed from both ends, Unicode NFC, then lower case. Kept in step with the Swift
- * side by the shared vectors in cloud/vectors.
+ * An email as accounts are kept and looked up by: ASCII spaces, tabs and line breaks trimmed from
+ * both ends, Unicode NFC, then lower case. Only the server reads it: no key is derived from it.
  */
-export function normalizedIdentity(identity: string): string {
-  return identity.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "").normalize("NFC").toLowerCase();
+export function normalizedEmail(email: string): string {
+  return email.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "").normalize("NFC").toLowerCase();
 }
 
 /** A UUID made from bytes (for answers about emails without an account, which must look real). */

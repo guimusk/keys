@@ -1,33 +1,143 @@
-// The vectors KeysCore shares with the Keys Cloud API (cloud/vectors/vectors.json).
+// The vectors KeysCore shares with the Keys Cloud API (cloud/vectors/vectors.json): a made-up
+// account as a Mac leaves it on the server, with the throwaway keys that open it. Each side opens
+// and checks all of it, so neither can change a format alone.
+import CryptoKit
 import Foundation
 @testable import KeysCore
 
-private struct Vectors: Decodable {
-    struct BlobCase: Decodable { let blob: CloudBlob; let hash: String }
-    struct ListCase: Decodable { let list: DeviceList; let hash: String }
-    struct IdentityCase: Decodable { let input: String; let normalized: String }
-    let blobs: [BlobCase]
-    let deviceLists: [ListCase]
-    let identities: [IdentityCase]
-}
-
-private func vectors() throws -> Vectors {
-    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../cloud/vectors/vectors.json").standardized
-    return try JSONDecoder().decode(Vectors.self, from: Data(contentsOf: url))
-}
-
-/// Each vector the core disagrees with the API on: empty when they agree.
-func vectorMismatches() -> [String] {
-    do {
-        let all = try vectors()
-        var mismatches: [String] = []
-        for item in all.blobs where item.blob.head.hash.base64EncodedString() != item.hash { mismatches.append("blob v\(item.blob.version)") }
-        for item in all.deviceLists where item.list.head.hash.base64EncodedString() != item.hash { mismatches.append("list v\(item.list.version)") }
-        for item in all.identities where MasterPassword.normalizedIdentity(item.input) != item.normalized { mismatches.append("identity \(item.input.debugDescription)") }
-        return mismatches
-    } catch {
-        return ["unreadable: \(error)"]
+private struct Vectors: Codable {
+    struct Account: Codable {
+        var accountID: UUID
+        var password: String
+        var secretKey: String
+        var serverSalt: Data
+        var iterations: Int
+        var loginSecret: Data
+        var login: LoginProof
     }
+    struct Keys: Codable {
+        var vaultKey: Data
+        var recoveryKey: String
+        var prfOutput: Data
+        /// The second device's id and private key-agreement key, which open the delivery.
+        var recipientID: UUID
+        var recipientAgreementKey: Data
+    }
+    struct BlobCase: Codable { var blob: CloudBlob; var hash: Data; var contents: String }
+    struct ListCase: Codable { var list: DeviceList; var hash: Data; var contents: DeviceListContents }
+    struct DeliveryCase: Codable { var delivery: KeyDelivery; var payload: KeyDelivery.Payload }
+
+    var note = "Written by KeysCore (KEYS_WRITE_VECTORS=1 scripts/test.sh --filter VectorTests), read by its tests and the API's. Every key here is a throwaway."
+    var account: Account
+    var keys: Keys
+    var envelopes: [KeyEnvelope]
+    var blobs: [BlobCase]
+    var deviceLists: [ListCase]
+    var deliveries: [DeliveryCase]
 }
 
-func vectorCount() -> Int { ((try? vectors()).map { $0.blobs.count + $0.deviceLists.count + $0.identities.count }) ?? 0 }
+private let vectorsFile = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../cloud/vectors/vectors.json").standardized
+
+let writingVectors = ProcessInfo.processInfo.environment["KEYS_WRITE_VECTORS"] != nil
+
+/// Writes the vectors anew: an account signing up on one Mac, two versions of its vault, a second
+/// device added, and the keys sent to it.
+func writeVectors() throws {
+    let date = Date(timeIntervalSince1970: 1_798_329_600)
+    let accountID = UUID(), vaultKey = VaultKey(), secretKey = AccountSecretKey(), recovery = RecoveryKey()
+    let mac = PairedDevice(), other = PairedDevice()
+    let password = "açaí com granola, às 7h", serverSalt = KeyEnvelope.randomBytes(32), iterations = MasterPassword.iterations
+    let prfOutput = KeyEnvelope.randomBytes(32)
+
+    let blobContents = [#"{"projects":[]}"#, #"{"projects":[{"name":"Loja – produção"}]}"#]
+    let v1 = try CloudBlob.seal(Data(blobContents[0].utf8), with: vaultKey, accountID: accountID, after: .start, device: mac.signer, at: date)
+    let v2 = try CloudBlob.seal(Data(blobContents[1].utf8), with: vaultKey, accountID: accountID, after: v1.head, device: mac.signer, at: date.addingTimeInterval(60))
+
+    func record(_ device: PairedDevice, _ name: String) -> DeviceRecord {
+        DeviceRecord(deviceID: device.id, name: name, signingKey: device.signing.publicKey, agreementKey: device.agreement.publicKey, addedAt: date, addedBy: mac.id)
+    }
+    let alone = DeviceListContents(devices: [record(mac, "Mac de casa")], checkpoint: nil)
+    let l1 = try DeviceList.write(alone, with: vaultKey, accountID: accountID, after: nil, signer: mac.signer)
+    let both = DeviceListContents(devices: [record(mac, "Mac de casa"), record(other, "Mac do escritório")], checkpoint: v2.head)
+    let l2 = try DeviceList.write(both, with: vaultKey, accountID: accountID, after: .init(head: l1.head, contents: alone), signer: mac.signer)
+
+    let payload = KeyDelivery.Payload(secretKey: secretKey, vaultKey: vaultKey)
+    let vectors = Vectors(
+        account: .init(
+            accountID: accountID, password: password, secretKey: secretKey.text, serverSalt: serverSalt, iterations: iterations,
+            loginSecret: try MasterPassword.derive(password, secretKey: secretKey, accountID: accountID, serverSalt: serverSalt, iterations: iterations).loginSecret,
+            login: try LoginProof(signer: mac.signer, accountID: accountID, at: date)
+        ),
+        keys: .init(vaultKey: vaultKey.rawRepresentation, recoveryKey: recovery.text, prfOutput: prfOutput, recipientID: other.id, recipientAgreementKey: other.agreement.rawRepresentation),
+        envelopes: [
+            try .password(password, secretKey: secretKey, sealing: vaultKey, accountID: accountID, serverSalt: serverSalt, iterations: iterations),
+            try .recoveryKey(recovery, sealing: vaultKey, accountID: accountID),
+            try .passkey(prfOutput: prfOutput, credentialID: KeyEnvelope.randomBytes(20), prfSalt: KeyEnvelope.randomBytes(32), sealing: vaultKey, accountID: accountID),
+        ],
+        blobs: zip([v1, v2], blobContents).map { .init(blob: $0, hash: $0.head.hash, contents: $1) },
+        deviceLists: [.init(list: l1, hash: l1.head.hash, contents: alone), .init(list: l2, hash: l2.head.hash, contents: both)],
+        deliveries: [.init(
+            delivery: try .seal(payload, to: other.id, agreementKey: other.agreement.publicKey.x963Representation, accountID: accountID, list: l2.head, from: mac.signer),
+            payload: payload
+        )]
+    )
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+    try (encoder.encode(vectors) + Data("\n".utf8)).write(to: vectorsFile)
+}
+
+/// Each vector the core no longer reads as written: empty when all is well.
+func vectorMismatches() -> [String] {
+    var mismatches: [String] = []
+    func check(_ name: String, _ body: () throws -> Bool) {
+        do { if try !body() { mismatches.append(name) } } catch { mismatches.append("\(name): \(error)") }
+    }
+    do {
+        let all = try JSONDecoder().decode(Vectors.self, from: Data(contentsOf: vectorsFile))
+        let id = all.account.accountID
+        let vaultKey = try VaultKey(rawRepresentation: all.keys.vaultKey, epoch: 1)
+        guard let secretKey = AccountSecretKey(all.account.secretKey), let recovery = RecoveryKey(all.keys.recoveryKey) else { return ["unreadable keys"] }
+
+        check("login secret") {
+            try MasterPassword.derive(all.account.password, secretKey: secretKey, accountID: id, serverSalt: all.account.serverSalt, iterations: all.account.iterations).loginSecret == all.account.loginSecret
+        }
+        check("login proof") { all.account.login.isValid(accountID: id) }
+        for envelope in all.envelopes {
+            check("envelope \(envelope.method)") {
+                let opened = switch envelope.method {
+                case .password: try envelope.open(password: all.account.password, secretKey: secretKey, accountID: id, currentEpoch: 1)
+                case .recoveryKey: try envelope.open(recoveryKey: recovery, accountID: id, currentEpoch: 1)
+                case .passkey: try envelope.open(prfOutput: all.keys.prfOutput, accountID: id, currentEpoch: 1)
+                }
+                return opened.rawRepresentation == vaultKey.rawRepresentation
+            }
+        }
+
+        var state: DeviceList.State?
+        for item in all.deviceLists {
+            check("list v\(item.list.version)") {
+                state = try item.list.open(with: vaultKey, accountID: id, after: state)
+                return state?.contents == item.contents && item.list.head.hash == item.hash
+            }
+        }
+        var head = ChainHead.start
+        for item in all.blobs {
+            check("blob v\(item.blob.version)") {
+                let contents = try item.blob.open(with: vaultKey, accountID: id, trustedDevices: state?.contents.trustedDevices ?? [:], after: head)
+                head = item.blob.head
+                return contents == Data(item.contents.utf8) && head.hash == item.hash
+            }
+        }
+        for item in all.deliveries {
+            check("delivery") {
+                let key = try P256.KeyAgreement.PrivateKey(rawRepresentation: all.keys.recipientAgreementKey)
+                guard let sender = state?.contents.trustedDevices[item.delivery.senderID] else { return false }
+                return try item.delivery.open(as: all.keys.recipientID, agreementKey: key, accountID: id, senderKey: sender) == item.payload && item.delivery.list == state?.head
+            }
+        }
+        if [all.envelopes.count, all.deviceLists.count, all.blobs.count, all.deliveries.count] != [3, 2, 2, 1] { mismatches.append("vectors missing") }
+    } catch {
+        mismatches.append("unreadable: \(error)")
+    }
+    return mismatches
+}
