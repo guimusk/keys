@@ -42,6 +42,13 @@ export const blobSchema = z
   .refine(({ link, sealed }) => sealedHash(sealed) === link.sealedHash, "sealedHash");
 export type Blob = z.infer<typeof blobSchema>;
 
+/** A device's public signing key: P256, X9.63 uncompressed (65 bytes, starting 0x04). */
+export const publicKey = b64(65, 65).refine((text) => canonicalBase64(text)?.[0] === 4, "uncompressed P256 key");
+
+/** `RecoveryKit`: who the account's printed recovery key is, once it signs a list. */
+const recoveryKitSchema = z.object({ kitID: uuid, signingKey: publicKey });
+export type RecoveryKit = z.infer<typeof recoveryKitSchema>;
+
 export const deviceListSchema = z.object({
   format: z.literal("keys-cloud-devices/2"),
   accountID: uuid,
@@ -49,6 +56,7 @@ export const deviceListSchema = z.object({
   previousHash: b64(32, 32),
   keyEpoch: epoch,
   vault: chainHead,
+  kit: recoveryKitSchema,
   signerID: uuid,
   sealed: b64(1, MiB),
   signature: b64(64, 64),
@@ -88,9 +96,6 @@ export function envelopeMethod(envelope: Envelope): "password" | "recoveryKey" |
   return "passkey";
 }
 
-/** A device's public signing key: P256, X9.63 uncompressed (65 bytes, starting 0x04). */
-export const publicKey = b64(65, 65).refine((text) => canonicalBase64(text)?.[0] === 4, "uncompressed P256 key");
-
 /** `LoginProof`: the device, its signing key, when, and its signature of that. */
 export const loginProofSchema = z.object({
   deviceID: uuid,
@@ -115,7 +120,7 @@ export function vaultLinkSignedBytes(link: VaultLink): Buffer {
 
 /** `DeviceList.signedBytes`. */
 export function deviceListSignedBytes(list: DeviceList): Buffer {
-  return signed([list.format, list.accountID.toLowerCase(), list.version, list.previousHash, list.keyEpoch, headText(list.vault), list.signerID.toLowerCase()].join("|"), sealedHash(list.sealed));
+  return signed([list.format, list.accountID.toLowerCase(), list.version, list.previousHash, list.keyEpoch, headText(list.vault), list.kit.kitID.toLowerCase(), list.kit.signingKey, list.signerID.toLowerCase()].join("|"), sealedHash(list.sealed));
 }
 
 /** `KeyDelivery.signedBytes`: what it is bound to ends with the ephemeral key's bytes. */

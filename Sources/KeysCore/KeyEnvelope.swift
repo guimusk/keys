@@ -234,8 +234,9 @@ enum Base32Key {
     }
 }
 
-/// The printed key that opens the vault when the master password and every passkey are lost: 32
-/// random bytes, 52 characters in 13 groups of four.
+/// The printed key that opens the vault when the master password and every passkey are lost, and
+/// gets a new device trusted when every other is gone (see `RecoveryKit`): 32 random bytes, 52
+/// characters in 13 groups of four.
 public struct RecoveryKey: Equatable, Sendable {
     public let bytes: Data
 
@@ -250,6 +251,16 @@ public struct RecoveryKey: Equatable, Sendable {
 
     func wrappingKey(salt: Data) -> SymmetricKey {
         HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: bytes), salt: salt, info: Data("keys-cloud/recovery-wrap/2".utf8), outputByteCount: 32)
+    }
+
+    /// What the kit signs with. A P256 key is any 32 bytes below the curve's order, which these
+    /// are but once in 2³² times: then the next ones are taken.
+    var signingKey: P256.Signing.PrivateKey {
+        for attempt in 0... {
+            let raw = HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: bytes), info: Data("keys-cloud/recovery-sign/1|\(attempt)".utf8), outputByteCount: 32)
+            if let key = try? P256.Signing.PrivateKey(rawRepresentation: raw.withUnsafeBytes { Data($0) }) { return key }
+        }
+        fatalError("No key in reach")
     }
 }
 
