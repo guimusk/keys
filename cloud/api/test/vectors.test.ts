@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { canonicalBase64, random, SecretBox } from "../src/crypto.js";
 import { type Blob, blobSchema, deliverySchema, deliverySignedBytes, type DeviceList, deviceListHash, deviceListSchema, deviceListSignedBytes, envelopeMethod, envelopeSchema, rotationSchema, vaultLinkHash, vaultLinkSignedBytes } from "../src/formats.js";
 import { Purpose, verifySigned } from "../src/signatures.js";
-import { totpCode } from "../src/totp.js";
+import { totpCode, totpURI } from "../src/totp.js";
 import { advance, type Harness, harness, secretsKey } from "./helpers.js";
 import * as web from "./webcrypto.js";
 
@@ -115,9 +115,9 @@ describe("a sign-up and a removal as the app makes them", () => {
   beforeEach(async () => { h = await harness(); });
   afterEach(async () => { await h.close(); });
 
-  it("are taken, and so is what the device writes in between", async () => {
+  it("are taken, and so is what the device writes in between, and what the kit confirms", async () => {
     // The id and salt this account was given are fixed in the vectors, so the start is put in by hand.
-    const seed = random(20);
+    const seed = random(20), nowCode = (secret: Buffer) => totpCode(secret, Math.floor(h.clock.now.getTime() / 30_000));
     h.clock.now = new Date(account.login.timestamp * 1000);
     await h.db.query("INSERT INTO signups (account_id, email, server_salt, totp_secret, expires_at) VALUES ($1, $2, $3, $4, $5)", [
       account.accountID.toLowerCase(), "pessoa@example.com", bytes(account.serverSalt), new SecretBox(secretsKey, "totp").seal(seed, account.accountID.toLowerCase()), new Date(h.clock.now.getTime() + 60_000),
@@ -125,7 +125,7 @@ describe("a sign-up and a removal as the app makes them", () => {
     const finish = await h.app.inject({
       method: "POST", url: "/v1/signup/finish",
       payload: {
-        accountID: account.accountID, email: "pessoa@example.com", loginSecret: account.loginSecret, totpCode: totpCode(seed, Math.floor(account.login.timestamp / 30)), device: account.login,
+        accountID: account.accountID, email: "pessoa@example.com", loginSecret: account.loginSecret, totpCode: nowCode(seed), device: account.login,
         envelopes: vectors.envelopes, deviceList: vectors.deviceLists[0].list,
       },
     });
@@ -142,8 +142,12 @@ describe("a sign-up and a removal as the app makes them", () => {
     for (const device of [vectors.deviceLists[2].contents.devices[1], gone]) {
       await h.db.query("INSERT INTO devices (account_id, device_id, signing_key) VALUES ($1, $2, $3)", [account.accountID.toLowerCase(), device.deviceID.toLowerCase(), bytes(device.signingKey)]);
     }
-    advance(h, 30);
-    expect(await write("/v1/rotation", { rotation: removal.rotation, totpCode: totpCode(seed, Math.floor(h.clock.now.getTime() / 30_000)) })).toEqual({
+    advance(h, 90);
+    // The authenticator went with it: the kit sets a new one, and confirms the removal.
+    const { change, uri } = vectors.authenticator, newSeed = bytes(change.seed);
+    expect(uri).toBe(totpURI(newSeed, change.email));
+    expect((await h.app.inject({ method: "POST", url: "/v1/authenticator", payload: { ...change, newCode: nowCode(newSeed) } })).json()).toEqual({ ok: true });
+    expect(await write("/v1/rotation", { rotation: removal.rotation, kit: removal.kit })).toEqual({
       list: { version: 4, hash: deviceListHash(removed.list).toString("base64"), epoch: 2 }, vault: { version: 3, hash: vaultLinkHash(removed.blob.link).toString("base64"), epoch: 2 }, removed: [gone.deviceID.toLowerCase()],
     });
   });

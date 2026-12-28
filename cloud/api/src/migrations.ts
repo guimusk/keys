@@ -18,6 +18,14 @@ export const migrations: string[][] = [
       -- Authenticator codes tried (after a right login secret) since totp_window began.
       totp_attempts integer NOT NULL DEFAULT 0,
       totp_window timestamptz NOT NULL DEFAULT now(),
+      -- The same for passwords tried with the recovery kit's word in place of a code, for a new
+      -- authenticator and for a rotation.
+      kit_attempts integer NOT NULL DEFAULT 0,
+      kit_window timestamptz NOT NULL DEFAULT now(),
+      kit_rotation_attempts integer NOT NULL DEFAULT 0,
+      kit_rotation_window timestamptz NOT NULL DEFAULT now(),
+      -- When the authenticator was last set (the kit's time, if by the kit): none signed until then sets another.
+      totp_set_at bigint NOT NULL DEFAULT 0,
       created_at timestamptz NOT NULL DEFAULT now()
     )`,
     `CREATE TABLE signups (

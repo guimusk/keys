@@ -5,9 +5,9 @@ import { buildApp } from "../src/app.js";
 import { random, sha256 } from "../src/crypto.js";
 import type { Db } from "../src/db.js";
 import { migrate, postgresDb } from "../src/db.js";
-import { type ChainHead, type RecoveryKit, deliverySignedBytes, deviceListHash, deviceListSignedBytes, vaultLinkHash, vaultLinkSignedBytes } from "../src/formats.js";
-import { loginStatement, Purpose } from "../src/signatures.js";
-import { totpCode } from "../src/totp.js";
+import { type ChainHead, type RecoveryKit, type Rotation, deliverySignedBytes, deviceListHash, deviceListSignedBytes, vaultLinkHash, vaultLinkSignedBytes } from "../src/formats.js";
+import { authenticatorStatement, kitRotationStatement, loginStatement, Purpose } from "../src/signatures.js";
+import { totpCode, totpURI } from "../src/totp.js";
 
 /** PGlite (Postgres in WebAssembly) behind the API's `Db`, fresh for each test. */
 export function pgliteDb(pg: PGlite): Db {
@@ -92,6 +92,12 @@ export class TestDevice {
 /** An account's recovery kit: an id and a signing key like a device's, named in its device lists. */
 export class TestKit extends TestDevice {
   get record(): RecoveryKit { return { kitID: upper(this.id), signingKey: this.publicKey }; }
+
+  /** `RecoveryKey.confirm`: its word for `rotation`, at `now`. */
+  confirm(rotation: object, now: Date) {
+    const timestamp = Math.floor(now.getTime() / 1000);
+    return { timestamp, signature: this.sign(Purpose.kitRotation, kitRotationStatement(rotation as Rotation, timestamp)) };
+  }
 }
 
 /** The seed in an otpauth URI, and the code for the clock's current step. */
@@ -219,6 +225,18 @@ export async function logIn(h: Harness, account: Account, device: TestDevice, ch
 export function confirmation(h: Harness, account: Account) {
   advance(h, 30);
   return { loginSecret: account.loginSecret, totpCode: codeFor(account.totpURI, h.clock.now) };
+}
+
+/** `AuthenticatorChange`, but for what confirms it: a new seed for `account`, with the code it gives now, and its URI. */
+export function newAuthenticator(h: Harness, account: Pick<Account, "email" | "loginSecret">) {
+  const seed = random(20), uri = totpURI(seed, account.email);
+  return { change: { email: account.email, loginSecret: account.loginSecret, seed: seed.toString("base64"), newCode: codeFor(uri, h.clock.now) }, uri };
+}
+
+/** `KitProof` in an `AuthenticatorChange`: `kit`'s word for `seed`, at the clock's time or `late` seconds after. */
+export function kitProof(h: Harness, accountID: string, kit: TestDevice, seed: string, { late = 0, purpose = Purpose.authenticator as string } = {}) {
+  const timestamp = Math.floor(h.clock.now.getTime() / 1000) + late;
+  return { timestamp, signature: kit.sign(purpose, authenticatorStatement(accountID, Buffer.from(seed, "base64"), timestamp)) };
 }
 
 /** Moves the clock on by `seconds` (so a new authenticator code is due). */

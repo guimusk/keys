@@ -110,6 +110,7 @@ export async function append(db: Db, ctx: Context, session: Session, chain: Chai
   const link = chain.link(item as never);
   if (link.accountID.toLowerCase() !== session.accountID) throw new Refusal(400, "otherAccount");
   const kit = link.kit && (await kitOf(db, session.accountID));
+  if (link.kit && !kit) throw new Error("An account without a device list");
   const signer = link.signerID.toLowerCase();
   const byKit = kit !== undefined && signer === kit.kitID.toLowerCase();
   const signingKey = byKit ? canonicalBase64(kit.signingKey)! : signer === session.deviceID ? session.signingKey : null;
@@ -125,7 +126,7 @@ export async function append(db: Db, ctx: Context, session: Session, chain: Chai
   // (The head goes too once this one replaces it; refused, the transaction puts it all back.)
   if (chain.table === "vault_versions") await pruneVault(db, session.accountID, link.version);
   const text = JSON.stringify(item);
-  await checkQuota(db, ctx, session.accountID, text.length, rotating);
+  await checkQuota(db, ctx, session.accountID, text.length, rotating || byKit);
   const hash = sha256(link.signedBytes);
   await db.query(`INSERT INTO ${chain.table} (account_id, version, hash, key_epoch, size, body) VALUES ($1, $2, $3, $4, $5, $6)`, [
     session.accountID, link.version, hash, link.epoch, text.length, text,
@@ -180,23 +181,24 @@ export async function headOf(db: Db, table: Table, accountID: string): Promise<C
     : { version: 0, hash: Buffer.alloc(32).toString("base64"), epoch: 0 };
 }
 
-/** The recovery kit in use: the one the newest device list names (every account has a list from its start). */
-async function kitOf(db: Db, accountID: string): Promise<RecoveryKit> {
+/** The recovery kit in use: the one the newest device list names (every account has a list from its start; none, no account). */
+export async function kitOf(db: Db, accountID: string): Promise<RecoveryKit | undefined> {
   const [row] = await db.query<{ body: string }>("SELECT body FROM device_lists WHERE account_id = $1 ORDER BY version DESC LIMIT 1", [accountID]);
-  return (JSON.parse(row!.body) as DeviceList).kit;
+  return row && (JSON.parse(row.body) as DeviceList).kit;
 }
 
 /**
  * Refuses what would take the account past its quota (call inside a transaction holding the
- * account). A rotation may go a quarter past it: a device that filled the account can still be
- * removed, whoever else is far behind.
+ * account). A rotation may go a quarter past it, and so may a list the recovery kit signs: a device
+ * that filled the account can still be removed, whoever else is far behind, and by someone who
+ * lost every device and first has to get a new one trusted.
  */
-export async function checkQuota(db: Db, ctx: Context, accountID: string, adding: number, rotating = false): Promise<void> {
+export async function checkQuota(db: Db, ctx: Context, accountID: string, adding: number, extra = false): Promise<void> {
   const [row] = await db.query<{ used: string }>(
     `SELECT (COALESCE((SELECT sum(size) FROM vault_versions WHERE account_id = $1), 0)
            + COALESCE((SELECT sum(size) FROM device_lists WHERE account_id = $1), 0)
            + COALESCE((SELECT sum(size) FROM deliveries WHERE account_id = $1), 0))::text AS used`,
     [accountID],
   );
-  if (Number(row?.used ?? 0) + adding > ctx.config.quotaBytes * (rotating ? 1.25 : 1)) throw new Refusal(413, "quotaReached");
+  if (Number(row?.used ?? 0) + adding > ctx.config.quotaBytes * (extra ? 1.25 : 1)) throw new Refusal(413, "quotaReached");
 }

@@ -5,6 +5,7 @@ import { bytes, type Db } from "./db.js";
 import { SecretBox, sha256 } from "./crypto.js";
 import { MiB } from "./formats.js";
 import { accountRoutes } from "./routes/account.js";
+import { authenticatorRoutes } from "./routes/authenticator.js";
 import { chainRoutes } from "./routes/chains.js";
 import { deliveryRoutes } from "./routes/deliveries.js";
 import { pairingRoutes } from "./routes/pairing.js";
@@ -124,6 +125,7 @@ export async function buildApp(context: Omit<Context, "totpBox"> & { logger?: bo
 
   await app.register(async (v1) => {
     await accountRoutes(v1, ctx);
+    await authenticatorRoutes(v1, ctx);
     await chainRoutes(v1, ctx);
     await deliveryRoutes(v1, ctx);
     await pairingRoutes(v1, ctx);

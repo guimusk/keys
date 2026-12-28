@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../src/db.js";
+import { kitRotationStatement, Purpose } from "../src/signatures.js";
 import { type Account, advance, b64, blob, codeFor, collect, confirmation, delivery, deviceList, envelopes, type Harness, harness, logIn, rotate, rotation, signUp, start, TestDevice, TestKit, zeros } from "./helpers.js";
 
 type Auth = { authorization: string };
@@ -72,6 +73,20 @@ describe("a device removed, and every key changed with it", () => {
     expect((await post("/v1/vault", { blob: next.blob }, padAuth)).statusCode).toBe(200);
   });
 
+  it("can be confirmed by the recovery kit, for whoever lost the authenticator", async () => {
+    const oldKit = account.kit, newKit = new TestKit();
+    const send = (rotation: object, kit: TestKit) => post("/v1/rotation", { rotation, kit: kit.confirm(rotation, h.clock.now) });
+    // Even once the tries at a code are used up.
+    advance(h, 30);
+    for (let attempt = 0; attempt < 11; attempt++) await logIn(h, account, pad, { totpCode: "000000" });
+    const made = rotation(account, { staying: [pad], kit: newKit.record });
+    expect((await send(made.rotation, oldKit)).json()).toEqual({ list: made.list, vault: made.vault, removed: [phone.id] });
+    // From here on it is the new kit that confirms, and the old one nothing.
+    const next = rotation({ ...account, loginSecret: made.rotation.newLoginSecret }, { staying: [pad], list: made.list, vault: made.vault });
+    expect((await send(next.rotation, oldKit)).json()).toEqual({ error: "loginFailed" });
+    expect((await send(next.rotation, newKit)).statusCode).toBe(200);
+  });
+
   it("happens whole or not at all, wherever it stops", async () => {
     await post("/v1/vault", { blob: blob(account, 1, zeros).blob });
     const vault = (await read("/v1/vault")).head;
@@ -136,6 +151,31 @@ describe("a rotation is refused, and changes nothing,", () => {
     expect((await post("/v1/rotation", { rotation: next.rotation, totpCode: codeFor(account.totpURI, h.clock.now) })).statusCode).toBe(200);
   });
 
+  it("with the recovery kit's word for anything else, or without the password", async () => {
+    const made = rotation(account, { staying: [pad] }).rotation, { kit } = account, before = await everything(), now = h.clock.now;
+    const send = async (body: object, change: object = {}) => {
+      const response = await post("/v1/rotation", { rotation: { ...made, ...change }, ...body });
+      return [response.statusCode, response.json().error];
+    };
+    const good = kit.confirm(made, now), by = (who: TestDevice, purpose: string) => ({ ...good, signature: who.sign(purpose, kitRotationStatement(made as never, good.timestamp)) });
+    const wrong = {
+      "another removal": kit.confirm(rotation(account, { staying: [pad] }).rotation, now),
+      "what signs in after it, changed": kit.confirm({ ...made, newLoginSecret: b64(32, 9) }, now),
+      "another time": { ...good, timestamp: good.timestamp + 1 },
+      "too long ago": kit.confirm(made, new Date(now.getTime() - 301_000)),
+      "as a device list": by(kit, Purpose.deviceList),
+      "by the kit it brings": new TestKit().confirm(made, now),
+      "by the device": by(account.device, Purpose.kitRotation),
+    };
+    for (const [name, proof] of Object.entries(wrong)) expect(await send({ kit: proof }), name).toEqual([401, "loginFailed"]);
+    expect(await send({ kit: good }, { loginSecret: b64(32, 1) })).toEqual([401, "loginFailed"]);
+    // One or the other, so a wrong code is never passed over.
+    expect(await send({ kit: good, totpCode: "000000" })).toEqual([400, "badRequest"]);
+    expect(await send({})).toEqual([400, "badRequest"]);
+    expect(await everything()).toEqual(before);
+    expect(await send({ kit: good })).toEqual([200, undefined]);
+  });
+
   it("when another device wrote first, without spending the code", async () => {
     const made = rotation(account, { staying: [pad] });
     const v1 = blob(account, 1, zeros, { signer: pad });
@@ -155,6 +195,11 @@ describe("a rotation is refused, and changes nothing,", () => {
     const late = await rotate(h, account, made.rotation);
     expect(late.json()).toEqual({ error: "notNext", head: account.list, vault: { version: 1, hash: v1.hash, epoch: 1 } });
     expect(await h.db.query("SELECT 1 FROM devices")).toHaveLength(3);
+    // Another rotation too: it says where things stand, not that the password was wrong.
+    const vault = { version: 1, hash: v1.hash, epoch: 1 }, first = rotation(account, { staying: [pad], vault }), second = rotation(account, { staying: [pad], vault });
+    advance(h, 30);
+    meanwhile(async () => expect((await rotate(h, account, first.rotation)).statusCode).toBe(200));
+    expect((await post("/v1/rotation", { rotation: second.rotation, totpCode: codeFor(account.totpURI, h.clock.now) })).json()).toEqual({ error: "notNext", head: first.list, vault: first.vault });
   });
 
   it("unless the epoch goes up by one, with a new kit, signed by the device", async () => {

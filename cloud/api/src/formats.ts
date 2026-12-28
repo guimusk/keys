@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { canonicalBase64, sha256 } from "./crypto.js";
+import { canonicalBase64, normalizedEmail, sha256 } from "./crypto.js";
 
 /**
  * The shapes KeysCore sends, as Swift's JSONEncoder writes them (UUIDs in capitals, bytes in
@@ -17,6 +17,9 @@ const b64 = (min: number, max: number) =>
     const data = canonicalBase64(text);
     return data !== null && data.length >= min && data.length <= max;
   }, "base64");
+
+/** An email, normalized: one "@", no control characters, at most 254 characters. */
+export const email = z.string().max(254).transform(normalizedEmail).refine((text) => /^[^@\p{Cc}]+@[^@\p{Cc}]+$/u.test(text), "email");
 
 export const MiB = 1024 * 1024;
 
@@ -115,6 +118,18 @@ export const rotationSchema = z
   })
   .refine((rotation) => rotation.newLoginSecret !== rotation.loginSecret, "newLoginSecret");
 export type Rotation = z.infer<typeof rotationSchema>;
+
+/** What confirms something with the login secret: an authenticator code, or the recovery kit in its place (`KitProof`). */
+const confirmedBy = { totpCode: z.string().optional(), kit: z.object({ timestamp: uint, signature: b64(64, 64) }).optional() };
+export type KitProof = NonNullable<z.infer<z.ZodObject<typeof confirmedBy>>["kit"]>;
+/** One or the other, so a wrong code is never passed over. */
+const oneOfThem = (body: { totpCode?: unknown; kit?: unknown }): boolean => (body.totpCode === undefined) !== (body.kit === undefined);
+
+/** One rotation, confirmed. */
+export const confirmedRotationSchema = z.object({ rotation: rotationSchema, ...confirmedBy }).refine(oneOfThem, "totpCode or kit");
+
+/** `AuthenticatorChange`. */
+export const authenticatorSchema = z.object({ email, loginSecret, seed: b64(20, 20), newCode: z.string(), ...confirmedBy }).refine(oneOfThem, "totpCode or kit");
 
 /** `LoginProof`: the device, its signing key, when, and its signature of that. */
 export const loginProofSchema = z.object({
