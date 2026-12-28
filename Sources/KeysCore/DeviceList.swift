@@ -9,7 +9,9 @@ public struct DeviceRecord: Codable, Equatable, Hashable, Sendable {
     public static let maximumNameBytes = 128
 
     /// What a device may do. A role this version doesn't know makes the list unreadable, rather
-    /// than a device trusted with who knows what.
+    /// than a device trusted with who knows what. So a new role comes with a new
+    /// `DeviceList.format`: older apps then say they need updating, and don't take the list for one
+    /// to go around (`AccountReading`).
     public enum Role: String, Codable, Sendable {
         /// The Keys app: writes the vault, and says who else may (the device lists, the keys sent).
         case app
@@ -130,8 +132,8 @@ public struct DeviceListContents: Codable, Equatable, Sendable {
 
     /// Ids, keys and names in bounds; no id or key twice, the kit's included; every key a valid
     /// P256 point; retired keys of earlier epochs only, each once.
-    func validate(epoch: UInt32, kit: RecoveryKit) throws {
-        guard !devices.isEmpty, devices.count <= 1000, (try? P256.Signing.PublicKey(x963Representation: kit.signingKey)) != nil else { throw KeysCore.Failure.unknownFormat }
+    func validate(epoch: UInt32, kit: RecoveryKit, limits: DeviceList.Limits) throws {
+        guard !devices.isEmpty, devices.count <= limits.devices, (try? P256.Signing.PublicKey(x963Representation: kit.signingKey)) != nil else { throw KeysCore.Failure.unknownFormat }
         guard Set(devices.map(\.deviceID) + [kit.kitID]).count == devices.count + 1,
               Set(devices.map(\.signingKey) + [kit.signingKey]).count == devices.count + 1,
               Set(devices.map(\.agreementKey)).count == devices.count else { throw KeysCore.Failure.unknownFormat }
@@ -151,15 +153,22 @@ public struct DeviceListContents: Codable, Equatable, Sendable {
 /// keys) requires the next key epoch, so what's written after it left is sealed under a key it
 /// never had. The recovery kit can sign one too, only to add a device (see `RecoveryKit`).
 ///
-/// A device reads lists only through `walk` (or `open`, one at a time, under the key it holds), so
-/// where it ends up is always a list sealed under its own key: as long as that key is the current
+/// A device reads lists only through `AccountReading.read`, or `walk` for the lists alone (or
+/// `open`, one at a time, under the key it holds), so where it ends up is always a list sealed under its own key: as long as that key is the current
 /// one, someone holding only an earlier key (a removed device) can't make it stop at a list of its
 /// own. A key that came from the newest kit is always the current one, and so is one a password
 /// envelope opened with the newest secret key: both change with it (`KeyRotation`).
 public struct DeviceList: Codable, Equatable, Sendable {
     public static let format = "keys-cloud-devices/2"
-    /// The most a list may weigh sealed: well above a thousand devices, far below what would hurt.
-    static let maximumSealedSize = 1 << 20
+    /// The most a list may name and weigh sealed: far more than anyone needs, far below what would
+    /// hurt. One signed by the recovery kit may go past what a device's may, or a stolen Mac could
+    /// fill the list and leave no room for the one that is to replace it.
+    struct Limits {
+        let devices: Int
+        let sealed: Int
+        static let device = Limits(devices: 1000, sealed: 1 << 20)
+        static let kit = Limits(devices: 1001, sealed: 5 << 18)
+    }
 
     public var format = DeviceList.format
     public var accountID: UUID
@@ -325,8 +334,10 @@ public struct DeviceList: Codable, Equatable, Sendable {
         return State(head: head, vault: vault, kit: kit, contents: contents)
     }
 
+    private var limits: Limits { signerID == kit.kitID ? .kit : .device }
+
     private var hasShape: Bool {
-        format == Self.format && previousHash.count == 32 && vault.hash.count == 32 && kit.signingKey.count == 65 && sealed.count <= Self.maximumSealedSize
+        format == Self.format && previousHash.count == 32 && vault.hash.count == 32 && kit.signingKey.count == 65 && sealed.count <= limits.sealed
     }
 
     /// Reads `lists` (consecutive, oldest first) after `start` (nil: from the account's first
@@ -337,7 +348,7 @@ public struct DeviceList: Codable, Equatable, Sendable {
     /// holding only an older key can't make a device stop short at a list of its own, as long as
     /// the key held is the current one (see the note on `DeviceList`). Returns each list accepted,
     /// `start` first: what the vault's versions are checked against (`VaultLink.verify`), the last
-    /// being the one in force.
+    /// being the one in force. One refused anywhere stops it all (`AccountReading` reads up to there).
     public static func walk(_ lists: [DeviceList], from start: State?, with vaultKey: VaultKey, accountID: UUID) throws -> [State] {
         guard let last = lists.last else {
             guard let start, start.head.epoch == vaultKey.epoch else { throw KeysCore.Failure.rolledBack }
@@ -355,6 +366,13 @@ public struct DeviceList: Codable, Equatable, Sendable {
         }
         guard states.last?.head == last.head else { throw KeysCore.Failure.forked }
         return states
+    }
+
+    /// What opens the lists of earlier epochs among `lists`: the keys kept by the first under
+    /// `vaultKey`, which replaced the last of them. Its own turn to be checked comes with the rest:
+    /// until then its keys only open what is checked in turn too.
+    static func retired(in lists: [DeviceList], with vaultKey: VaultKey) -> DeviceListContents? {
+        lists.first { $0.keyEpoch == vaultKey.epoch && $0.hasShape }.flatMap { try? $0.decrypt(with: vaultKey) }
     }
 
     /// The list a pairing delivery names: trusted because the delivery (whose sender the person
@@ -378,7 +396,7 @@ public struct DeviceList: Codable, Equatable, Sendable {
         } catch {
             throw KeysCore.Failure.cannotOpen
         }
-        try contents.validate(epoch: keyEpoch, kit: kit)
+        try contents.validate(epoch: keyEpoch, kit: kit, limits: limits)
         return contents
     }
 

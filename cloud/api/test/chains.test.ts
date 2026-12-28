@@ -9,6 +9,22 @@ afterEach(async () => { await h.close(); });
 const postBlob = (item: unknown, auth = account.auth) => h.app.inject({ method: "POST", url: "/v1/vault", headers: auth, payload: { blob: item } });
 const postList = (item: unknown, auth = account.auth) => h.app.inject({ method: "POST", url: "/v1/devices", headers: auth, payload: { list: item } });
 
+describe("a device list's size", () => {
+  it("leaves the recovery kit more room than a device can fill", async () => {
+    let head = account.list;
+    const add = async (signer: TestDevice, size: number) => {
+      const answer = (await postList(deviceList(account.accountID, signer, head.version + 1, head.hash, 1, { kit: account.kit.record, size }).list)).json();
+      head = answer.head ?? head;
+      return answer.error ?? "taken";
+    };
+    const most = 1024 * 1024;
+    expect(await add(account.device, most + 1)).toBe("badRequest");
+    expect(await add(account.device, most)).toBe("taken");
+    expect(await add(account.kit, 1.25 * most + 1)).toBe("badRequest");
+    expect(await add(account.kit, 1.25 * most)).toBe("taken");
+  });
+});
+
 describe("the vault's versions", () => {
   it("are taken one after the other, each naming the one before", async () => {
     const v1 = blob(account, 1, zeros);
@@ -116,7 +132,7 @@ describe("the vault's versions", () => {
     await small.close();
   });
 
-  it("go once every device has gone past them, never the head", async () => {
+  it("go once every device holds a later one, never the head", async () => {
     const phone = new TestDevice();
     advance(h, 30);
     const phoneAuth = { authorization: `Bearer ${(await logIn(h, account, phone)).json().token}` };
@@ -129,23 +145,23 @@ describe("the vault's versions", () => {
     let previous = zeros;
     for (let version = 1; version <= 3; version++) previous = await write(version, previous);
     expect(await kept()).toEqual([1, 2, 3]);
-    // The phone holds 2: it still needs 3, and nothing older.
+    // The phone holds 2, which stays: a rotation may have to go back to it.
     await h.app.inject({ method: "GET", url: "/v1/vault?after=2", headers: phoneAuth });
     previous = await write(4, previous);
-    expect(await kept()).toEqual([3, 4]);
+    expect(await kept()).toEqual([2, 3, 4]);
     // A device can't claim more than there is.
     await h.app.inject({ method: "GET", url: "/v1/vault?after=99", headers: phoneAuth });
     expect(await h.db.query("SELECT vault_seen::text AS seen FROM devices WHERE device_id = $1", [phone.id])).toEqual([{ seen: "4" }]);
     previous = await write(5, previous);
-    expect(await kept()).toEqual([5]);
+    expect(await kept()).toEqual([4, 5]);
     // Behind again, the phone keeps what it hasn't read.
     previous = await write(6, previous);
     previous = await write(7, previous);
-    expect(await kept()).toEqual([5, 6, 7]);
+    expect(await kept()).toEqual([4, 5, 6, 7]);
     // Removed, a device holds nothing back; the head always stays.
     expect((await h.app.inject({ method: "POST", url: `/v1/devices/${phone.id}/remove`, headers: account.auth, payload: confirmation(h, account) })).statusCode).toBe(200);
     await write(8, previous);
-    expect(await kept()).toEqual([8]);
+    expect(await kept()).toEqual([7, 8]);
   });
 
   it("go on past any number of digits, and a device far behind walks them all", async () => {

@@ -69,6 +69,10 @@ export const migrations: string[][] = [
       version bigint NOT NULL,
       hash bytea NOT NULL,
       key_epoch bigint NOT NULL,
+      -- The device that sent it, and the version of the other chain it names: what a rotation that
+      -- goes around the last ones goes by.
+      sender_id uuid NOT NULL,
+      other_version bigint NOT NULL,
       size integer NOT NULL,
       body text NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now(),
@@ -79,6 +83,10 @@ export const migrations: string[][] = [
       version bigint NOT NULL,
       hash bytea NOT NULL,
       key_epoch bigint NOT NULL,
+      -- The device that sent it, and the version of the other chain it names: what a rotation that
+      -- goes around the last ones goes by.
+      sender_id uuid NOT NULL,
+      other_version bigint NOT NULL,
       size integer NOT NULL,
       body text NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now(),

@@ -52,6 +52,9 @@ export const publicKey = b64(65, 65).refine((text) => canonicalBase64(text)?.[0]
 const recoveryKitSchema = z.object({ kitID: uuid, signingKey: publicKey });
 export type RecoveryKit = z.infer<typeof recoveryKitSchema>;
 
+/** Whether a list says the kit it names signed it. */
+const isByKit = (list: { signerID: string; kit: RecoveryKit }): boolean => list.signerID.toLowerCase() === list.kit.kitID.toLowerCase();
+
 export const deviceListSchema = z.object({
   format: z.literal("keys-cloud-devices/2"),
   accountID: uuid,
@@ -61,9 +64,10 @@ export const deviceListSchema = z.object({
   vault: chainHead,
   kit: recoveryKitSchema,
   signerID: uuid,
-  sealed: b64(1, MiB),
+  sealed: b64(1, 1.25 * MiB),
   signature: b64(64, 64),
-});
+  // The recovery kit's may weigh a quarter more than any other (`DeviceList.Limits`).
+}).refine((list) => isByKit(list) || canonicalBase64(list.sealed)!.length <= MiB, "sealed");
 export type DeviceList = z.infer<typeof deviceListSchema>;
 
 export const deliverySchema = z.object({
@@ -105,10 +109,12 @@ export function envelopeMethod(envelope: Envelope): "password" | "recoveryKey" |
 
 /**
  * `KeyRotation`: everything that changes when a device is removed, or when the keys alone do. What
- * signs in from here on can't be what did until now: a device removed knows that one.
+ * signs in from here on can't be what did until now: a device removed knows that one. `adding` is
+ * the recovery kit's list that gets the device writing this trusted, just before.
  */
 export const rotationSchema = z
   .object({
+    adding: deviceListSchema.refine(isByKit, "by the kit").optional(),
     list: deviceListSchema,
     blob: blobSchema,
     envelopes: envelopesSchema,
@@ -125,8 +131,11 @@ export type KitProof = NonNullable<z.infer<z.ZodObject<typeof confirmedBy>>["kit
 /** One or the other, so a wrong code is never passed over. */
 const oneOfThem = (body: { totpCode?: unknown; kit?: unknown }): boolean => (body.totpCode === undefined) !== (body.kit === undefined);
 
-/** One rotation, confirmed. */
-export const confirmedRotationSchema = z.object({ rotation: rotationSchema, ...confirmedBy }).refine(oneOfThem, "totpCode or kit");
+/**
+ * One rotation, confirmed. One that goes around what no device takes (`AccountReading`) says where
+ * both chains stood when it was made, and follows on from an earlier point.
+ */
+export const confirmedRotationSchema = z.object({ rotation: rotationSchema, around: z.object({ list: chainHead, vault: chainHead }).optional(), ...confirmedBy }).refine(oneOfThem, "totpCode or kit");
 
 /** `AuthenticatorChange`. */
 export const authenticatorSchema = z.object({ email, loginSecret, seed: b64(20, 20), newCode: z.string(), ...confirmedBy }).refine(oneOfThem, "totpCode or kit");

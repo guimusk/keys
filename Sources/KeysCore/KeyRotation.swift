@@ -50,7 +50,16 @@ public struct RecoverySheet: Equatable, Sendable {
 ///
 /// A passkey's envelope can't be made here (only the passkey gives what seals it), so the ones
 /// there were go, and each is added again afterwards.
+///
+/// It follows on from the point its device reached. When something no device takes was written after
+/// that (`AccountReading.refused`), it is sent as a rotation that goes around: the server drops what
+/// came after that point, all of it by devices that leave, in the same write. Whoever reads it finds
+/// chains with nothing missing and nothing to skip.
 public struct KeyRotation: Codable, Equatable, Sendable {
+    /// The recovery kit's list that gets the device writing this trusted (`DeviceList.adding`), for
+    /// whoever has no other left: the one before `list`. In one write, so the device removed has no
+    /// moment in between to write in.
+    public var adding: DeviceList?
     /// Without who left, under the new vault key, naming the vault's version before `blob`.
     public var list: DeviceList
     /// The vault, sealed under the new key: the version after, naming `list`.
@@ -68,13 +77,15 @@ public struct KeyRotation: Codable, Equatable, Sendable {
 
     /// The rotation that takes out `gone` (none, to change the keys alone), written by `device`
     /// from what it holds, which must be the newest there is (the server refuses it otherwise:
-    /// read what's missing and make it again). `contents` is the vault as of `held.vault`; the
+    /// read what's missing and make it again), unless it is to go around what came after, which no
+    /// device takes. `adding` is the kit's list that put `device` in `held.list`, if it isn't on the
+    /// server yet. `contents` is the vault as of `held.vault`; the
     /// password is the current one, and its salt and rounds the account's. Returns what this
     /// device holds once the server has taken it, and not before.
-    public static func make(removing gone: Set<UUID> = [], from held: AccountState, vault contents: Data, password: String, serverSalt: Data, iterations: Int, sheet: RecoverySheet, device: DeviceSigner, at date: Date = Date()) throws -> (rotation: KeyRotation, held: AccountState) {
+    public static func make(removing gone: Set<UUID> = [], adding: DeviceList? = nil, from held: AccountState, vault contents: Data, password: String, serverSalt: Data, iterations: Int, sheet: RecoverySheet, device: DeviceSigner, at date: Date = Date()) throws -> (rotation: KeyRotation, held: AccountState) {
         let accountID = held.accountID, before = held.list.contents
         let staying = before.devices.filter { !gone.contains($0.deviceID) }
-        guard staying.count + gone.count == before.devices.count, held.vaultKey.epoch < .max, sheet.secretKey != held.secretKey else { throw KeysCore.Failure.unknownFormat }
+        guard staying.count + gone.count == before.devices.count, held.vaultKey.epoch < .max, sheet.secretKey != held.secretKey, adding.map({ $0.head == held.list.head }) ?? true else { throw KeysCore.Failure.unknownFormat }
 
         let vaultKey = VaultKey(epoch: held.vaultKey.epoch + 1)
         let next = DeviceListContents(devices: staying, retiredKeys: before.retiredKeys + [RetiredKey(held.vaultKey)])
@@ -85,7 +96,7 @@ public struct KeyRotation: Codable, Equatable, Sendable {
         let old = try MasterPassword.derive(password, secretKey: held.secretKey, accountID: accountID, serverSalt: serverSalt, iterations: iterations)
         let new = try MasterPassword.derive(password, secretKey: sheet.secretKey, accountID: accountID, serverSalt: serverSalt, iterations: iterations)
         let rotation = KeyRotation(
-            list: list, blob: blob,
+            adding: adding, list: list, blob: blob,
             envelopes: [
                 try .password(new, sealing: vaultKey, accountID: accountID, serverSalt: serverSalt, iterations: iterations),
                 try .recoveryKey(sheet.recovery, sealing: vaultKey, accountID: accountID),

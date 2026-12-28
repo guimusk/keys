@@ -14,6 +14,7 @@ const signingKey = bytes(account.login.signingKey);
 const vaultKey = bytes(keys.vaultKey);
 const removal = vectors.rotation;
 const removed = rotationSchema.parse(removal.rotation);
+const back = rotationSchema.parse(vectors.around.rotation);
 
 /** Each way `item` could be changed on the server and still have its shape: one per header field, and one bit of what's sealed. */
 function changes<T extends { sealed: string }>(item: T, fields: Partial<T>): T[] {
@@ -110,7 +111,7 @@ describe("what KeysCore sealed and signed", () => {
   });
 });
 
-describe("a sign-up and a removal as the app makes them", () => {
+describe("a sign-up, a removal and a way back as the app makes them", () => {
   let h: Harness;
   beforeEach(async () => { h = await harness(); });
   afterEach(async () => { await h.close(); });
@@ -149,6 +150,21 @@ describe("a sign-up and a removal as the app makes them", () => {
     expect((await h.app.inject({ method: "POST", url: "/v1/authenticator", payload: { ...change, newCode: nowCode(newSeed) } })).json()).toEqual({ ok: true });
     expect(await write("/v1/rotation", { rotation: removal.rotation, kit: removal.kit })).toEqual({
       list: { version: 4, hash: deviceListHash(removed.list).toString("base64"), epoch: 2 }, vault: { version: 3, hash: vaultLinkHash(removed.blob.link).toString("base64"), epoch: 2 }, removed: [gone.deviceID.toLowerCase()],
+    });
+
+    // The Mac, stolen, writes a list no device takes, and nobody could write after it. A new Mac
+    // signs in, and goes around it with the sheet.
+    const { refused, seen, login, rotation, kit } = vectors.around;
+    const blocked = await write("/v1/devices", { list: refused });
+    expect(blocked).toEqual({ head: { version: 5, hash: deviceListHash(refused).toString("base64"), epoch: 2 } });
+    advance(h, 60);
+    const entered = await h.app.inject({ method: "POST", url: "/v1/login/finish", payload: { email: change.email, loginSecret: removed.newLoginSecret, totpCode: nowCode(newSeed), device: login } });
+    const send = async (payload: object) => (await h.app.inject({ method: "POST", url: "/v1/rotation", payload, headers: { authorization: `Bearer ${entered.json().token}` } })).json();
+    const vault = { version: 3, hash: vaultLinkHash(removed.blob.link).toString("base64"), epoch: 2 };
+    expect(await send({ rotation, kit })).toEqual({ error: "notNext", head: blocked.head, vault });
+    expect(await send({ rotation, kit, around: seen })).toEqual({
+      list: { version: 6, hash: deviceListHash(back.list).toString("base64"), epoch: 3 }, vault: { version: 4, hash: vaultLinkHash(back.blob.link).toString("base64"), epoch: 3 },
+      removed: expect.arrayContaining([account.login.deviceID.toLowerCase(), vectors.deviceLists[2].contents.devices[1].deviceID.toLowerCase()]),
     });
   });
 });

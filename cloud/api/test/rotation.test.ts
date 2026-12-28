@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../src/db.js";
+import { headOf } from "../src/routes/chains.js";
 import { kitRotationStatement, Purpose } from "../src/signatures.js";
+import type { ChainHead } from "../src/formats.js";
 import { type Account, advance, b64, blob, codeFor, collect, confirmation, delivery, deviceList, envelopes, type Harness, harness, logIn, rotate, rotation, signUp, start, TestDevice, TestKit, zeros } from "./helpers.js";
 
 type Auth = { authorization: string };
@@ -37,10 +39,14 @@ async function everything(): Promise<Record<string, unknown>> {
   return held;
 }
 
-/** Runs `before` as the next transaction starts: what happens while a request is on its way. */
-function meanwhile(before: (db: Db) => Promise<unknown>): void {
+/**
+ * Runs `before` as the next transaction starts, or the one `at` that count: what happens while a
+ * request is on its way. (A rotation's first only looks, before the code is spent.)
+ */
+function meanwhile(before: (db: Db) => Promise<unknown>, at = 1): void {
   const real = h.db.transaction;
   h.db.transaction = async (body) => {
+    if (--at > 0) return real(body);
     h.db.transaction = real;
     await before(h.db);
     return real(body);
@@ -191,14 +197,14 @@ describe("a rotation is refused, and changes nothing,", () => {
   it("when another device writes as it is being taken", async () => {
     const made = rotation(account, { staying: [pad] });
     const v1 = blob(account, 1, zeros, { signer: pad });
-    meanwhile(() => h.app.inject({ method: "POST", url: "/v1/vault", headers: padAuth, payload: { blob: v1.blob } }));
+    meanwhile(() => h.app.inject({ method: "POST", url: "/v1/vault", headers: padAuth, payload: { blob: v1.blob } }), 2);
     const late = await rotate(h, account, made.rotation);
     expect(late.json()).toEqual({ error: "notNext", head: account.list, vault: { version: 1, hash: v1.hash, epoch: 1 } });
     expect(await h.db.query("SELECT 1 FROM devices")).toHaveLength(3);
     // Another rotation too: it says where things stand, not that the password was wrong.
     const vault = { version: 1, hash: v1.hash, epoch: 1 }, first = rotation(account, { staying: [pad], vault }), second = rotation(account, { staying: [pad], vault });
     advance(h, 30);
-    meanwhile(async () => expect((await rotate(h, account, first.rotation)).statusCode).toBe(200));
+    meanwhile(async () => expect((await rotate(h, account, first.rotation)).statusCode).toBe(200), 2);
     expect((await post("/v1/rotation", { rotation: second.rotation, totpCode: codeFor(account.totpURI, h.clock.now) })).json()).toEqual({ error: "notNext", head: first.list, vault: first.vault });
   });
 
@@ -244,6 +250,11 @@ describe("a rotation is refused, and changes nothing,", () => {
     // One the server doesn't know (forgotten, or paired and never signed in) has to leave the list.
     const unknown = new TestDevice();
     await refused(rotation(account, { staying: [pad, unknown] }).rotation, 404, "noSuchDevice", { devices: [unknown.id] });
+    // Said before the code is spent.
+    advance(h, 30);
+    const totpCode = codeFor(account.totpURI, h.clock.now), send = (staying: TestDevice[]) => post("/v1/rotation", { rotation: rotation(account, { staying }).rotation, totpCode });
+    expect((await send([pad, unknown])).json().error).toBe("noSuchDevice");
+    expect((await send([pad])).statusCode).toBe(200);
   });
 
   it("if what signed in until now would go on signing in", async () => {
@@ -253,6 +264,241 @@ describe("a rotation is refused, and changes nothing,", () => {
   it("before its body is read, for whoever isn't signed in", async () => {
     const response = await h.app.inject({ method: "POST", url: "/v1/rotation", headers: { "content-type": "application/json", "content-length": String(200 * 1024 * 1024) }, payload: "{" });
     expect(response.json()).toEqual({ error: "signedOut" });
+  });
+});
+
+describe("a rotation around what no device takes", () => {
+  type Heads = { list: ChainHead; vault: ChainHead };
+  /** Where both chains stood while they were good: a version by the iPad, under the first list. */
+  let good: Heads;
+  beforeEach(async () => {
+    const v1 = blob(account, 1, zeros, { signer: pad });
+    expect((await post("/v1/vault", { blob: v1.blob }, padAuth)).statusCode).toBe(200);
+    good = { list: account.list, vault: { version: 1, hash: v1.hash, epoch: 1 } };
+  });
+
+  const heads = async (): Promise<Heads> => ({ list: await headOf(h.db, "device_lists", account.accountID), vault: await headOf(h.db, "vault_versions", account.accountID) });
+  /** `device` adds a list the server takes: what it seals, only the devices can tell. */
+  const addList = async (device: TestDevice, auth: Auth) => {
+    const { list, vault } = await heads();
+    const made = deviceList(account.accountID, device, list.version + 1, list.hash, 1, { vault, kit: account.kit.record });
+    expect((await post("/v1/devices", { list: made.list }, auth)).statusCode).toBe(200);
+  };
+  const addVersion = async (device: TestDevice, auth: Auth) => {
+    const { list, vault } = await heads();
+    expect((await post("/v1/vault", { blob: blob(account, vault.version + 1, vault.hash, { signer: device, list }).blob }, auth)).statusCode).toBe(200);
+  };
+  const around = (body: Record<string, unknown> & { newLoginSecret: string }, seen: Heads, auth = account.auth) => rotate(h, account, body, auth, seen);
+
+  it("drops it, and what came after, with whoever wrote it", async () => {
+    await addList(phone, phoneAuth);
+    await addVersion(phone, phoneAuth);
+    await addList(phone, phoneAuth);
+    const seen = await heads(), made = rotation(account, { staying: [pad], ...good });
+    expect([seen.list.version, seen.vault.version]).toEqual([3, 2]);
+    // Not by itself: it might be something this device just hasn't read.
+    expect((await rotate(h, account, made.rotation)).json()).toEqual({ error: "notNext", head: seen.list, vault: seen.vault });
+    expect((await around(made.rotation, seen)).json()).toEqual({ list: made.list, vault: made.vault, removed: [phone.id] });
+    // The chains go on as if it had never been, for who stays as for who comes next.
+    expect((await collect(h, account, pad, { after: 1 })).json()).toEqual({ delivery: made.rotation.deliveries[1], head: made.list, lists: [made.rotation.list] });
+    expect(await read("/v1/vault?after=1", padAuth)).toEqual({ head: made.vault, blobs: [made.rotation.blob] });
+    expect(await read("/v1/account", phoneAuth)).toEqual({ error: "signedOut" });
+    const next = blob(account, 3, made.vault.hash, { signer: pad, list: made.list });
+    expect((await post("/v1/vault", { blob: next.blob }, padAuth)).statusCode).toBe(200);
+  });
+
+  it("drops a version by one that only signed in, too", async () => {
+    const stranger = new TestDevice(), strangerAuth = await signIn(stranger);
+    await addVersion(stranger, strangerAuth);
+    const made = rotation(account, { staying: [pad, phone], ...good });
+    expect((await around(made.rotation, await heads())).json()).toEqual({ list: made.list, vault: made.vault, removed: [stranger.id] });
+  });
+
+  it("goes back to before the first version of all", async () => {
+    const other = await signUp(h, "outra@example.com");
+    const v1 = blob(other, 1, zeros), thief = new TestDevice();
+    advance(h, 30);
+    const thiefAuth = { authorization: `Bearer ${(await logIn(h, other, thief)).json().token}` };
+    const theirs = blob(other, 1, zeros, { signer: thief });
+    expect((await post("/v1/vault", { blob: theirs.blob }, thiefAuth)).statusCode).toBe(200);
+    expect((await post("/v1/vault", { blob: v1.blob }, other.auth)).json().error).toBe("notNext");
+    const made = rotation(other);
+    expect((await rotate(h, other, made.rotation, other.auth, { list: other.list, vault: { version: 1, hash: theirs.hash, epoch: 1 } })).json()).toMatchObject({ vault: made.vault });
+  });
+
+  it("is written by a new Mac with the recovery kit, when no other device is left", async () => {
+    await addList(phone, phoneAuth);
+    const mac = new TestDevice(), auth = await signIn(mac), newKit = new TestKit();
+    const made = rotation({ ...account, device: mac }, { ...good, adding: account.kit, kit: newKit.record });
+    const send = (kit: TestKit, body: object = made.rotation) => heads().then((seen) => post("/v1/rotation", { rotation: body, around: seen, kit: kit.confirm(body, h.clock.now) }, auth));
+    // The list that adds it is the kit's to sign, the one in force.
+    const by = (device: TestDevice, signerID = account.kit.id) => ({ ...made.rotation, adding: deviceList(account.accountID, device, 2, account.list.hash, 1, { ...good, kit: account.kit.record, signerID }).list });
+    expect((await send(account.kit, by(mac, mac.id))).json()).toEqual({ error: "badRequest" });
+    expect((await send(account.kit, by(mac))).json()).toEqual({ error: "notSignedByThisDevice" });
+    const { response, removed } = await send(account.kit).then((response) => ({ response, removed: response.json().removed as string[] }));
+    expect(response.json()).toMatchObject({ list: made.list, vault: made.vault });
+    expect(made.list.version).toBe(3);
+    expect(removed.sort()).toEqual([account.deviceID, pad.id, phone.id].sort());
+    expect((await read("/v1/devices?after=1", auth)).lists).toEqual([made.rotation.adding, made.rotation.list]);
+  });
+
+  it("has the last good version to go back to, whatever the only device left writes", async () => {
+    const other = await signUp(h, "outra@example.com");
+    const write = async (url: string, payload: object) => (await post(url, payload, other.auth)).json().head as ChainHead;
+    const v1 = await write("/v1/vault", { blob: blob(other, 1, zeros).blob });
+    let list = await write("/v1/devices", { list: deviceList(other.accountID, other.device, 2, other.list.hash, 1, { vault: v1, kit: other.kit.record }).list }), vault = v1;
+    for (let version = 2; version <= 5; version++) {
+      vault = await write("/v1/vault", { blob: blob(other, version, vault.hash, { list }).blob });
+      if (version === 3) list = await write("/v1/devices", { list: deviceList(other.accountID, other.device, 3, list.hash, 1, { vault, kit: other.kit.record }).list });
+    }
+    const kept = async () => (await h.db.query<{ version: string }>("SELECT version::text FROM vault_versions WHERE account_id = $1 ORDER BY vault_versions.version", [other.accountID])).map((row) => Number(row.version));
+    expect(await kept()).toEqual([1, 3, 4, 5]);
+    advance(h, 30);
+    const mac = new TestDevice(), auth = { authorization: `Bearer ${(await logIn(h, other, mac)).json().token}` };
+    const made = rotation({ ...other, device: mac }, { list: other.list, vault: v1, adding: other.kit });
+    expect((await rotate(h, other, made.rotation, auth, { list, vault })).json()).toEqual({ list: made.list, vault: made.vault, removed: [other.deviceID] });
+    // The next change of keys starts that count again.
+    expect(await kept()).toEqual([1, 2]);
+    await post("/v1/vault", { blob: blob({ ...other, device: mac }, 3, made.vault.hash, { list: made.list }).blob }, auth);
+    expect(await kept()).toEqual([1, 2, 3]);
+  });
+
+  it("isn't needed for a new Mac to get in and remove the rest in one write", async () => {
+    const mac = new TestDevice(), auth = await signIn(mac);
+    const made = rotation({ ...account, device: mac }, { staying: [pad], ...good, adding: account.kit });
+    expect((await rotate(h, account, made.rotation, auth)).json()).toMatchObject({ list: made.list, vault: made.vault });
+  });
+
+  describe("is refused, and changes nothing,", () => {
+    const refused = async (made: { rotation: Record<string, unknown> & { newLoginSecret: string } }, seen: Heads, status: number, error: string, extra: object = {}) => {
+      const before = await everything();
+      const response = await around(made.rotation, seen);
+      expect([response.statusCode, response.json()]).toEqual([status, { error, ...extra }]);
+      expect(await everything()).toEqual(before);
+    };
+
+    it("once anything was written since it was made, without spending the code", async () => {
+      await addList(phone, phoneAuth);
+      const seen = await heads(), made = rotation(account, { staying: [pad], ...good });
+      await addList(phone, phoneAuth);
+      const now = await heads();
+      await refused(made, seen, 409, "notNext", { head: now.list, vault: now.vault });
+      await refused(made, { ...now, vault: { ...now.vault, hash: zeros } }, 409, "notNext", { head: now.list, vault: now.vault });
+      // As it is being taken, too.
+      meanwhile(() => addList(phone, phoneAuth), 2);
+      const late = await around(made.rotation, now);
+      expect(late.json()).toMatchObject({ error: "notNext", head: { version: 4 } });
+      // A device that goes on writing is forgotten first, which stops it there.
+      expect((await post(`/v1/devices/${phone.id}/remove`, confirmation(h, account))).statusCode).toBe(200);
+      const last = await heads();
+      expect((await post("/v1/devices", { list: deviceList(account.accountID, phone, 5, last.list.hash, 1, { vault: last.vault, kit: account.kit.record }).list }, phoneAuth)).json()).toEqual({ error: "signedOut" });
+      advance(h, 30);
+      const code = codeFor(account.totpURI, h.clock.now), send = (list: Heads) => post("/v1/rotation", { rotation: made.rotation, around: list, totpCode: code });
+      expect((await send(now)).json().error).toBe("notNext");
+      expect((await send(last)).json()).toMatchObject({ removed: [] });
+    });
+
+    it("if someone who stays wrote any of it", async () => {
+      // A version, then a list: going back to between them drops the list alone.
+      await addVersion(pad, padAuth);
+      const between = { ...good, vault: (await heads()).vault };
+      await addList(phone, phoneAuth);
+      await refused(rotation(account, { staying: [pad], ...good }), await heads(), 400, "writerStays", { devices: [pad.id] });
+      await addList(pad, padAuth);
+      await refused(rotation(account, { staying: [pad], ...between }), await heads(), 400, "writerStays", { devices: [pad.id] });
+      await refused(rotation(account, { staying: [pad], ...good }), await heads(), 400, "writerStays", { devices: [pad.id] });
+      // The one writing it as well: what it wrote before, and never heard was taken.
+      await addVersion(account.device, account.auth);
+      await refused(rotation(account, good), await heads(), 400, "writerStays", { devices: [account.deviceID] });
+    });
+
+    it("if a device that stays sent it, signed with the recovery kit", async () => {
+      const { list, vault } = await heads();
+      expect((await post("/v1/devices", { list: deviceList(account.accountID, account.kit, 2, list.hash, 1, { vault, kit: account.kit.record }).list }, phoneAuth)).statusCode).toBe(200);
+      await refused(rotation(account, { staying: [pad, phone], ...good }), await heads(), 400, "writerStays", { devices: [phone.id] });
+      expect((await around(rotation(account, { staying: [pad], ...good }).rotation, await heads())).json()).toMatchObject({ removed: [phone.id] });
+    });
+
+    it("by what one moment says, when another removal gets there first", async () => {
+      await addList(phone, phoneAuth);
+      const seen = await heads(), mine = rotation(account, { staying: [pad], ...good }), theirs = rotation({ ...account, device: pad }, { staying: [account.device], ...good });
+      advance(h, 30);
+      const totpCode = codeFor(account.totpURI, h.clock.now), real = h.db.query;
+      // Between two looks at the chains, were they not held.
+      h.db.query = async (text, params) => {
+        if (/FROM (device_lists|vault_versions)/.test(text)) { h.db.query = real; await around(theirs.rotation, seen, padAuth); }
+        return real(text, params);
+      };
+      const response = await post("/v1/rotation", { rotation: mine.rotation, around: seen, totpCode });
+      h.db.query = real;
+      expect(response.json()).toMatchObject({ list: mine.list, vault: mine.vault });
+    });
+
+    it("unless it goes back to a point the account was at", async () => {
+      // v2 under the first list, a second list, and v3 under it, all by the phone.
+      await addVersion(phone, phoneAuth);
+      const second = (await heads()).vault;
+      await addList(phone, phoneAuth);
+      const list = (await heads()).list;
+      await addVersion(phone, phoneAuth);
+      const seen = await heads(), wrong = (point: Heads) => refused(rotation(account, { staying: [pad], ...point }), seen, 400, "wrongBase");
+      await wrong({ ...good, list: { ...good.list, hash: zeros } });
+      await wrong({ ...good, vault: { ...good.vault, hash: b64(32, 1) } });
+      await wrong({ list: { ...start, epoch: 1 }, vault: start });
+      await wrong({ ...good, vault: { ...start, hash: b64(32, 1) } });
+      await wrong({ ...good, vault: { ...good.vault, version: 9 } });
+      await wrong({ list: { ...list, version: 9 }, vault: second });
+      // One chain back and the other not: a list naming a version dropped, a version naming a list dropped.
+      await wrong({ list, vault: good.vault });
+      await wrong({ list: good.list, vault: seen.vault });
+      expect((await around(rotation(account, { staying: [pad], list: good.list, vault: second }).rotation, seen)).statusCode).toBe(200);
+    });
+
+    it("if it would undo a change of keys", async () => {
+      // The iPad removes everyone else but this device, which goes back to before that.
+      const made = rotation({ ...account, device: pad }, { staying: [account.device], ...good });
+      expect((await rotate(h, account, made.rotation, padAuth)).statusCode).toBe(200);
+      await refused(rotation(account, good), await heads(), 400, "wrongBase");
+    });
+  });
+
+  it("happens whole or not at all, wherever it stops", async () => {
+    await addList(phone, phoneAuth);
+    await addVersion(phone, phoneAuth);
+    const mac = new TestDevice(), auth = await signIn(mac), seen = await heads(), before = await everything();
+    const { rotation: body } = rotation({ ...account, device: mac }, { staying: [pad], ...good, adding: account.kit });
+    const real = h.db.transaction;
+    let steps = 0;
+    for (let failing = 1; ; failing++) {
+      let query = 0;
+      h.db.transaction = (run) => real((db) => run({ ...db, query: async (text, params) => {
+        if (++query === failing) throw new Error("the power went out");
+        return db.query(text, params);
+      } }));
+      const response = await around(body, seen, auth);
+      h.db.transaction = real;
+      if (response.statusCode === 200) break;
+      expect(response.statusCode).toBe(500);
+      expect(await everything()).toEqual(before);
+      steps = failing;
+    }
+    expect(steps).toBeGreaterThan(35);
+  });
+
+  it("leaves no device said to hold what was dropped", async () => {
+    // The iPad looked past the phone's version, and holds only the one before.
+    await addVersion(phone, phoneAuth);
+    await addVersion(phone, phoneAuth);
+    await read("/v1/vault?after=3", padAuth);
+    const made = rotation(account, { staying: [pad], ...good });
+    expect((await around(made.rotation, await heads())).statusCode).toBe(200);
+    let previous = made.vault.hash;
+    for (let version = 3; version <= 5; version++) {
+      const next = blob(account, version, previous, { list: made.list });
+      expect((await post("/v1/vault", { blob: next.blob })).statusCode).toBe(200);
+      previous = next.hash;
+    }
+    expect((await read("/v1/vault?after=1", padAuth)).blobs.map((item: { link: { version: number } }) => item.link.version)).toEqual([2, 3, 4, 5]);
   });
 });
 
@@ -284,22 +530,87 @@ describe("a rotation and room", () => {
     expect((await rotate(small, owner, rotation(owner, { ...second, staying: [behind] }).rotation)).json()).toEqual({ error: "quotaReached" });
     // Leaving the iPad out frees what was kept for it.
     expect((await rotate(small, owner, rotation(owner, second).rotation)).statusCode).toBe(200);
-    expect(await small.db.query("SELECT 1 FROM vault_versions")).toHaveLength(1);
+    expect(await small.db.query("SELECT 1 FROM vault_versions")).toHaveLength(2);
     await small.close();
   });
 });
 
+describe("device lists and room", () => {
+  const quotaBytes = 4 * 1024 * 1024;
+  let small: Harness;
+  let owner: Account;
+  let list: ChainHead;
+  let vault: ChainHead;
+  beforeEach(async () => {
+    small = await harness({ quotaBytes });
+    owner = await signUp(small);
+    [list, vault] = [owner.list, start];
+  });
+  afterEach(async () => { await small.close(); });
+
+  const send = async (url: string, payload: object, auth = owner.auth) => (await small.app.inject({ method: "POST", url, headers: auth, payload })).json();
+  const enter = async (device: TestDevice): Promise<Auth> => {
+    advance(small, 30);
+    return { authorization: `Bearer ${(await logIn(small, owner, device)).json().token}` };
+  };
+  /** Lists by `signer` until not even a small one fits; how much of the quota all that is there takes. */
+  const fill = async (signer: TestDevice) => {
+    for (const size of [80 * 1024, 15 * 1024, 1500, 150, 1]) {
+      for (let error: string | undefined; !error;) {
+        const answer = await send("/v1/devices", { list: deviceList(owner.accountID, signer, list.version + 1, list.hash, 1, { vault, kit: owner.kit.record, size }).list });
+        [list, error] = [answer.head ?? list, answer.error];
+        if (error) expect(error).toBe("quotaReached");
+      }
+    }
+    const [row] = await small.db.query<{ used: string }>("SELECT ((SELECT sum(size) FROM device_lists) + (SELECT COALESCE(sum(size), 0) FROM vault_versions))::text AS used");
+    return Number(row!.used) / quotaBytes;
+  };
+  /** Full to the last bytes of `part` of the quota. */
+  const full = (used: number, part: number) => { expect(used).toBeLessThanOrEqual(part); expect(used).toBeGreaterThan(part - 2000 / quotaBytes); };
+
+  it("leave most of it for the vault, however many a device added before it was removed", async () => {
+    full(await fill(owner.device), 1 / 8);
+    // With the recovery kit too, a little more.
+    full(await fill(owner.kit), 1 / 8 + 1 / 32);
+    const mac = new TestDevice(), auth = await enter(mac);
+    const made = rotation({ ...owner, device: mac }, { list, vault, adding: owner.kit });
+    expect((await rotate(small, owner, made.rotation, auth)).json()).toMatchObject({ list: made.list, vault: made.vault });
+    // From here on there is room again, for the vault and for lists.
+    const { head } = await send("/v1/vault", { blob: blob({ ...owner, device: mac }, 2, made.vault.hash, { list: made.list, size: 1.5 * 1024 * 1024 }).blob }, auth);
+    expect(head).toMatchObject({ version: 2 });
+    const next = deviceList(owner.accountID, mac, made.list.version + 1, made.list.hash, 2, { vault: head, kit: made.rotation.list.kit, size: 100 * 1024 });
+    expect(await send("/v1/devices", { list: next.list }, auth)).toMatchObject({ head: { epoch: 2 } });
+  });
+
+  it("leave room for the removal in a full account, even with the recovery kit in the wrong hands", async () => {
+    // One device behind, so no version goes.
+    await enter(new TestDevice());
+    for (const size of [700 * 1024, 70 * 1024, 7 * 1024, 700, 1]) {
+      for (let error: string | undefined; !error;) {
+        const answer = await send("/v1/vault", { blob: blob(owner, vault.version + 1, vault.hash, { size }).blob });
+        [vault, error] = [answer.head ?? vault, answer.error];
+      }
+    }
+    full(await fill(owner.kit), 1 + 1 / 32);
+    const mac = new TestDevice(), auth = await enter(mac);
+    // Most of the quarter a rotation may take.
+    const made = rotation({ ...owner, device: mac }, { list, vault, adding: owner.kit, size: 600 * 1024 });
+    expect((await rotate(small, owner, made.rotation, auth)).json()).toMatchObject({ list: made.list, vault: made.vault });
+  });
+});
+
 describe("a device removed while its request is on its way", () => {
-  const removed = () => meanwhile((db) => db.query("DELETE FROM devices WHERE device_id = $1", [pad.id]));
+  const removed = (at?: number) => meanwhile((db) => db.query("DELETE FROM devices WHERE device_id = $1", [pad.id]), at);
 
   it("writes nothing", async () => {
     const before = await everything();
+    const rotating = () => rotate(h, account, rotation({ ...account, device: pad }).rotation, padAuth);
     const attempts: (() => ReturnType<typeof post>)[] = [
       () => post("/v1/vault", { blob: blob(account, 1, zeros, { signer: pad }).blob }, padAuth),
       () => post("/v1/devices", { list: deviceList(account.accountID, pad, 2, account.list.hash, 1, { kit: account.kit.record }).list }, padAuth),
       () => post(`/v1/devices/${phone.id}/remove`, confirmation(h, account), padAuth),
       () => h.app.inject({ method: "PUT", url: "/v1/envelopes", headers: padAuth, payload: { envelopes: envelopes(account.accountID, account.serverSalt), ...confirmation(h, account) } }),
-      () => rotate(h, account, rotation({ ...account, device: pad }).rotation, padAuth),
+      rotating,
       () => post(`/v1/sessions/${account.sessionID}/end`, confirmation(h, account), padAuth),
       () => post("/v1/pairing", {}, padAuth),
     ];
@@ -308,6 +619,9 @@ describe("a device removed while its request is on its way", () => {
       expect((await attempt()).json()).toEqual({ error: "signedOut" });
       padAuth = await signIn(pad);
     }
+    removed(2);
+    expect((await rotating()).json()).toEqual({ error: "signedOut" });
+    padAuth = await signIn(pad);
     const after = await everything();
     for (const table of ["accounts", "envelopes", "vault_versions", "device_lists", "deliveries"]) expect(after[table]).toEqual(before[table]);
     expect(after.devices).toHaveLength(3);

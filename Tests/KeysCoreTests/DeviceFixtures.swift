@@ -25,6 +25,17 @@ func writeList(_ contents: DeviceListContents, with key: VaultKey, accountID: UU
     try .write(contents, with: key, accountID: accountID, after: previous, vault: vault, newKit: key.epoch == previous?.head.epoch ? nil : RecoveryKey().kit(), signer: signer)
 }
 
+/// The list after `previous` as the server takes one from a device: next in its chain, at the same
+/// epoch, with the same kit, and signed. What it says (nothing that opens, for nil) is up to whoever
+/// writes it: this checks none of it.
+func forgedList(_ contents: DeviceListContents?, with key: VaultKey, accountID: UUID, after previous: DeviceList.State, vault: ChainHead, signer: DeviceSigner, change: (inout DeviceList) -> Void = { _ in }) throws -> DeviceList {
+    var list = DeviceList(accountID: accountID, version: previous.head.version + 1, previousHash: previous.head.hash, keyEpoch: previous.head.epoch, vault: vault, kit: previous.kit, signerID: signer.deviceID, sealed: Data(), signature: Data())
+    change(&list)
+    list.sealed = try contents.map { try CloudSeal.seal(JSONEncoder().encode($0), using: key.key, authenticating: list.header) } ?? KeyEnvelope.randomBytes(300)
+    list.signature = try signer.sign(list.signedBytes, for: .deviceList)
+    return list
+}
+
 func listSummary(_ state: DeviceList.State) -> String { "\(state.contents.devices.count) devices, v\(state.head.version)" }
 func listSummary(_ walked: [DeviceList.State]) -> String { walked.last.map(listSummary) ?? "none" }
 
