@@ -1,9 +1,9 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { type Context, type Session, parse, Refusal, requireSession } from "../app.js";
+import { type Context, holdAccount, type Session, parse, Refusal, requireSession } from "../app.js";
 import { bytes, type Db } from "../db.js";
 import { canonicalBase64, hashLoginSecret, hmac, newID, newToken, normalizedEmail, random, sameBytes, sha256, uuidFrom } from "../crypto.js";
-import { deviceListHash, deviceListSchema, deviceListSignedBytes, type Envelope, envelopeMethod, envelopeSchema, type LoginProof, loginProofSchema, uuidString } from "../formats.js";
+import { deviceListHash, deviceListSchema, deviceListSignedBytes, type Envelope, envelopeMethod, envelopesSchema, type LoginProof, loginProofSchema, loginSecret, uuidString } from "../formats.js";
 import { loginStatement, Purpose, verifySigned } from "../signatures.js";
 import { totpURI, verifyTOTP } from "../totp.js";
 
@@ -18,8 +18,6 @@ const proofDriftSeconds = 300;
 /** An email, normalized: one "@", no control characters, at most 254 characters. */
 const email = z.string().max(254).transform(normalizedEmail).refine((text) => /^[^@\p{Cc}]+@[^@\p{Cc}]+$/u.test(text), "email");
 const uuid = uuidString.transform((text) => text.toLowerCase());
-const loginSecret = z.string().refine((text) => canonicalBase64(text)?.length === 32, "login secret");
-const envelopes = z.array(envelopeSchema).min(2).max(20);
 /** The password and the authenticator again, for what can't be undone. */
 const confirmation = z.object({ loginSecret, totpCode: z.string() });
 
@@ -45,7 +43,7 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
    * key, and the authenticator gave a code.
    */
   app.post("/signup/finish", authLimit, async (request) => {
-    const body = parse(z.object({ accountID: uuid, email, loginSecret, totpCode: z.string(), device: loginProofSchema, envelopes, deviceList: deviceListSchema }), request.body);
+    const body = parse(z.object({ accountID: uuid, email, loginSecret, totpCode: z.string(), device: loginProofSchema, envelopes: envelopesSchema, deviceList: deviceListSchema }), request.body);
     const [signup] = await ctx.db.query<{ server_salt: unknown; totp_secret: unknown }>(
       "SELECT server_salt, totp_secret FROM signups WHERE account_id = $1 AND email = $2 AND expires_at > $3",
       [body.accountID, body.email, ctx.now()],
@@ -64,15 +62,14 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
       && verifySigned(Purpose.deviceList, deviceListSignedBytes(list), canonicalBase64(list.signature)!, device.signingKey);
     if (!firstList) throw new Refusal(400, "badRequest");
 
-    const loginSalt = random(16);
-    const loginHash = await hashLoginSecret(canonicalBase64(body.loginSecret)!, loginSalt, ctx.config.loginHashCost);
+    const login = await newLogin(ctx, body.loginSecret);
     try {
       return await ctx.db.transaction(async (db) => {
         const taken = await db.query("SELECT 1 FROM accounts WHERE email = $1", [body.email]);
         if (taken.length > 0) throw new Refusal(409, "emailTaken");
         await db.query(
           "INSERT INTO accounts (id, email, server_salt, iterations, login_salt, login_hash, totp_secret, totp_last_step, totp_window, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)",
-          [body.accountID, body.email, serverSalt, iterations, loginSalt, loginHash, ctx.totpBox.seal(seed, body.accountID), step, ctx.now()],
+          [body.accountID, body.email, serverSalt, iterations, login.salt, login.hash, ctx.totpBox.seal(seed, body.accountID), step, ctx.now()],
         );
         await db.query("INSERT INTO devices (account_id, device_id, signing_key) VALUES ($1, $2, $3)", [body.accountID, device.deviceID, device.signingKey]);
         await storeEnvelopes(db, body.accountID, body.envelopes);
@@ -109,9 +106,12 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
     const body = parse(z.object({ email, loginSecret, totpCode: z.string(), device: loginProofSchema }), request.body);
     const [account] = await ctx.db.query<{ id: string }>("SELECT id FROM accounts WHERE email = $1", [body.email]);
     const accountID = account?.id ?? null;
-    await secondFactor(ctx, accountID, body, body.email);
+    const passed = await secondFactor(ctx, accountID, body, body.email);
     const device = checkProof(ctx, body.device, accountID!);
     return ctx.db.transaction(async (db) => {
+      // Still what signs in: a device removed meanwhile (which replaces it) doesn't come back.
+      const [current] = await db.query<{ login_hash: unknown }>("SELECT login_hash FROM accounts WHERE id = $1 FOR UPDATE", [accountID]);
+      if (!current || !sameBytes(bytes(current.login_hash), passed)) throw new Refusal(401, "loginFailed");
       const [known] = await db.query<{ device_id: string; signing_key: unknown }>(
         "SELECT device_id, signing_key FROM devices WHERE account_id = $1 AND (device_id = $2 OR signing_key = $3)",
         [accountID, device.deviceID, device.signingKey],
@@ -159,25 +159,27 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
     const session = requireSession(request);
     const { id } = parse(z.object({ id: uuid }), request.params);
     await secondFactor(ctx, session.accountID, parse(confirmation, request.body));
-    const removed = await ctx.db.query("DELETE FROM sessions WHERE id = $1 AND account_id = $2 RETURNING id", [id, session.accountID]);
-    if (removed.length === 0) throw new Refusal(404, "notFound");
+    await ctx.db.transaction(async (db) => {
+      await holdAccount(db, session);
+      const removed = await db.query("DELETE FROM sessions WHERE id = $1 AND account_id = $2 RETURNING id", [id, session.accountID]);
+      if (removed.length === 0) throw new Refusal(404, "notFound");
+    });
     return { ok: true };
   });
 
   /**
-   * Forgets a device's key, with the password and the authenticator again: its sessions end, what
-   * waited for it goes, and nothing it signs is taken any more. (Removing it from the device list,
-   * and rotating the keys it held, is the devices' part.)
+   * Forgets a device that signed in and was never trusted with the keys, with the password and the
+   * authenticator again: its sessions end, and nothing it signs is taken any more. (One that holds
+   * the keys leaves by a rotation, which changes them: `rotation.ts`.)
    */
   app.post("/devices/:id/remove", authLimit, async (request) => {
     const session = requireSession(request);
     const { id } = parse(z.object({ id: uuid }), request.params);
-    const body = parse(confirmation.extend({ envelopes: envelopes.optional() }), request.body);
-    await secondFactor(ctx, session.accountID, body);
+    await secondFactor(ctx, session.accountID, parse(confirmation, request.body));
     await ctx.db.transaction(async (db) => {
+      await holdAccount(db, session);
       const removed = await db.query("DELETE FROM devices WHERE account_id = $1 AND device_id = $2 RETURNING device_id", [session.accountID, id]);
       if (removed.length === 0) throw new Refusal(404, "notFound");
-      if (body.envelopes) await replaceEnvelopes(db, session.accountID, body.envelopes);
     });
     return { ok: true };
   });
@@ -189,23 +191,25 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
   });
 
   /**
-   * Replaces the envelopes, with the password and the authenticator again: all at once, all at the
-   * device list's epoch (so after a rotation, the ones that opened the old key are gone, and no one
-   * can push the epoch out of reach).
+   * Replaces the envelopes, with the password and the authenticator again (a passkey added, say):
+   * all at once, all at the device list's epoch, so no one can push it out of reach.
    */
   app.put("/envelopes", authLimit, async (request) => {
     const session = requireSession(request);
-    const body = parse(confirmation.extend({ envelopes }), request.body);
+    const body = parse(confirmation.extend({ envelopes: envelopesSchema }), request.body);
     await secondFactor(ctx, session.accountID, body);
-    await ctx.db.transaction((db) => replaceEnvelopes(db, session.accountID, body.envelopes));
+    await ctx.db.transaction(async (db) => {
+      await holdAccount(db, session);
+      await replaceEnvelopes(db, session.accountID, body.envelopes);
+    });
     return { ok: true };
   });
 }
 
-/** All the envelopes at once, at exactly the device list's epoch (inside a transaction). */
-async function replaceEnvelopes(db: Db, accountID: string, list: Envelope[]): Promise<void> {
+/** All the envelopes at once, at exactly the device list's epoch (inside a transaction holding the account). */
+export async function replaceEnvelopes(db: Db, accountID: string, list: Envelope[]): Promise<void> {
   const [account] = await db.query<{ server_salt: unknown; list_epoch: string | null }>(
-    "SELECT a.server_salt, (SELECT key_epoch FROM device_lists d WHERE d.account_id = a.id ORDER BY version DESC LIMIT 1)::text AS list_epoch FROM accounts a WHERE a.id = $1 FOR UPDATE",
+    "SELECT a.server_salt, (SELECT key_epoch FROM device_lists d WHERE d.account_id = a.id ORDER BY version DESC LIMIT 1)::text AS list_epoch FROM accounts a WHERE a.id = $1",
     [accountID],
   );
   if (!account) throw new Refusal(404, "notFound");
@@ -219,9 +223,9 @@ async function replaceEnvelopes(db: Db, accountID: string, list: Envelope[]): Pr
  * account), or a refusal that reads the same whatever was wrong. The slow hash runs either way.
  * Only codes tried after a right login secret count toward the wait (a stranger can't make an
  * account wait), and each attempt is reserved before the code is checked, so a burst of requests
- * at once gets no more tries than one after another.
+ * at once gets no more tries than one after another. Returns the hash the login secret matched.
  */
-async function secondFactor(ctx: Context, accountID: string | null, body: { loginSecret: string; totpCode: string }, email = ""): Promise<void> {
+export async function secondFactor(ctx: Context, accountID: string | null, body: { loginSecret: string; totpCode: string }, email = ""): Promise<Buffer> {
   // The same query either way, so a known email takes no longer to refuse than an unknown one.
   const [account] = await ctx.db.query<{ login_salt: unknown; login_hash: unknown; totp_secret: unknown }>(
     "SELECT login_salt, login_hash, totp_secret FROM accounts WHERE id = $1",
@@ -246,10 +250,17 @@ async function secondFactor(ctx: Context, accountID: string | null, body: { logi
   // A code is good once: the same code again (replayed, or raced) is refused.
   const used = await ctx.db.query("UPDATE accounts SET totp_last_step = $2, totp_attempts = 0 WHERE id = $1 AND totp_last_step < $2 RETURNING id", [accountID, step]);
   if (used.length === 0) throw new Refusal(401, "loginFailed");
+  return hash;
+}
+
+/** A login secret as the server keeps it: a salt of its own and the slow hash. */
+export async function newLogin(ctx: Context, secret: string): Promise<{ salt: Buffer; hash: Buffer }> {
+  const salt = random(16);
+  return { salt, hash: await hashLoginSecret(canonicalBase64(secret)!, salt, ctx.config.loginHashCost) };
 }
 
 /** The device and its key, once its proof is signed by that key, for this account, about now. */
-function checkProof(ctx: Context, proof: LoginProof, accountID: string): { deviceID: string; signingKey: Buffer } {
+export function checkProof(ctx: Context, proof: LoginProof, accountID: string): { deviceID: string; signingKey: Buffer } {
   const signingKey = canonicalBase64(proof.signingKey)!;
   const fresh = Math.abs(ctx.now().getTime() / 1000 - proof.timestamp) <= proofDriftSeconds;
   if (!fresh || !verifySigned(Purpose.login, loginStatement(accountID, proof.deviceID, proof.timestamp), canonicalBase64(proof.signature)!, signingKey)) {

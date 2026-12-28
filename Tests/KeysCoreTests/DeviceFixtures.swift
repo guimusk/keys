@@ -213,7 +213,7 @@ func recoveryKit(_ scenario: KitScenario) -> String {
             return "\(try CloudBlob.seal(Data("v2".utf8), with: key, accountID: account, under: s1, after: v1.head, device: kitSigner).head.version)"
         case .sendsKeys:
             let l2 = try DeviceList.write(DeviceListContents(devices: [lost.record()], retiredKeys: [RetiredKey(key)]), with: nextKey, accountID: account, after: s1, vault: v1.head, newKit: kitAgain(kit), signer: lost.signer)
-            let delivery = try KeyDelivery.seal(.init(secretKey: nil, vaultKey: nextKey), to: lost.id, agreementKey: lost.record().agreementKey, accountID: account, list: l2.head, from: kitSigner)
+            let delivery = try KeyDelivery.seal(.init(secretKey: AccountSecretKey(), vaultKey: nextKey), to: lost.id, agreementKey: lost.record().agreementKey, accountID: account, list: l2.head, from: kitSigner)
             return listSummary(try DeviceList.receiveRotation(delivery, lists: [l2], from: s1, holding: key, as: lost.signer, agreementKey: lost.agreement, accountID: account).lists)
         case .otherKey:
             return listSummary(try DeviceList.adding(new.record(), with: RecoveryKey(), vaultKey: key, accountID: account, after: s1, vault: v1.head).open(with: key, accountID: account, after: s1))
@@ -267,7 +267,7 @@ func role(_ scenario: RoleScenario) -> String {
         case .browserAdds: return try next(both + [phone.record(addedBy: browser.id)], by: browser.signer)
         case .browserSendsKeys:
             let list = try writeList(DeviceListContents(devices: both, retiredKeys: [RetiredKey(key)]), with: nextKey, accountID: account, after: s1, vault: .start, signer: mac.signer)
-            let delivery = try KeyDelivery.seal(.init(secretKey: nil, vaultKey: nextKey), to: mac.id, agreementKey: mac.record().agreementKey, accountID: account, list: list.head, from: browser.signer)
+            let delivery = try KeyDelivery.seal(.init(secretKey: AccountSecretKey(), vaultKey: nextKey), to: mac.id, agreementKey: mac.record().agreementKey, accountID: account, list: list.head, from: browser.signer)
             return listSummary(try DeviceList.receiveRotation(delivery, lists: [list], from: s1, holding: key, as: mac.signer, agreementKey: mac.agreement, accountID: account).lists)
         case .browserPairs:
             // The browser plays the trusted side of a pairing, with a list the Mac wrote.
@@ -441,7 +441,7 @@ func rotation(_ rotationCase: RotationCase) -> String {
         let last = try writeList(DeviceListContents(devices: staying, retiredKeys: [retired]), with: newKey, accountID: account, after: before, vault: .start, signer: rotator.signer)
         lists.append(last)
         let v2 = last
-        let delivery = try KeyDelivery.seal(.init(secretKey: nil, vaultKey: newKey), to: pad.id, agreementKey: pad.record().agreementKey, accountID: account, list: last.head, from: rotator.signer)
+        let delivery = try KeyDelivery.seal(.init(secretKey: AccountSecretKey(), vaultKey: newKey), to: pad.id, agreementKey: pad.record().agreementKey, accountID: account, list: last.head, from: rotator.signer)
 
         switch rotationCase {
         case .stays, .byANewerDevice, .wrongRetiredKey, .recipientKeysChanged:

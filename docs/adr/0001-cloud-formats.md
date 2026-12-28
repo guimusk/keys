@@ -25,7 +25,9 @@ change is a `/3`, with a way to read `/2`.
 | Each vault version names the device list it was written under, and each list the newest vault version | Both chains have one order that everyone can check: a removed device can't add a version after it left, and the next version gives away a server that hides the removal | In |
 | The server keeps a version's signed header when its contents go | A device new or far behind always finds the chain whole | To do |
 | The device list names the recovery kit, and says what each device may do: the app, or later a browser | Whoever lost every Mac gets a new one trusted with the kit, which can do nothing else | In |
-| Removing a device, the new key and the vault under it go in one write | A crash halfway locks nobody out | To do |
+| Removing a device, the new key and the vault under it go in one write | A crash halfway locks nobody out | In |
+| A removal can go around a device list nobody can open | A trusted device in the wrong hands can add one, and would block its own removal | To do |
+| The recovery kit can confirm a removal, and set a new authenticator | The phone that was lost often had the authenticator | To do |
 | A receipt signed by each device after a rotation | "Removed" is shown on the devices' word, not the server's | To do |
 | A lowest format accepted, which only goes up | A hostile server can't serve an older, weaker format | To do |
 
@@ -80,6 +82,40 @@ that.
 - A role a device doesn't know makes the list unreadable to it, not a device trusted with who knows
   what.
 
+## When a device is removed
+
+It keeps whatever it saw, so every key it knew is replaced: the vault key, the account secret key
+(and with it what signs in) and the recovery kit. The master password and the authenticator stay:
+without the new secret key they sign nobody in. "Change the account's keys" does the same with
+nobody leaving. One value, `KeyRotation`, carries all of it, and the server takes it whole or not at
+all:
+
+| Part | Without it |
+|---|---|
+| The device list without the device, naming the new kit | Nobody would know it left |
+| The vault's next version, under the new key | A new Mac, holding only the new key, couldn't open the vault, and one behind would be stuck |
+| The envelopes, by the password and by the new kit | Nobody could sign in on a new Mac |
+| The new keys, sent to each device that stays | They would be left out |
+| What signs in from then on | The removed device could sign in again |
+
+- **The device that writes it is sent the keys too.** If it stops before hearing back, it finds them
+  waiting, or finds that nothing changed and sends it again. Only one can be taken.
+- **A device collects its keys with its own key, and no session.** Its session may have ended before
+  it heard of the removal, and it can't sign in without the new secret key. The device lists come
+  with them, because it uses no key before checking who sent it.
+- **The person has the new recovery sheet before it is sent,** and keeps the old one until it is
+  known to be taken. Sent first, a crash would leave them with a sheet that no longer works. With the
+  old one destroyed first, a refusal would.
+- **It carries what signs in until now, made from the same typed password.** Were it mistyped, the
+  server refuses all of it, instead of the vault ending under a password nobody knows.
+- **The devices that stay are those the keys are sent to.** The server forgets every other, so none
+  is left in by an oversight.
+- A new vault key is taken in no other way.
+- A browser is sent the vault key alone, never the account secret key.
+- **A device that hasn't read the removal still trusts the device removed.** A server on that
+  device's side could keep it there, going on with what the device writes. The honest devices then
+  part from it for good, and the receipts are to give that away.
+
 ## What was weighed
 
 - **Keeping ChaCha20-Poly1305** with a JavaScript library in the browser. It works, but adds a
@@ -98,6 +134,10 @@ that.
 - **Keeping the kit when a device is removed**, so nothing has to be printed again. The Mac removed
   may have kept the kit it once showed, and the kit's sheet also has the account secret key, which
   changes then anyway.
+- **A removal in steps**, with the app going on from where it stopped. Each step needs a state in
+  between that every device understands, and a Mac lost halfway leaves the account in one of them.
+- **Keeping the login secret when a device is removed.** The password didn't change, but the device
+  knows the secret key: whoever has both, and a code, would sign in again.
 - **The kit as one more device in the list.** Each rule about devices would need its exception for
   the kit, and one forgotten would let a sheet of paper write the vault.
 

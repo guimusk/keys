@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { type Context, parse, Refusal, requireSession } from "../app.js";
+import { type Context, holdAccount, parse, Refusal, requireSession } from "../app.js";
 import { bytes } from "../db.js";
 import { newID, newToken, sameBytes, sha256 } from "../crypto.js";
 import { MiB, uuidString } from "../formats.js";
@@ -35,6 +35,7 @@ export async function pairingRoutes(app: FastifyInstance, ctx: Context): Promise
     const id = newID();
     const expiresAt = new Date(ctx.now().getTime() + openMinutes * 60_000);
     await ctx.db.transaction(async (db) => {
+      await holdAccount(db, session);
       await db.query("DELETE FROM pairing_channels WHERE account_id = $1", [session.accountID]);
       await db.query("INSERT INTO pairing_channels (id, account_id, opener_session, token_hash, expires_at) VALUES ($1, $2, $3, $4, $5)", [id, session.accountID, session.id, hash, expiresAt]);
     });

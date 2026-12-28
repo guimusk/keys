@@ -8,6 +8,7 @@ import { accountRoutes } from "./routes/account.js";
 import { chainRoutes } from "./routes/chains.js";
 import { deliveryRoutes } from "./routes/deliveries.js";
 import { pairingRoutes } from "./routes/pairing.js";
+import { rotationRoutes } from "./routes/rotation.js";
 
 export interface Context {
   db: Db;
@@ -44,6 +45,16 @@ export class Refusal extends Error {
 export function requireSession(request: FastifyRequest): Session {
   if (!request.session) throw new Refusal(401, "signedOut");
   return request.session;
+}
+
+/**
+ * Holds the account until the transaction ends, for a session still good by then: one that ended
+ * while its request was on its way (its device removed, say) writes nothing.
+ */
+export async function holdAccount(db: Db, session: Session): Promise<void> {
+  await db.query("SELECT id FROM accounts WHERE id = $1 FOR UPDATE", [session.accountID]);
+  const live = await db.query("SELECT 1 FROM sessions WHERE id = $1", [session.id]);
+  if (live.length === 0) throw new Refusal(401, "signedOut");
 }
 
 /**
@@ -116,6 +127,7 @@ export async function buildApp(context: Omit<Context, "totpBox"> & { logger?: bo
     await chainRoutes(v1, ctx);
     await deliveryRoutes(v1, ctx);
     await pairingRoutes(v1, ctx);
+    await rotationRoutes(v1, ctx);
   }, { prefix: "/v1" });
 
   return app;

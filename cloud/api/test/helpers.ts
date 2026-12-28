@@ -2,7 +2,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app.js";
-import { sha256 } from "../src/crypto.js";
+import { random, sha256 } from "../src/crypto.js";
 import type { Db } from "../src/db.js";
 import { migrate, postgresDb } from "../src/db.js";
 import { type ChainHead, type RecoveryKit, deliverySignedBytes, deviceListHash, deviceListSignedBytes, vaultLinkHash, vaultLinkSignedBytes } from "../src/formats.js";
@@ -138,10 +138,41 @@ export function blob(account: Pick<Account, "accountID" | "device" | "list">, ve
   return { blob: { link, sealed: sealed.toString("base64") }, hash: vaultLinkHash(link as never).toString("base64") };
 }
 
-export function delivery(accountID: string, sender: TestDevice, recipientID: string, listHead = { version: 2, hash: b64(32, 4), epoch: 2 }) {
+export function delivery(accountID: string, sender: TestDevice, recipientID: string, listHead: ChainHead) {
   const item = { format: "keys-cloud-delivery/2", accountID: upper(accountID), recipientID: upper(recipientID), senderID: upper(sender.id), list: listHead, ephemeralKey: Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 1)]).toString("base64"), sealed: b64(120), signature: "" };
   item.signature = sender.sign(Purpose.keyDelivery, deliverySignedBytes(item as never));
   return item;
+}
+
+/**
+ * What `account`'s device writes to remove whoever isn't in `staying`, from where the chains
+ * stand (`list`, `vault`): the rotation, and where it leaves them.
+ */
+export function rotation(account: Account, options: { staying?: TestDevice[]; list?: ChainHead; vault?: ChainHead; epoch?: number; kit?: RecoveryKit; signer?: TestDevice; newLoginSecret?: string; size?: number } = {}) {
+  const { staying = [], list = account.list, vault = start, epoch = list.epoch + 1, kit = new TestKit().record, signer = account.device, newLoginSecret = random(32).toString("base64"), size = 4096 + 28 } = options;
+  const next = deviceList(account.accountID, signer, list.version + 1, list.hash, epoch, { vault, kit });
+  const listHead = { version: list.version + 1, hash: next.hash, epoch };
+  const version = blob(account, vault.version + 1, vault.hash, { list: listHead, size });
+  return {
+    rotation: {
+      list: next.list, blob: version.blob, envelopes: envelopes(account.accountID, account.serverSalt, epoch), loginSecret: account.loginSecret, newLoginSecret,
+      deliveries: [account.device, ...staying].map((device) => delivery(account.accountID, account.device, device.id, listHead)),
+    },
+    list: listHead, vault: { version: vault.version + 1, hash: version.hash, epoch },
+  };
+}
+
+/** Sends a rotation with a fresh code, and signs in with its login secret from then on if it's taken. */
+export async function rotate(h: Harness, account: Account, body: Record<string, unknown> & { newLoginSecret: string }, auth = account.auth) {
+  advance(h, 30);
+  const response = await h.app.inject({ method: "POST", url: "/v1/rotation", headers: auth, payload: { rotation: body, totpCode: codeFor(account.totpURI, h.clock.now) } });
+  if (response.statusCode === 200) account.loginSecret = body.newLoginSecret;
+  return response;
+}
+
+/** `device` collects the keys a rotation sent it, with its proof and no session: the response. */
+export async function collect(h: Harness, account: Pick<Account, "accountID">, device: TestDevice, change: Record<string, unknown> = {}) {
+  return h.app.inject({ method: "POST", url: "/v1/deliveries/collect", payload: { accountID: upper(account.accountID), device: device.proof(account.accountID, h.clock.now), ...change } });
 }
 
 export interface Account {

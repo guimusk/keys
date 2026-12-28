@@ -1,61 +1,56 @@
 import type { FastifyInstance } from "fastify";
-import { z } from "zod";
-import { type Context, parse, Refusal, requireSession } from "../app.js";
-import { canonicalBase64, newID } from "../crypto.js";
-import { deliverySchema, deliverySignedBytes, uuidString } from "../formats.js";
+import { type Context, parse, Refusal, type Session } from "../app.js";
+import { canonicalBase64 } from "../crypto.js";
+import type { Db } from "../db.js";
+import { type ChainHead, type Delivery, deliverySignedBytes, loginProofSchema, uuidString } from "../formats.js";
 import { Purpose, verifySigned } from "../signatures.js";
-import { checkQuota } from "./chains.js";
-
-/** At most this many deliveries wait for one account at once. */
-const maximumWaiting = 500;
+import { checkProof } from "./account.js";
+import { checkQuota, listChain, pageQuery, readPage } from "./chains.js";
 
 /**
- * Keys sent from one device to another (a rotated vault key, to each device that stays): sealed
- * for the recipient and signed by the sender with the key it proved at sign-in, so the server only
- * holds them until the recipient, a device of the account, takes them, and a device sees only
- * those addressed to it.
+ * The keys a rotation sent each device that stays (`rotation.ts`), sealed for it alone: the server
+ * holds them until the next rotation sends others.
+ *
+ * A device collects its own with its proof, as at sign-in, and no session. Its session may have
+ * ended before it heard of the rotation, and it can't sign in without them: the account secret key
+ * changed. With them come the device lists after the one it holds, since it uses no key before
+ * checking who sent it. There is nothing here for a stolen session token to take or delete.
  */
 export async function deliveryRoutes(app: FastifyInstance, ctx: Context): Promise<void> {
-  app.post("/deliveries", async (request) => {
-    const session = requireSession(request);
-    const { delivery } = parse(z.object({ delivery: deliverySchema }), request.body);
-    if (delivery.accountID.toLowerCase() !== session.accountID) throw new Refusal(400, "otherAccount");
-    if (delivery.senderID.toLowerCase() !== session.deviceID || !verifySigned(Purpose.keyDelivery, deliverySignedBytes(delivery), canonicalBase64(delivery.signature)!, session.signingKey)) {
-      throw new Refusal(403, "notSignedByThisDevice");
-    }
-    const id = newID();
-    const text = JSON.stringify(delivery);
-    await ctx.db.transaction(async (db) => {
-      await db.query("SELECT id FROM accounts WHERE id = $1 FOR UPDATE", [session.accountID]);
-      const recipient = await db.query("SELECT 1 FROM devices WHERE account_id = $1 AND device_id = $2", [session.accountID, delivery.recipientID.toLowerCase()]);
-      if (recipient.length === 0) throw new Refusal(404, "noSuchDevice");
-      const [count] = await db.query<{ n: string }>("SELECT count(*)::text AS n FROM deliveries WHERE account_id = $1", [session.accountID]);
-      if (Number(count?.n ?? 0) >= maximumWaiting) throw new Refusal(429, "tooManyWaiting");
-      await checkQuota(db, ctx, session.accountID, text.length);
-      await db.query("INSERT INTO deliveries (id, account_id, recipient_id, size, body, created_at) VALUES ($1, $2, $3, $4, $5, $6)", [
-        id, session.accountID, delivery.recipientID.toLowerCase(), text.length, text, ctx.now(),
-      ]);
-    });
-    return { id };
+  app.post("/deliveries/collect", { config: { rateLimit: { max: ctx.config.authPerMinute, timeWindow: "1 minute" } } }, async (request) => {
+    const { accountID, device, ...query } = parse(pageQuery.extend({ accountID: uuidString.transform((text) => text.toLowerCase()), device: loginProofSchema }), request.body);
+    const { deviceID, signingKey } = checkProof(ctx, device, accountID);
+    const [known] = await ctx.db.query("SELECT 1 FROM devices WHERE account_id = $1 AND device_id = $2 AND signing_key = $3", [accountID, deviceID, signingKey]);
+    if (!known) throw new Refusal(401, "loginFailed");
+    const [row] = await ctx.db.query<{ body: string }>("SELECT body FROM deliveries WHERE account_id = $1 AND recipient_id = $2", [accountID, deviceID]);
+    return { delivery: row ? JSON.parse(row.body) : null, ...(await readPage(ctx.db, listChain, accountID, query)) };
   });
+}
 
-  app.get("/deliveries", async (request) => {
-    const session = requireSession(request);
-    const rows = await ctx.db.query<{ id: string; body: string }>(
-      "SELECT id, body FROM deliveries WHERE account_id = $1 AND recipient_id = $2 ORDER BY created_at LIMIT 50",
-      [session.accountID, session.deviceID],
-    );
-    return { deliveries: rows.map((row) => ({ id: row.id, delivery: JSON.parse(row.body) })) };
-  });
+/**
+ * The devices a rotation's deliveries are for, the sender among them: one each, for the list it
+ * comes with, signed by the sender with the key it proved at sign-in.
+ */
+export function recipientsOf(deliveries: Delivery[], session: Session, list: ChainHead): string[] {
+  for (const delivery of deliveries) {
+    const signed = delivery.senderID.toLowerCase() === session.deviceID && verifySigned(Purpose.keyDelivery, deliverySignedBytes(delivery), canonicalBase64(delivery.signature)!, session.signingKey);
+    if (!signed) throw new Refusal(403, "notSignedByThisDevice");
+  }
+  const recipients = new Set(deliveries.map((delivery) => delivery.recipientID.toLowerCase()));
+  const right = recipients.size === deliveries.length && recipients.has(session.deviceID)
+    && deliveries.every(({ accountID, list: named }) => accountID.toLowerCase() === session.accountID && named.version === list.version && named.hash === list.hash && named.epoch === list.epoch);
+  if (!right) throw new Refusal(400, "badDeliveries");
+  return [...recipients];
+}
 
-  /** Taken: the recipient removes it. */
-  app.delete("/deliveries/:id", async (request) => {
-    const session = requireSession(request);
-    const { id } = parse(z.object({ id: uuidString }), request.params);
-    const removed = await ctx.db.query("DELETE FROM deliveries WHERE id = $1 AND account_id = $2 AND recipient_id = $3 RETURNING id", [
-      id.toLowerCase(), session.accountID, session.deviceID,
+/** Puts `deliveries` in place of the last rotation's: a device needs only the newest keys, which open the earlier ones. */
+export async function replaceDeliveries(db: Db, ctx: Context, accountID: string, deliveries: Delivery[]): Promise<void> {
+  await db.query("DELETE FROM deliveries WHERE account_id = $1", [accountID]);
+  const bodies = deliveries.map((delivery) => JSON.stringify(delivery));
+  await checkQuota(db, ctx, accountID, bodies.reduce((total, text) => total + text.length, 0), true);
+  for (const [i, text] of bodies.entries()) {
+    await db.query("INSERT INTO deliveries (account_id, recipient_id, size, body, created_at) VALUES ($1, $2, $3, $4, $5)", [
+      accountID, deliveries[i]!.recipientID.toLowerCase(), text.length, text, ctx.now(),
     ]);
-    if (removed.length === 0) throw new Refusal(404, "notFound");
-    return { ok: true };
-  });
+  }
 }

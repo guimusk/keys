@@ -89,12 +89,32 @@ export const envelopeSchema = z.object({
   sealed: b64(1, 1024),
 });
 export type Envelope = z.infer<typeof envelopeSchema>;
+export const envelopesSchema = z.array(envelopeSchema).min(2).max(20);
+
+/** `MasterPassword.Keys.loginSecret`. */
+export const loginSecret = b64(32, 32);
 
 export function envelopeMethod(envelope: Envelope): "password" | "recoveryKey" | "passkey" {
   if ("password" in envelope.method) return "password";
   if ("recoveryKey" in envelope.method) return "recoveryKey";
   return "passkey";
 }
+
+/**
+ * `KeyRotation`: everything that changes when a device is removed, or when the keys alone do. What
+ * signs in from here on can't be what did until now: a device removed knows that one.
+ */
+export const rotationSchema = z
+  .object({
+    list: deviceListSchema,
+    blob: blobSchema,
+    envelopes: envelopesSchema,
+    deliveries: z.array(deliverySchema).min(1).max(1000),
+    loginSecret,
+    newLoginSecret: loginSecret,
+  })
+  .refine((rotation) => rotation.newLoginSecret !== rotation.loginSecret, "newLoginSecret");
+export type Rotation = z.infer<typeof rotationSchema>;
 
 /** `LoginProof`: the device, its signing key, when, and its signature of that. */
 export const loginProofSchema = z.object({
