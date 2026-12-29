@@ -1,15 +1,14 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
+import { base64Length } from "keys-cloud-core";
 
-export const sha256 = (data: Buffer | string): Buffer => createHash("sha256").update(data).digest();
+export const sha256 = (data: Uint8Array | string): Buffer => createHash("sha256").update(data).digest();
 export const hmac = (key: Buffer, data: string): Buffer => createHmac("sha256", key).update(data).digest();
 export const random = (count: number): Buffer => randomBytes(count);
 export const newID = (): string => randomUUID();
 
 /** Standard base64 with padding, exactly as Swift's `base64EncodedString()` writes it, or null. */
 export function canonicalBase64(text: unknown): Buffer | null {
-  if (typeof text !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(text) || text.length % 4 !== 0) return null;
-  const data = Buffer.from(text, "base64");
-  return data.toString("base64") === text ? data : null;
+  return base64Length(text) === null ? null : Buffer.from(text as string, "base64");
 }
 
 /** Tokens handed to clients: 32 random bytes, base64url; only their SHA-256 is kept. */

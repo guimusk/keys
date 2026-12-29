@@ -24,12 +24,12 @@ func removal(_ scenario: RemovalScenario) -> String {
         let two = DeviceListContents(devices: [mac.record(), pad.record(addedBy: mac.id)])
         let l1 = try DeviceList.write(two, with: key, accountID: account, after: nil, vault: .start, newKit: printed.kit(), signer: mac.signer)
         let s1 = try l1.open(with: key, accountID: account, after: nil)
-        let v1 = try CloudBlob.seal(Data("v1".utf8), with: key, accountID: account, under: s1, after: .start, device: mac.signer)
+        let v1 = try CloudBlob.seal(vaultSaying("v1"), with: key, accountID: account, under: s1, after: .start, device: mac.signer)
         let all = DeviceListContents(devices: two.devices + [phone.record(addedBy: mac.id), browser.record(addedBy: mac.id, role: .browser)])
         let l2 = try DeviceList.write(all, with: key, accountID: account, after: s1, vault: v1.head, signer: mac.signer)
         let s2 = try l2.open(with: key, accountID: account, after: s1)
-        let v2 = try CloudBlob.seal(Data("v2".utf8), with: key, accountID: account, under: s2, after: v1.head, device: phone.signer)
-        let v3 = try CloudBlob.seal(Data("v3".utf8), with: key, accountID: account, under: s2, after: v2.head, device: mac.signer)
+        let v2 = try CloudBlob.seal(vaultSaying("v2"), with: key, accountID: account, under: s2, after: v1.head, device: phone.signer)
+        let v3 = try CloudBlob.seal(vaultSaying("v3"), with: key, accountID: account, under: s2, after: v2.head, device: mac.signer)
 
         var held = AccountState(accountID: account, vaultKey: key, secretKey: secretKey, list: s2, vault: v3.head)
         let sheet = RecoverySheet()
@@ -45,12 +45,12 @@ func removal(_ scenario: RemovalScenario) -> String {
         case .lastEpoch: held.vaultKey = VaultKey(epoch: .max)
         case .madeAgainWithTheSameSheet:
             // Another device wrote v4 first: refused, read, and made again.
-            _ = try KeyRotation.make(removing: gone, from: held, vault: Data("v4".utf8), password: password, serverSalt: accountSalt, iterations: rounds, sheet: sheet, device: writer)
-            held.vault = try CloudBlob.seal(Data("other".utf8), with: key, accountID: account, under: s2, after: v3.head, device: pad.signer).head
+            _ = try KeyRotation.make(removing: gone, from: held, vault: vaultSaying("v4"), password: password, serverSalt: accountSalt, iterations: rounds, sheet: sheet, device: writer)
+            held.vault = try CloudBlob.seal(vaultSaying("other"), with: key, accountID: account, under: s2, after: v3.head, device: pad.signer).head
         default: break
         }
         let typed = scenario == .wrongPassword ? "acai com granola" : password
-        let made = try KeyRotation.make(removing: gone, from: held, vault: Data("v4".utf8), password: typed, serverSalt: accountSalt, iterations: rounds, sheet: sheet, device: writer)
+        let made = try KeyRotation.make(removing: gone, from: held, vault: vaultSaying("v4"), password: typed, serverSalt: accountSalt, iterations: rounds, sheet: sheet, device: writer)
         let rotation = made.rotation, all3 = [l1, l2, rotation.list]
 
         /// What a device that stays reads, from the lists and the version it stopped at.
@@ -59,7 +59,7 @@ func removal(_ scenario: RemovalScenario) -> String {
             let received = try DeviceList.receiveRotation(delivery, lists: lists, from: state, holding: key, as: device.signer, agreementKey: device.agreement, accountID: account)
             var head = vault
             for version in versions { head = try version.link.verify(accountID: account, lists: received.lists, after: head) }
-            let text = String(decoding: try rotation.blob.open(with: received.vaultKey, accountID: account, lists: received.lists, after: head), as: UTF8.self)
+            let text = try whatVaultSays(rotation.blob.open(with: received.vaultKey, accountID: account, lists: received.lists, after: head))
             let secret = received.secretKey == sheet.secretKey ? "the new secret key" : received.secretKey == nil ? "no secret key" : "another secret key"
             return "\(text), \(listSummary(received.lists)), \(secret)"
         }
@@ -67,7 +67,7 @@ func removal(_ scenario: RemovalScenario) -> String {
         /// from the version the newest one names.
         func readAnew(with opened: VaultKey) throws -> String {
             let lists = try DeviceList.walk(all3, from: nil, with: opened, accountID: account)
-            let text = String(decoding: try rotation.blob.open(with: opened, accountID: account, lists: lists, after: lists.last!.vault), as: UTF8.self)
+            let text = try whatVaultSays(rotation.blob.open(with: opened, accountID: account, lists: lists, after: lists.last!.vault))
             return "\(text), \(listSummary(lists))"
         }
 
@@ -93,7 +93,7 @@ func removal(_ scenario: RemovalScenario) -> String {
         case .removedOpensTheVault:
             // Its key, said to be the new one: only the seal is in the way.
             let posing = try VaultKey(rawRepresentation: key.rawRepresentation, epoch: 2)
-            return String(decoding: try rotation.blob.open(with: posing, accountID: account, lists: [s1, s2, made.held.list], after: v3.head), as: UTF8.self)
+            return try whatVaultSays(rotation.blob.open(with: posing, accountID: account, lists: [s1, s2, made.held.list], after: v3.head))
         case .whoGetsTheKeys:
             let names = [mac.id: "the Mac", phone.id: "the phone", pad.id: "the iPad", browser.id: "the browser"]
             return rotation.deliveries.map { names[$0.recipientID] ?? "a stranger" }.joined(separator: ", ")
@@ -102,8 +102,8 @@ func removal(_ scenario: RemovalScenario) -> String {
             guard let theirs = rotation.deliveries.first(where: { $0.recipientID == pad.id }) else { return "nothing sent" }
             return "epoch \(try theirs.open(as: pad.id, agreementKey: phone.agreement, accountID: account, senderKey: mac.signer.publicKey).vaultKey.count)"
         case .removedWritesOn:
-            let theirs = try CloudBlob.seal(Data("theirs".utf8), with: key, accountID: account, under: s2, after: v3.head, device: phone.signer)
-            return String(decoding: try theirs.open(with: made.held.vaultKey, accountID: account, lists: [s1, s2, made.held.list], after: v3.head), as: UTF8.self)
+            let theirs = try CloudBlob.seal(vaultSaying("theirs"), with: key, accountID: account, under: s2, after: v3.head, device: phone.signer)
+            return try whatVaultSays(theirs.open(with: made.held.vaultKey, accountID: account, lists: [s1, s2, made.held.list], after: v3.head))
         case .madeAgainWithTheSameSheet:
             let opened = try rotation.envelopes[1].open(recoveryKey: sheet.recovery, accountID: account, currentEpoch: 2)
             return "v\(made.held.vault.version), \(sheet.recovery.kit(id: made.held.list.kit.kitID) == made.held.list.kit ? "the same kit" : "another kit"), epoch \(opened.epoch)"

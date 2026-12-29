@@ -7,15 +7,16 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -b ../core && tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
     "dev": "node --watch --experimental-strip-types src/main.ts",
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "test": "tsc -b ../core && vitest run",
+    "typecheck": "tsc -b ../core && tsc --noEmit"
   },
   "dependencies": {
     "@fastify/rate-limit": "^11.3.0",
     "fastify": "^5.12.8",
+    "keys-cloud-core": "workspace:*",
     "postgres": "^4.2.0",
     "zod": "^4.6.7"
   },

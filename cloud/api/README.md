@@ -1,6 +1,6 @@
 # Keys Cloud API
 
-Stores what Keys devices seal and never holds a key that opens it. The formats and the checks devices make are in `Sources/KeysCore`, and why they are as they are in [docs/adr/0001-cloud-formats.md](../../docs/adr/0001-cloud-formats.md).
+Stores what Keys devices seal and never holds a key that opens it. The formats and the checks devices make are in `Sources/KeysCore`, the part of them the server and the web vault share is in `cloud/core`, and why they are as they are in [docs/adr/0001-cloud-formats.md](../../docs/adr/0001-cloud-formats.md).
 
 ## What it checks
 - **Shapes and sizes** of everything devices send (KeysCore's JSON, byte lengths, canonical base64), all in the one format there is (`formatNumber`). `/signup/start` says the newest it takes, and `/login/start` the account's.
@@ -61,7 +61,7 @@ Stores what Keys devices seal and never holds a key that opens it. The formats a
 - **Someone with the sheet keeping its owner waiting.** They can use up the ten passwords again and again, and an owner who lost the authenticator and every device can't use the kit meanwhile. One still signed in anywhere confirms a rotation, and the old sheet stops working.
 - **Passwords tried at signing in.** Whoever has the account secret key is limited only per address there, and with the authenticator too, a right password shows. Without it the answer is the same, but a right password takes the server a little more work, which many samples might tell.
 
-All are to be settled before any real account, with what is left in the table of [ADR 1](../../docs/adr/0001-cloud-formats.md).
+All are to be settled before any real account, and the outside review that [ADR 1](../../docs/adr/0001-cloud-formats.md) asks for done.
 
 It doesn't read what's sealed: devices open it, check every signature against the device list, and don't trust the server with any of it.
 
@@ -83,11 +83,12 @@ It doesn't read what's sealed: devices open it, check every signature against th
 | `POST /pairing`, `PUT`/`GET /pairing/:id/:slot`, `DELETE /pairing/:id` | The pairing relay: commitment, challenge, request, delivery |
 
 ## Running
+`cloud` is one pnpm workspace (`core` and `api`): install there once. The commands below are run here, and build `core` first.
 ```bash
 pnpm install
 pnpm test        # PGlite: no database to set up
 TEST_DATABASE_URL=postgres://… pnpm test   # or against a real Postgres (a database per test)
-DATABASE_URL=postgres://… SECRETS_KEY=$(openssl rand -base64 48) pnpm build && pnpm start
+pnpm build && DATABASE_URL=postgres://… SECRETS_KEY=$(openssl rand -base64 48) pnpm start
 ```
 
 Environment: `DATABASE_URL`, `SECRETS_KEY` (32+ characters; encrypts authenticator seeds at rest), `PORT` (3480), `WEB_ORIGIN` (the web app's https origin, once it exists), `SESSION_DAYS` (30), `AUTH_PER_MINUTE` (10), `TRUST_PROXY_HOPS` (1: how many proxies in front set `X-Forwarded-For`; 2 behind Cloudflare and Traefik. The API's port must not be published, or a client could be the first hop and choose its own address), `QUOTA_MIB` (256).

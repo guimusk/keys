@@ -1,0 +1,9 @@
+{
+  "name": "keys-cloud",
+  "private": true,
+  "description": "What Keys Cloud runs: the formats it shares (core) and the API (api).",
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  }
+}

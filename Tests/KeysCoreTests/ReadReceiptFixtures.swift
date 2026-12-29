@@ -21,16 +21,16 @@ func receipts(_ scenario: ReceiptScenario) -> String {
         let key = VaultKey(), rounds = MasterPassword.iterationRange.lowerBound, date = Date(timeIntervalSince1970: 1_798_329_600)
         let four = DeviceListContents(devices: [mac.record(), pad.record(addedBy: mac.id), phone.record(addedBy: mac.id), browser.record(addedBy: mac.id, role: .browser)])
         let s1 = try writeList(four, with: key, accountID: account, after: nil, vault: .start, signer: mac.signer).open(with: key, accountID: account, after: nil)
-        let v1 = try CloudBlob.seal(Data("v1".utf8), with: key, accountID: account, under: s1, after: .start, device: mac.signer).head
+        let v1 = try CloudBlob.seal(vaultSaying("v1"), with: key, accountID: account, under: s1, after: .start, device: mac.signer).head
         let before = AccountState(accountID: account, vaultKey: key, secretKey: AccountSecretKey(), list: s1, vault: v1)
         func change(removing gone: Set<UUID>, from held: AccountState, by writer: PairedDevice) throws -> AccountState {
-            try KeyRotation.make(removing: gone, from: held, vault: Data("v2".utf8), password: "açaí com granola", serverSalt: accountSalt, iterations: rounds, sheet: RecoverySheet(), device: writer.signer).held
+            try KeyRotation.make(removing: gone, from: held, vault: vaultSaying("v2"), password: "açaí com granola", serverSalt: accountSalt, iterations: rounds, sheet: RecoverySheet(), device: writer.signer).held
         }
         let removed = try change(removing: [phone.id], from: before, by: mac)
         /// `held` once its device read one more version of the vault, or one more list (with a new Mac in it).
         func oneMoreVersion(_ held: AccountState, by writer: PairedDevice) throws -> AccountState {
             var held = held
-            held.vault = try CloudBlob.seal(Data("more".utf8), with: held.vaultKey, accountID: account, under: held.list, after: held.vault, device: writer.signer).head
+            held.vault = try CloudBlob.seal(vaultSaying("more"), with: held.vaultKey, accountID: account, under: held.list, after: held.vault, device: writer.signer).head
             return held
         }
         func oneMoreList(_ held: AccountState, by writer: PairedDevice) throws -> AccountState {

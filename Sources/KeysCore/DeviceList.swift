@@ -131,7 +131,7 @@ public struct DeviceListContents: Codable, Equatable, Sendable {
     }
 
     /// Ids, keys and names in bounds; no id or key twice, the kit's included; every key a valid
-    /// P256 point; retired keys of earlier epochs only, each once.
+    /// P256 point; retired keys of earlier epochs only, each once, oldest first.
     func validate(epoch: UInt32, kit: RecoveryKit, limits: DeviceList.Limits) throws {
         guard !devices.isEmpty, devices.count <= limits.devices, (try? P256.Signing.PublicKey(x963Representation: kit.signingKey)) != nil else { throw KeysCore.Failure.unknownFormat }
         guard Set(devices.map(\.deviceID) + [kit.kitID]).count == devices.count + 1,
@@ -142,7 +142,7 @@ public struct DeviceListContents: Codable, Equatable, Sendable {
                   (try? P256.Signing.PublicKey(x963Representation: device.signingKey)) != nil,
                   (try? P256.KeyAgreement.PublicKey(x963Representation: device.agreementKey)) != nil else { throw KeysCore.Failure.unknownFormat }
         }
-        guard Set(retiredKeys.map(\.epoch)).count == retiredKeys.count,
+        guard zip(retiredKeys, retiredKeys.dropFirst()).allSatisfy({ $0.epoch < $1.epoch }),
               retiredKeys.allSatisfy({ $0.key.count == 32 && $0.epoch < epoch }) else { throw KeysCore.Failure.unknownFormat }
     }
 }
@@ -222,13 +222,11 @@ public struct DeviceList: Codable, Equatable, Sendable {
     public static func write(_ contents: DeviceListContents, with vaultKey: VaultKey, accountID: UUID, after previous: State?, vault: ChainHead, newKit: RecoveryKit? = nil, signer: DeviceSigner) throws -> DeviceList {
         let parent = previous?.head ?? .start
         guard parent.version < UInt64.max, let kit = newKit ?? previous?.kit else { throw KeysCore.Failure.unknownFormat }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
         var list = DeviceList(
             accountID: accountID, version: parent.version + 1, previousHash: parent.hash, keyEpoch: vaultKey.epoch,
             vault: vault, kit: kit, signerID: signer.deviceID, sealed: Data(), signature: Data()
         )
-        list.sealed = try CloudSeal.seal(encoder.encode(contents), using: vaultKey.key, authenticating: list.header)
+        list.sealed = try CloudSeal.seal(CanonicalJSON.write(contents), using: vaultKey.key, authenticating: list.header)
         list.signature = try signer.sign(list.signedBytes, for: .deviceList)
         // What a reader would refuse, the writer refuses first.
         _ = try list.open(with: vaultKey, accountID: accountID, after: previous)
@@ -316,9 +314,10 @@ public struct DeviceList: Codable, Equatable, Sendable {
             let before = Set(previous.contents.devices.map(\.identity))
             let after = Set(contents.devices.map(\.identity))
             if !before.subtracting(after).isEmpty, keyEpoch != known.epoch + 1 { throw KeysCore.Failure.rotationRequired }
-            // The kit adds one app to the list as it was, and does nothing else.
+            // The kit adds one app to the list as it was, and does nothing else. (Compared as written:
+            // Swift takes two spellings of an accent for one name, and the web vault doesn't.)
             if byKit {
-                guard keyEpoch == known.epoch, contents.devices.dropLast() == previous.contents.devices[...],
+                guard keyEpoch == known.epoch, try CanonicalJSON.write(Array(contents.devices.dropLast())) == CanonicalJSON.write(previous.contents.devices),
                       contents.devices.last?.role == .app else { throw KeysCore.Failure.untrustedSignature }
             }
             // Retired keys only ever grow, by the epoch just left, so the newest list holds them all.
@@ -405,7 +404,7 @@ public struct DeviceList: Codable, Equatable, Sendable {
         let contents: DeviceListContents
         do {
             let data = try CloudSeal.open(sealed, using: key.key, authenticating: header)
-            contents = try JSONDecoder().decode(DeviceListContents.self, from: data)
+            contents = try CanonicalJSON.read(DeviceListContents.self, from: data)
         } catch {
             throw KeysCore.Failure.cannotOpen
         }
@@ -488,7 +487,7 @@ public struct KeyDelivery: Codable, Equatable, Sendable {
         guard let recipientKey = try? P256.KeyAgreement.PublicKey(x963Representation: agreementKey), payload.keyEpoch == list.epoch else { throw KeysCore.Failure.unknownFormat }
         var delivery = KeyDelivery(accountID: accountID, recipientID: recipient, senderID: sender.deviceID, list: list, ephemeralKey: ephemeral.publicKey.x963Representation, sealed: Data(), signature: Data())
         let key = try Self.key(ephemeral.sharedSecretFromKeyAgreement(with: recipientKey), delivery.bound)
-        delivery.sealed = try CloudSeal.seal(JSONEncoder().encode(payload), using: key, authenticating: delivery.bound)
+        delivery.sealed = try CloudSeal.seal(CanonicalJSON.write(payload), using: key, authenticating: delivery.bound)
         delivery.signature = try sender.sign(delivery.signedBytes, for: .keyDelivery)
         return delivery
     }
@@ -515,7 +514,7 @@ public struct KeyDelivery: Codable, Equatable, Sendable {
         guard let ephemeral = try? P256.KeyAgreement.PublicKey(x963Representation: ephemeralKey) else { throw KeysCore.Failure.unknownFormat }
         do {
             let key = try Self.key(agreementKey.sharedSecretFromKeyAgreement(with: ephemeral), bound)
-            let payload = try JSONDecoder().decode(Payload.self, from: CloudSeal.open(sealed, using: key, authenticating: bound))
+            let payload = try CanonicalJSON.read(Payload.self, from: CloudSeal.open(sealed, using: key, authenticating: bound))
             guard payload.vaultKey.count == 32, payload.secretKey.map({ $0.count == 16 }) ?? true, payload.keyEpoch == list.epoch else { throw KeysCore.Failure.unknownFormat }
             return payload
         } catch {
@@ -523,7 +522,7 @@ public struct KeyDelivery: Codable, Equatable, Sendable {
         }
     }
 
-    private static func key(_ secret: SharedSecret, _ bound: Data) throws -> SymmetricKey {
+    static func key(_ secret: SharedSecret, _ bound: Data) throws -> SymmetricKey {
         secret.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data(SHA256.hash(data: bound)), sharedInfo: Data("keys-cloud/key-delivery/2".utf8), outputByteCount: 32)
     }
 }

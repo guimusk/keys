@@ -20,7 +20,7 @@ interface Link {
   epoch: number;
   signerID: string;
   signature: string;
-  signedBytes: Buffer;
+  signedBytes: Uint8Array;
   /** Where the other chain stood when this was written. */
   other: ChainHead;
   /** The recovery kit a device list names. */

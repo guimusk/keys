@@ -30,6 +30,10 @@ extension CloudBlob {
     }
 }
 
+/// A vault that says one thing, and what a vault like that says.
+func vaultSaying(_ text: String) -> Data { Data("\"\(text)\"".utf8) }
+func whatVaultSays(_ contents: Data) throws -> String { try JSONDecoder().decode(String.self, from: contents) }
+
 func describe(_ body: () throws -> String) -> String {
     do { return try body() } catch { return "\(error)" }
 }
@@ -47,7 +51,7 @@ func blobChain(_ change: BlobChange) -> String {
         let key = VaultKey(), device = PairedDevice()
         var trusted = list([device])
         func seal(_ text: String, after parent: ChainHead) throws -> CloudBlob {
-            try CloudBlob.seal(Data(text.utf8), with: key, accountID: account, under: trusted, after: parent, device: device.signer)
+            try CloudBlob.seal(vaultSaying(text), with: key, accountID: account, under: trusted, after: parent, device: device.signer)
         }
         let v1 = try seal("v1", after: .start)
         var v2 = try seal("v2", after: v1.head)
@@ -78,7 +82,7 @@ func blobChain(_ change: BlobChange) -> String {
             v2 = read
         case .signedForAnotherPurpose: try v2.sign(as: device, for: .deviceList)
         }
-        return String(decoding: try v2.open(with: openKey, accountID: openAccount, lists: [trusted], after: known), as: UTF8.self)
+        return try whatVaultSays(v2.open(with: openKey, accountID: openAccount, lists: [trusted], after: known))
     }
 }
 
@@ -93,21 +97,21 @@ func versionNaming(_ named: NamedList) -> String {
     describe {
         let old = VaultKey(), new = VaultKey(epoch: 2), mac = PairedDevice(), phone = PairedDevice()
         let first = list([mac, phone])
-        let v1 = try CloudBlob.seal(Data("v1".utf8), with: old, accountID: account, under: first, after: .start, device: phone.signer)
+        let v1 = try CloudBlob.seal(vaultSaying("v1"), with: old, accountID: account, under: first, after: .start, device: phone.signer)
         let second = list([mac], version: 2, epoch: 2, at: v1.head)
-        var v2 = try CloudBlob.seal(Data("v2".utf8), with: new, accountID: account, under: second, after: v1.head, device: mac.signer)
+        var v2 = try CloudBlob.seal(vaultSaying("v2"), with: new, accountID: account, under: second, after: v1.head, device: mac.signer)
         var held = [first, second], known = v1.head
         switch named {
         case .inForce: break
         // The server hides the second list, and with it that the phone was removed.
         case .notReadYet: held = [first]
         // A Mac that hasn't heard, and the phone with the key it kept and the server's help.
-        case .replaced: v2 = try CloudBlob.seal(Data("v2".utf8), with: old, accountID: account, under: first, after: v1.head, device: mac.signer)
-        case .replacedByTheRemovedDevice: v2 = try CloudBlob.seal(Data("v2".utf8), with: old, accountID: account, under: first, after: v1.head, device: phone.signer)
+        case .replaced: v2 = try CloudBlob.seal(vaultSaying("v2"), with: old, accountID: account, under: first, after: v1.head, device: mac.signer)
+        case .replacedByTheRemovedDevice: v2 = try CloudBlob.seal(vaultSaying("v2"), with: old, accountID: account, under: first, after: v1.head, device: phone.signer)
         case .anotherPastByTheRemovedDevice:
             // Another version 1, as if from before it left: not the one the second list names.
             known = .start
-            v2 = try CloudBlob.seal(Data("fork".utf8), with: old, accountID: account, under: first, after: .start, device: phone.signer)
+            v2 = try CloudBlob.seal(vaultSaying("fork"), with: old, accountID: account, under: first, after: .start, device: phone.signer)
         case .sameNumberOtherList:
             v2.link.list = ChainHead(version: 2, hash: Data(repeating: 9, count: 32), epoch: 2)
             try v2.sign(as: mac)
@@ -122,7 +126,7 @@ func versionNaming(_ named: NamedList) -> String {
         case .onlyLaterListsHeld: held = [second]; known = .start; v2 = v1
         }
         // With the key it is under, so that only what it names can stop it.
-        return String(decoding: try v2.open(with: v2.link.list.epoch == 1 ? old : new, accountID: account, lists: held, after: known), as: UTF8.self)
+        return try whatVaultSays(v2.open(with: v2.link.list.epoch == 1 ? old : new, accountID: account, lists: held, after: known))
     }
 }
 
@@ -133,13 +137,13 @@ func catchingUpAfterARemoval() -> String {
     describe {
         let old = VaultKey(), new = VaultKey(epoch: 2), mac = PairedDevice(), phone = PairedDevice()
         let first = list([mac, phone])
-        let v1 = try CloudBlob.seal(Data("v1".utf8), with: old, accountID: account, under: first, after: .start, device: phone.signer)
+        let v1 = try CloudBlob.seal(vaultSaying("v1"), with: old, accountID: account, under: first, after: .start, device: phone.signer)
         let lists = [first, list([mac], version: 2, epoch: 2, at: v1.head)]
-        let v2 = try CloudBlob.seal(Data("v2".utf8), with: new, accountID: account, under: lists[1], after: v1.head, device: mac.signer)
+        let v2 = try CloudBlob.seal(vaultSaying("v2"), with: new, accountID: account, under: lists[1], after: v1.head, device: mac.signer)
         let head = try v1.link.verify(accountID: account, lists: lists, after: .start)
         // v1 itself can't be read with the new key: it is a retired epoch.
         let readingOld = describe { _ = try v1.open(with: new, accountID: account, lists: lists, after: .start); return "opened" }
-        return "\(String(decoding: try v2.open(with: new, accountID: account, lists: lists, after: head), as: UTF8.self)), v1: \(readingOld)"
+        return "\(try whatVaultSays(v2.open(with: new, accountID: account, lists: lists, after: head))), v1: \(readingOld)"
     }
 }
 
@@ -154,7 +158,7 @@ func sealing(_ writerCase: WriterCase) -> String {
         let inForce = list([device], version: 2, epoch: 2, at: v1)
         let epoch: UInt32 = writerCase == .retiredKey ? 1 : writerCase == .keyAheadOfTheList ? 3 : 2
         _ = try CloudBlob.seal(
-            Data("v2".utf8), with: VaultKey(epoch: epoch), accountID: account, under: inForce, after: writerCase == .behindTheList ? .start : v1,
+            vaultSaying("v2"), with: VaultKey(epoch: epoch), accountID: account, under: inForce, after: writerCase == .behindTheList ? .start : v1,
             device: writerCase == .notListed ? PairedDevice().signer : device.signer
         )
         return "sealed"
@@ -164,7 +168,7 @@ func sealing(_ writerCase: WriterCase) -> String {
 /// The opened contents' first byte, read by index 0.
 func firstByteOfOpened() -> UInt8? {
     let key = VaultKey(), device = PairedDevice()
-    guard let blob = try? CloudBlob.seal(Data([0x5A, 1, 2]), with: key, accountID: account, under: list([device]), after: .start, device: device.signer),
+    guard let blob = try? CloudBlob.seal(Data("[1,2]".utf8), with: key, accountID: account, under: list([device]), after: .start, device: device.signer),
           let data = try? blob.open(with: key, accountID: account, lists: [list([device])], after: .start) else { return nil }
     return data[0]
 }
@@ -172,10 +176,10 @@ func firstByteOfOpened() -> UInt8? {
 /// Whether a blob read back from JSON (as the server returns it) still opens.
 func blobSurvivesJSON() -> Bool {
     let key = VaultKey(), device = PairedDevice()
-    guard let blob = try? CloudBlob.seal(Data("x".utf8), with: key, accountID: account, under: list([device]), after: .start, device: device.signer),
+    guard let blob = try? CloudBlob.seal(vaultSaying("x"), with: key, accountID: account, under: list([device]), after: .start, device: device.signer),
           let json = try? JSONEncoder().encode(blob),
           let read = try? JSONDecoder().decode(CloudBlob.self, from: json) else { return false }
-    return (try? read.open(with: key, accountID: account, lists: [list([device])], after: .start)) == Data("x".utf8)
+    return (try? read.open(with: key, accountID: account, lists: [list([device])], after: .start)) == vaultSaying("x")
 }
 
 /// The sealed sizes of contents of `lengths` bytes, and whether each reads back whole.
@@ -183,7 +187,7 @@ func paddedSizes(_ lengths: [Int]) -> (sizes: [Int], intact: Bool) {
     let key = VaultKey(), device = PairedDevice()
     var sizes: [Int] = [], intact = true
     for length in lengths {
-        let contents = Data(repeating: 0x41, count: length)
+        let contents = vaultSaying(String(repeating: "A", count: length - 2))
         guard let blob = try? CloudBlob.seal(contents, with: key, accountID: account, under: list([device]), after: .start, device: device.signer) else { return ([], false) }
         sizes.append(blob.sealed.count)
         intact = intact && (try? blob.open(with: key, accountID: account, lists: [list([device])], after: .start)) == contents
@@ -267,7 +271,7 @@ func firstFormats() -> [String] {
             return "opened"
         },
         describe {
-            var blob = try CloudBlob.seal(Data("v1".utf8), with: key, accountID: account, under: list([mac]), after: .start, device: mac.signer)
+            var blob = try CloudBlob.seal(vaultSaying("v1"), with: key, accountID: account, under: list([mac]), after: .start, device: mac.signer)
             blob.link.format = CloudFormat(.blob, number: 1)
             try blob.sign(as: mac)
             _ = try blob.open(with: key, accountID: account, lists: [list([mac])], after: .start)
