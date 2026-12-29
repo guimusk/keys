@@ -54,6 +54,8 @@ final class Vault: ObservableObject {
     var hasUnsavedEdits: Bool { unsaved != nil }
     /// The last thing that went wrong, shown until the next attempt.
     @Published var problem: String?
+    /// What a locked screen has to say.
+    var lockedNotice: String? { problem ?? keptAside }
     /// How the last edits fared, for the title bar (see SaveStatusView).
     @Published private(set) var saveStatus = SaveStatus.idle
 
@@ -66,6 +68,9 @@ final class Vault: ObservableObject {
     /// `--sample` (and `--snapshot`) open a made-up vault in memory, for screenshots and UI work.
     /// Nothing is saved and it never locks.
     let isSample: Bool
+    /// Whether this is the person's own vault, not the sample nor one in another folder: only it
+    /// may change what the app keeps outside the vault.
+    var isRealVault: Bool { !isSample && deviceKey.isDefaultFolder }
 
     let directory: URL
     private let deviceKey: DeviceKey
@@ -82,8 +87,17 @@ final class Vault: ObservableObject {
     var removedKeyIDs: Set<UUID> = []
     /// Whether the keyring as it was before this session was copied to Backups.
     var keyringBackedUp = false
+    /// Text being typed in the .env editor, by environment. It is kept with the vault when that
+    /// locks and is there again after unlocking, but only the person applies it.
+    @Published var drafts: [UUID: EnvironmentDraft] = [:]
+    /// The drafts in the file, as last read or saved.
+    private var savedDrafts: [UUID: EnvironmentDraft] = [:]
+    /// The editors holding typed text that locking would lose (see `setUnsavedText`).
+    private var unsavedText: Set<UUID> = []
     private struct UnsavedEdits {
         let sealed: VaultFile
+        /// The same for a file of their own, if they can't replace the vault (see `sealing`).
+        let aside: VaultFile
         /// The file as last saved. They only replace the vault while it is still this.
         let lastSaved: VaultFile
     }
@@ -169,7 +183,8 @@ final class Vault: ObservableObject {
 
     /// A new device key and a vault for it holding `contents`.
     private func createVault(with contents: VaultContents, keys: [BackupPayload.Key] = []) throws {
-        var contents = contents
+        // Only the projects: a keyring, removals and typed text belong to the vault they came from.
+        var contents = VaultContents(projects: contents.projects)
         // Private keys brought by a backup go into a new keyring of this Mac's.
         var newKeyring: Keyring?
         if !keys.isEmpty {
@@ -179,8 +194,6 @@ final class Vault: ObservableObject {
             }
             newKeyring = made
             contents.keyring = made.file.binding
-        } else {
-            contents.keyring = nil
         }
         let file: VaultFile, key: SymmetricKey
         do {
@@ -188,13 +201,12 @@ final class Vault: ObservableObject {
             (file, key) = try VaultFile.withFolderLocked(directory) {
                 guard !FileManager.default.fileExists(atPath: fileURL.path) else { throw VaultError.vaultExists }
                 let newKey = try deviceKey.create()
-                let created = try VaultFile.create(Self.encode(contents), for: newKey, version: contents.needsVersion2 ? 2 : 1)
-                if let newKeyring {
-                    // A keyring left by the vault this one replaces may hold keys the backup
-                    // doesn't: kept in Backups, not written over.
-                    try setAsideUnclaimedKeyring()
-                    try newKeyring.file.write(to: keyringURL)
-                }
+                let created = try VaultFile.create(Self.encode(contents), for: newKey, version: contents.requiredVersion)
+                // A keyring left by the vault this one replaces may hold keys this one doesn't:
+                // kept in Backups, not written over, nor left where the SSH agent would go on
+                // offering keys that no screen shows.
+                try setAsideUnclaimedKeyring()
+                if let newKeyring { try newKeyring.file.write(to: keyringURL) }
                 try created.file.writeNew(to: fileURL)
                 return created
             }
@@ -219,16 +231,30 @@ final class Vault: ObservableObject {
 
     // MARK: Backups
 
-    /// Writes a copy of the open vault to `url`, sealed with `password` (see VaultBackup).
-    func exportBackup(password: String, to url: URL) async throws {
-        guard state == .unlocked else { return }
+    /// Writes a copy of the open vault to `url`, sealed with `password` (see VaultBackup), and
+    /// returns the names of the keys whose private halves couldn't go in it. `defaults` keeps the
+    /// date of the last backup, the real vault's only.
+    @discardableResult
+    func exportBackup(password: String, to url: URL, defaults: UserDefaults = .standard) async throws -> [String] {
+        guard state == .unlocked else { throw BackupError.locked }
         let payload = try await backupPayload()
         let plaintext = try payload.encoded()
         let version = payload.version
         // Deriving the key takes about half a second: off the main thread, so the window keeps drawing.
         let backup = try await Task.detached { try VaultBackup.seal(plaintext, password: password, version: version) }.value
         try backup.write(to: url)
-        Preferences.recordBackup()
+        if isRealVault { Preferences.recordBackup(in: defaults) }
+        return payload.keysLeftOut
+    }
+
+    /// Writes an environment to `url` as a .env file, as it is in the vault now: the vault may have
+    /// locked, or changed, while the person was choosing where.
+    func exportEnvironment(_ environmentID: UUID, of projectID: UUID, to url: URL) throws {
+        guard state == .unlocked else { throw BackupError.locked }
+        guard let environment = project(projectID)?.environments.first(where: { $0.id == environmentID }) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        try DotEnv.write(environment.dotEnv, to: url)
     }
 
     /// Brings in the backup at `url`. Into an open vault it merges (see `VaultContents.merging`).
@@ -241,6 +267,9 @@ final class Vault: ObservableObject {
         let contents = payload.contents
         switch state {
         case .unlocked:
+            // The merge can replace a value typed in this session: what is here goes to Backups first.
+            if saveNow() { backedUp = false }
+            guard state == .unlocked else { throw VaultError.changedMeanwhile }
             let result = VaultContents(projects: projects).merging(contents)
             // The private keys first: an item is only brought in with its key sealed here.
             try takeInKeys(payload.keys, for: result.contents.projects)
@@ -286,12 +315,22 @@ final class Vault: ObservableObject {
             self.key = key
             backedUp = false
             openKeyring(found, with: unlocked.extra, for: contents.keyring)
+            removedKeyIDs = contents.removedKeys ?? []
             forgetUnsaved()
             unlockedAt = Date()
             projects = contents.projects
+            drafts = contents.drafts ?? [:]
+            savedDrafts = drafts
             edited = waiting != nil
             state = .unlocked
-            if !edited { dropWhatAnOlderKeyringBroughtBack() }
+            if !edited {
+                dropWhatAnOlderKeyringBroughtBack()
+                // Keys removed in a session that ended before its lock could do this.
+                pruneKeyring()
+                // Gone from the keyring, they need no removal. Still listed, the next write would drop
+                // one that another copy of the app brings back.
+                if let keyring { removedKeyIDs = removedKeyIDs.filter { keyring.contains($0) } }
+            }
             // Edits opened from memory aren't on disk yet.
             if edited { scheduleSave() }
             if let selection, !projects.contains(where: { $0.id == selection }) { self.selection = nil }
@@ -335,17 +374,15 @@ final class Vault: ObservableObject {
     /// (see `unsaved`).
     func lock() {
         guard state == .unlocked, !isSample else { return }
+        if draftsToKeep != savedDrafts { edited = true }
         if saveNow() {
             // Only once the vault without them is saved: if the edits were kept aside instead
             // (which closes the vault), the vault on disk still has those keys.
             if state == .unlocked { pruneKeyring() }
         } else {
             // Without even a sealed copy, locking would be deleting: it stays open.
-            guard let key, let file,
-                  let plaintext = try? Self.encode(currentContents),
-                  let sealed = try? file.resealing(plaintext, with: key, version: currentContents.needsVersion2 ? 2 : nil)
-            else { return }
-            unsaved = UnsavedEdits(sealed: sealed, lastSaved: file)
+            guard let key, let file, let updated = try? sealing(currentContents, over: file, with: key) else { return }
+            unsaved = UnsavedEdits(sealed: updated.sealed, aside: updated.aside, lastSaved: file)
             keepSavingAgain()
         }
         close()
@@ -360,7 +397,10 @@ final class Vault: ObservableObject {
         pendingSave?.cancel()
         pendingSave = nil
         autoLock.stop()
+        stopBreachCheck()
         forgetIcons()
+        // Its undo holds what was deleted, and could bring back a key whose private half is gone.
+        Toaster.shared.dismiss()
         edited = false
         key = nil
         file = nil
@@ -368,10 +408,13 @@ final class Vault: ObservableObject {
         keyringBinding = nil
         keyringProblem = nil
         removedKeyIDs = []
+        unsavedText = []
         unlockedAt = nil
         // Locked first, so clearing the projects isn't saved.
         state = .locked
         projects = []
+        drafts = [:]
+        savedDrafts = [:]
     }
 
     /// Moves an unreadable vault aside (it is kept, renamed, next to where it was) so a new one
@@ -398,7 +441,21 @@ final class Vault: ObservableObject {
 
     private func startAutoLock() {
         guard !isSample else { return }
-        autoLock.start(locksAt: { [weak self] in self?.locksAt }) { [weak self] in self?.lock() }
+        autoLock.start(locksAt: { [weak self] in self?.locksAt }, typing: { [weak self] in self?.unsavedText.isEmpty == false }) { [weak self] in
+            self?.lock()
+        }
+    }
+
+    /// Says whether the editor `id` holds typed text that locking would lose: the end of the unlock
+    /// time then waits a little while the person is typing (see `AutoLock.shouldLock`).
+    func setUnsavedText(_ on: Bool, for id: UUID) {
+        if on, state == .unlocked { unsavedText.insert(id) } else { unsavedText.remove(id) }
+    }
+
+    /// The drafts worth keeping: with something typed, of environments still here.
+    var draftsToKeep: [UUID: EnvironmentDraft] {
+        let environments = Set(projects.flatMap(\.environments).map(\.id))
+        return drafts.filter { environments.contains($0.key) && $0.value.text != $0.value.base }
     }
 
     // MARK: Breaches
@@ -420,11 +477,20 @@ final class Vault: ObservableObject {
         }
     }
 
+    /// Gives up on the check waiting or under way: the vault locked, or the setting was turned off.
+    func stopBreachCheck() {
+        breachCheck?.cancel()
+        breachCheck = nil
+    }
+
     private func checkBreaches() async {
+        // Either may have changed during the quiet.
+        guard state == .unlocked, Preferences.checkBreaches else { return }
         let due = Set(projects.filter { !$0.isArchived }.flatMap(\.credentials).filter { BreachCheck.isDue($0) }.map(\.password))
         guard !due.isEmpty else { return }
-        // Without the network nothing changes: the other suggestions stand, and it tries again later.
-        guard let counts = try? await BreachCheck.counts(for: due, using: breachFetcher),
+        // Without the network nothing changes: the other suggestions stand, and it tries again
+        // later. When only some were answered, saving those schedules another check for the rest.
+        guard let counts = try? await BreachCheck.counts(for: due, using: breachFetcher), !counts.isEmpty,
               !Task.isCancelled, state == .unlocked else { return }
         projects = BreachCheck.applying(counts, at: Date(), to: projects)
     }
@@ -472,10 +538,11 @@ final class Vault: ObservableObject {
         guard edited || !FileManager.default.fileExists(atPath: fileURL.path) else { return true }
         do {
             let contents = currentContents
-            let updated = try file.resealing(Self.encode(contents), with: key, version: contents.needsVersion2 ? 2 : nil)
-            switch try store(updated, replacing: file) {
+            let updated = try sealing(contents, over: file, with: key)
+            switch try store(updated.sealed, aside: updated.aside, replacing: file) {
             case .saved:
-                self.file = updated
+                self.file = updated.sealed
+                savedDrafts = contents.drafts ?? [:]
                 edited = false
                 if saveFailed { problem = keptAside }
                 syncKeyringNames()
@@ -492,6 +559,19 @@ final class Vault: ObservableObject {
         }
     }
 
+    /// `contents` sealed to take the place of `last`, and sealed for a file of their own in case
+    /// they can't. That one doesn't list the keys removed: the vault it would sit beside still has
+    /// them, and opening the file must not take their private halves out of the keyring both use.
+    private func sealing(_ contents: VaultContents, over last: VaultFile, with key: SymmetricKey) throws -> (sealed: VaultFile, aside: VaultFile) {
+        // Never an earlier version than the file already has.
+        let version = max(last.version, contents.requiredVersion)
+        let sealed = try last.resealing(Self.encode(contents), with: key, version: version)
+        guard contents.removedKeys != nil else { return (sealed, sealed) }
+        var others = contents
+        others.removedKeys = nil
+        return (sealed, try last.resealing(Self.encode(others), with: key, version: version))
+    }
+
     private func reportFailedSave(_ error: Error) {
         saveFailed = true
         saveStatus = .failed
@@ -503,9 +583,10 @@ final class Vault: ObservableObject {
     func saveUnsaved() -> Bool {
         guard let unsaved else { return true }
         do {
-            _ = try store(unsaved.sealed, replacing: unsaved.lastSaved)
+            _ = try store(unsaved.sealed, aside: unsaved.aside, replacing: unsaved.lastSaved)
             forgetUnsaved()
             saveFailed = false
+            saveStatus = .saved
             if !keyAccessFailed { problem = keptAside }
             return true
         } catch {
@@ -526,8 +607,8 @@ final class Vault: ObservableObject {
     }
 
     /// The only way edits reach the disk: in place of `last` while the vault is still that, and
-    /// otherwise in a file of their own beside it.
-    private func store(_ sealed: VaultFile, replacing last: VaultFile) throws -> Stored {
+    /// otherwise in a file of their own beside it (`aside`).
+    private func store(_ sealed: VaultFile, aside: VaultFile, replacing last: VaultFile) throws -> Stored {
         try VaultFile.withFolderLocked(directory) {
             if try !changedOnDisk(since: last) {
                 do {
@@ -551,7 +632,7 @@ final class Vault: ObservableObject {
             }
             // The code keeps two copies that get here in the same second apart.
             let name = "vault-unsaved-\(Self.stamp(Date()))-\(UUID().uuidString.prefix(4)).keys"
-            try sealed.writeNew(to: directory.appendingPathComponent(name))
+            try aside.writeNew(to: directory.appendingPathComponent(name))
             filesKeptAside.append(name)
             let names = filesKeptAside.joined(separator: ", ")
             keptAside = localized("O cofre mudou no disco, então as alterações que não tinham sido salvas ficaram em \(names), na mesma pasta.")
@@ -568,6 +649,12 @@ final class Vault: ObservableObject {
         } catch VaultError.notAVault {
             return true
         }
+    }
+
+    /// Whether another copy of the app changed the vault since this one read or wrote it.
+    func changedByAnotherCopy() throws -> Bool {
+        guard let file else { return false }
+        return try changedOnDisk(since: file)
     }
 
     private func keepSavingAgain() {
@@ -597,7 +684,14 @@ final class Vault: ObservableObject {
         let manager = FileManager.default
         do {
             try manager.createDirectory(at: backupsURL, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            let copy = backupsURL.appendingPathComponent("vault-\(Self.stamp(Date())).keys")
+            let stamp = Self.stamp(Date())
+            var copy = backupsURL.appendingPathComponent("vault-\(stamp).keys")
+            var number = 2
+            // Two in the same second, when an import follows an edit, are two copies.
+            while manager.fileExists(atPath: copy.path), !manager.contentsEqual(atPath: copy.path, andPath: fileURL.path) {
+                copy = backupsURL.appendingPathComponent("vault-\(stamp)-\(number).keys")
+                number += 1
+            }
             if !manager.fileExists(atPath: copy.path) {
                 try manager.copyItem(at: fileURL, to: copy)
             }
@@ -661,9 +755,9 @@ final class Vault: ObservableObject {
         }
     }
 
-    /// Deletes an archived project for good, with its subprojects (archived along with it).
+    /// Deletes an archived project for good, with its archived subprojects. One in use stays.
     func deleteWithSubprojects(_ id: Project.ID) {
-        let gone = ProjectTree.descendantIDs(of: id, in: projects).union([id])
+        let gone = ProjectTree.deletedForGood(with: id, in: projects)
         projects = ProjectTree.removingWithSubprojects(id, from: projects)
         if let selection, gone.contains(selection) { self.selection = nil }
     }
@@ -784,22 +878,36 @@ final class AutoLock {
     private var timer: Timer?
     private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
 
+    /// How long the end of the unlock time waits for someone typing, and how recently the Mac must
+    /// have been used for them to count as still there.
+    nonisolated static let longestWait: TimeInterval = 10 * 60
+    nonisolated static let recentUse: TimeInterval = 60
+
     /// Whether to lock `now`: the unlock ran out at `locksAt`, or the Mac has been idle for
-    /// `idleSeconds`, longer than `idleMinutes` (0 never locks for being idle).
-    nonisolated static func shouldLock(now: Date, locksAt: Date?, idleSeconds: Double, idleMinutes: Int) -> Bool {
-        if let locksAt, now >= locksAt { return true }
-        return idleMinutes > 0 && idleSeconds >= Double(idleMinutes * 60)
+    /// `idleSeconds`, longer than `idleMinutes` (0 never locks for being idle). `typing` is whether
+    /// someone has text on screen that locking would lose: only the unlock time waits for it.
+    nonisolated static func shouldLock(now: Date, locksAt: Date?, idleSeconds: Double, idleMinutes: Int, typing: Bool = false) -> Bool {
+        if idleMinutes > 0, idleSeconds >= Double(idleMinutes * 60) { return true }
+        guard let locksAt, now >= locksAt else { return false }
+        return !(typing && idleSeconds < recentUse && now < locksAt.addingTimeInterval(longestWait))
     }
 
-    func start(locksAt: @escaping @MainActor @Sendable () -> Date?, lock: @escaping @MainActor @Sendable () -> Void) {
+    /// Looks every `interval` seconds; the tests don't wait that long.
+    func start(
+        every interval: TimeInterval = 15, locksAt: @escaping @MainActor @Sendable () -> Date?,
+        typing: @escaping @MainActor @Sendable () -> Bool = { false }, lock: @escaping @MainActor @Sendable () -> Void
+    ) {
         stop()
-        timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { _ in
+        let timer = Timer(timeInterval: interval, repeats: true) { _ in
             Task { @MainActor in
                 // Seconds since the last keyboard, mouse or trackpad event anywhere on the Mac.
                 let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
-                if Self.shouldLock(now: Date(), locksAt: locksAt(), idleSeconds: idle, idleMinutes: Preferences.lockMinutes) { lock() }
+                if Self.shouldLock(now: Date(), locksAt: locksAt(), idleSeconds: idle, idleMinutes: Preferences.lockMinutes, typing: typing()) { lock() }
             }
         }
+        // In every mode: a scheduled timer stops while a file panel or a menu is open.
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
         let onSleep: @Sendable (Notification) -> Void = { _ in
             Task { @MainActor in
                 if Preferences.lockOnSleep { lock() }

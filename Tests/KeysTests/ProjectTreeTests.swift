@@ -24,6 +24,12 @@ struct ProjectTreeTests {
         #expect(treeFacts("Grupo").parents == ["Site"])
     }
 
+    @Test func aProjectCannotMoveIntoAnArchivedOne() {
+        #expect(treeFacts("Site", archived: ["Grupo", "API"]).parents == ["Loja", "Checkout"])
+        // The one it is already in stays, to be the menu's choice.
+        #expect(treeFacts("Loja", archived: ["Grupo"]).parents == ["Grupo", "API", "Site"])
+    }
+
     @Test func deletingAProjectKeepsWhatWasInsideIt() {
         #expect(parentsAfterDeleting("Loja") == ["API<Grupo", "Checkout<Grupo", "Grupo<-", "Site<-"])
         #expect(parentsAfterDeleting("Grupo") == ["API<-", "Checkout<Loja", "Loja<-", "Site<-"])

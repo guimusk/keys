@@ -101,8 +101,8 @@ struct MenuBarPanel: View {
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.muted)
             // The main window may be closed when a save finds the vault changed, and locks.
-            if let keptAside = vault.keptAside {
-                Text(keptAside)
+            if let notice = vault.lockedNotice {
+                Text(notice)
                     .font(.system(size: 12))
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
@@ -269,7 +269,7 @@ struct MenuBarPanel: View {
 /// A project in the panel's list: what it holds, and a chevron, since clicking goes into it.
 private struct PanelProjectRow: View {
     let project: Project
-    /// The projects above it ("Grupo Fazolli › Reallead"), shown in search results.
+    /// The projects above it ("Grupo Aurora › Loja"), shown in search results.
     var path = ""
     var subprojects = 0
     let open: () -> Void

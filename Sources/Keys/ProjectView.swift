@@ -240,7 +240,7 @@ struct ProjectHeader: View {
         }
     }
 
-    /// "Grupo Fazolli ›" above the name of a subproject, each step a way back up.
+    /// "Grupo Aurora ›" above the name of a subproject, each step a way back up.
     @ViewBuilder
     private var path: some View {
         let ancestors = ProjectTree.ancestors(of: project, in: vault.projects)

@@ -189,15 +189,33 @@ struct AgentRulesCard: View {
 
 /// Settings › SSH agent: turning it on, pointing `ssh` at it, and the record of what it signed.
 struct AgentSettings: View {
+    @EnvironmentObject private var vault: Vault
     @State private var status = AgentSetup.Status.off
     @State private var running = false
     @State private var configState = SSHConfigSetup.State.notSet
-    @State private var setsAuthSock = AgentEnvironment.isOn
+    @State private var setsAuthSock = false
     @State private var records: [AgentLog.Record] = []
+    /// The names `known_hosts` has for the hosts in `records`, by fingerprint.
+    @State private var knownHosts: [String: String] = [:]
     @State private var problem: String?
     private let config = SSHConfigSetup()
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            if !vault.isRealVault {
+                SettingsNote(localized("Este cofre é só para testes. Os ajustes do agente valem para o app de verdade, então aqui eles ficam bloqueados."))
+            }
+            groups
+                // The login item, ~/.ssh and SSH_AUTH_SOCK are the real app's, whatever the vault.
+                .disabled(!vault.isRealVault)
+        }
+        .task {
+            if !vault.isSample { setsAuthSock = AgentEnvironment.isOn }
+            await refresh()
+        }
+    }
+
+    private var groups: some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 7) {
                 SettingsGroup {
@@ -271,6 +289,8 @@ struct AgentSettings: View {
                 // one they used.
                 .disabled(!agentOn && !setsAuthSock)
                 .onChange(of: setsAuthSock) { _, on in
+                    // Opening Settings only shows what is already set.
+                    guard on != AgentEnvironment.isOn else { return }
                     UserDefaults.standard.set(on, forKey: AgentEnvironment.preferenceKey)
                     if on { AgentEnvironment.setOn() } else { AgentEnvironment.setOff() }
                 }
@@ -287,13 +307,24 @@ struct AgentSettings: View {
                     .disabled(records.isEmpty)
                 }
                 ForEach(Array(records.prefix(20).enumerated()), id: \.offset) { _, record in
-                    AgentRecordRow(record: record)
+                    AgentRecordRow(record: record, hostNames: hostNames(for: record))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 8)
                 }
             }
         }
-        .task { await refresh() }
+    }
+
+    /// The hosts' names for `record`: those in its key's list first, as in the Touch ID window.
+    private func hostNames(for record: AgentLog.Record) -> [String: String] {
+        guard let key = vault.allKeys.map(\.key).first(where: { $0.fingerprint == record.fingerprint }) else { return knownHosts }
+        var names = knownHosts
+        for host in vault.agentRules(for: key).hosts ?? [] {
+            for blob in host.hostKeys {
+                if let hostKey = try? SSHPublicKey(blob: blob) { names[hostKey.fingerprint] = host.name }
+            }
+        }
+        return names
     }
 
     private var configDetail: String {
@@ -334,25 +365,37 @@ struct AgentSettings: View {
 
     @MainActor
     private func refresh() async {
-        status = AgentSetup.status
-        configState = config.state
-        try? await Task.sleep(for: .milliseconds(300))
-        running = AgentSetup.isRunning()
-        records = AgentLog(url: AgentLog.defaultURL).recent(20)
+        if vault.isSample {
+            // Made up, like its records.
+            status = .on
+            running = true
+            configState = .set
+        } else {
+            status = AgentSetup.status
+            configState = config.state
+            try? await Task.sleep(for: .milliseconds(300))
+            running = AgentSetup.isRunning()
+        }
+        let recent = AgentLog.Record.recent(20, isSample: vault.isSample, from: AgentLog.defaultURL)
+        if !vault.isSample {
+            knownHosts = KnownHosts.names(forFingerprints: Set(recent.flatMap(\.hosts)), in: SystemKeyringSource().knownHosts())
+        }
+        records = recent
     }
 }
 
 private struct AgentRecordRow: View {
     let record: AgentLog.Record
+    let hostNames: [String: String]
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: record.decision.hasPrefix("signed") ? "checkmark.seal" : "xmark.octagon")
                 .foregroundStyle(record.decision.hasPrefix("signed") ? Theme.accent : .orange)
             VStack(alignment: .leading, spacing: 2) {
-                Text([record.key, record.purpose].compactMap { $0 }.joined(separator: " · "))
+                Text([record.key, record.purposeText(naming: hostNames)].compactMap { $0 }.joined(separator: " · "))
                     .font(.system(size: 12))
-                Text("\(record.client) · \(record.time.formatted(date: .abbreviated, time: .shortened))\(record.refusal.map { " · \($0)" } ?? "")")
+                Text("\(record.client) · \(record.time.formatted(date: .abbreviated, time: .shortened)) · \(record.decisionText)")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.muted)
             }

@@ -205,7 +205,8 @@ enum Snapshot {
         window.contentView = host
         window.setContentSize(fitting)
         window.orderFrontRegardless()
-        try? await Task.sleep(for: .milliseconds(800))
+        // The welcome screen takes a second to come in.
+        try? await Task.sleep(for: .milliseconds(1500))
         write(window, to: folder.appendingPathComponent("\(name).png"))
         window.orderOut(nil)
     }

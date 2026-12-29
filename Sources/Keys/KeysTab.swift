@@ -656,6 +656,7 @@ struct NewKeySheet: View {
     @State private var name = ""
     @State private var comment = ""
     @State private var working = false
+    @State private var generating: Task<Void, Never>?
     @State private var problem: String?
 
     var body: some View {
@@ -721,18 +722,21 @@ struct NewKeySheet: View {
         .padding(22)
         .frame(width: 480)
         .keysSurface()
+        // However the sheet closes, a key still being made is not added.
+        .onDisappear { generating?.cancel() }
     }
 
     private func generate() {
         problem = nil
         working = true
-        Task {
+        generating = Task {
             defer { working = false }
             do {
                 let trimmed = comment.trimmingCharacters(in: .whitespacesAndNewlines)
                 let key = try await vault.generateKey(kind, name: name, comment: trimmed, to: projectID)
                 dismiss()
                 added(key.id)
+            } catch is CancellationError {
             } catch {
                 problem = error.localizedDescription
             }
@@ -748,12 +752,16 @@ struct ImportKeySheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var fileName: String?
+    /// What was read from `fileName`; once the text is something else, it isn't that file's.
+    @State private var fileText: String?
     @State private var passphrase = ""
     @State private var needsPassphrase = false
     @State private var name = ""
+    @State private var suggestedName = ""
     @State private var parsed: ImportedKey?
     @State private var problem: String?
     @State private var reading: Task<Void, Never>?
+    @State private var typing = UUID()
 
     /// A key file is never this big; anything larger isn't one.
     static let largestFile = 512 * 1024
@@ -823,7 +831,12 @@ struct ImportKeySheet: View {
                             .textFieldStyle(.field)
                     }
                 }
-                if parsed.hasPrivateKey, fileName != nil {
+                if parsed.hasPrivateKey, ImportedKey.hasCertificate(text) {
+                    Text(localized("O texto também tem um certificado, que não é guardado com a chave. Para guardá-lo, importe só o certificado."))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if parsed.hasPrivateKey, fileName != nil {
                     Text(localized("O arquivo original continua no disco. Depois de usar a chave pelo Keys, apague-o ou gire a chave."))
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.muted)
@@ -860,9 +873,23 @@ struct ImportKeySheet: View {
         .onChange(of: text) {
             parsed = nil
             problem = nil
+            if text != fileText {
+                fileName = nil
+                fileText = nil
+            }
+            // Text that came from a file isn't lost if the vault locks: the file is still there.
+            vault.setUnsavedText(!text.isEmpty && fileText == nil, for: typing)
             guard text.utf8.count <= Self.largestFile else {
                 reading?.cancel()
                 problem = KeyFormatError.malformed.localizedDescription
+                return
+            }
+            // Only one would be kept, and the person would think all of them were.
+            let count = ImportedKey.privateKeyCount(in: text)
+            guard count <= 1 else {
+                reading?.cancel()
+                needsPassphrase = false
+                problem = localized("Há \(count) chaves privadas neste texto; importe uma de cada vez.")
                 return
             }
             needsPassphrase = ImportedKey.needsPassphrase(text)
@@ -870,7 +897,9 @@ struct ImportKeySheet: View {
         }
         .onDisappear {
             text = ""
+            fileText = nil
             passphrase = ""
+            vault.setUnsavedText(false, for: typing)
         }
     }
 
@@ -894,7 +923,16 @@ struct ImportKeySheet: View {
             return
         }
         fileName = url.lastPathComponent
+        fileText = contents
         text = contents
+    }
+
+    /// The name to show for a key just read, and the one suggested for it: its comment or its
+    /// file's name. It replaces an empty name or the last key's suggestion, never a typed name.
+    nonisolated static func naming(_ name: String, suggested: String, comment: String, fileName: String?) -> (name: String, suggested: String) {
+        guard name.isEmpty || name == suggested else { return (name, suggested) }
+        let suggestion = comment.isEmpty ? (fileName ?? "") : comment
+        return (suggestion, suggestion)
     }
 
     /// Reads what is in the editor, off the main thread: a passphrase takes a moment to stretch.
@@ -917,7 +955,7 @@ struct ImportKeySheet: View {
             case let .success(key):
                 parsed = key
                 problem = nil
-                if name.isEmpty { name = key.comment.isEmpty ? (fileName ?? "") : key.comment }
+                (name, suggestedName) = Self.naming(name, suggested: suggestedName, comment: key.comment, fileName: fileName)
             case let .failure(error):
                 parsed = nil
                 problem = error.localizedDescription
@@ -930,7 +968,9 @@ struct ImportKeySheet: View {
         do {
             let item = try vault.addKey(parsed, name: name, to: projectID)
             text = ""
+            fileText = nil
             passphrase = ""
+            vault.setUnsavedText(false, for: typing)
             dismiss()
             added(item.id)
         } catch {

@@ -262,9 +262,18 @@ describe("a rotation is refused, and changes nothing,", () => {
     await refused(rotation(account, { newLoginSecret: account.loginSecret }).rotation, 400, "badRequest");
   });
 
-  it("before its body is read, for whoever isn't signed in", async () => {
-    const response = await h.app.inject({ method: "POST", url: "/v1/rotation", headers: { "content-type": "application/json", "content-length": String(200 * 1024 * 1024) }, payload: "{" });
-    expect(response.json()).toEqual({ error: "signedOut" });
+  it("with a kit from before the last one, under any id", async () => {
+    // The phone is removed, and may have kept the first sheet.
+    const first = account.kit, second = new TestKit(), third = new TestKit();
+    let made = rotation(account, { staying: [pad], kit: second.record });
+    expect((await rotate(h, account, made.rotation)).statusCode).toBe(200);
+    const now = () => ({ staying: [pad], list: made.list, vault: made.vault });
+    for (const used of [first, second]) for (const kitID of [used.id, crypto.randomUUID()]) {
+      await refused(rotation(account, { ...now(), kit: { ...used.record, kitID } }).rotation, 400, "wrongKit");
+    }
+    made = rotation(account, { ...now(), kit: third.record });
+    expect((await rotate(h, account, made.rotation)).statusCode).toBe(200);
+    for (const used of [first, second, third]) await refused(rotation(account, { ...now(), kit: used.record }).rotation, 400, "wrongKit");
   });
 });
 

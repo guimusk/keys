@@ -210,13 +210,41 @@ extension Vault {
         }
     }
 
-    // MARK: A project's
+    // MARK: Asked for in an icon's popover
+
+    /// Gives an access the icon of its site, which counts as an edit. Without one the access keeps
+    /// what it shows, and so it does when the vault locks, its edit is undone or something else is
+    /// chosen meanwhile.
+    func downloadIcon(ofAccess id: Credential.ID, from site: SiteIcon.Site) async throws {
+        guard state == .unlocked, let asked = credential(id) else { return }
+        let icon = try await askedIcon(of: site, for: id)
+        guard state == .unlocked, let index = projects.firstIndex(where: { $0.credentials.contains { $0.id == id } }),
+              let access = projects[index].credentials.firstIndex(where: { $0.id == id }) else { return }
+        var project = projects[index]
+        let now = project.credentials[access]
+        guard SiteIcon.site(of: now.url) == site, now.image == asked.image, now.symbol == asked.symbol, now.image != icon else { return }
+        project.credentials[access].image = icon
+        project.updatedAt = Date()
+        projects[index] = project
+    }
 
     /// Gives a project the icon of the site whose address the person typed, which counts as their
     /// edit. Without one the project keeps what it shows, and so it does when the vault locks or
     /// something else is chosen meanwhile.
     func downloadIcon(ofProject id: Project.ID, from site: SiteIcon.Site) async throws {
         guard state == .unlocked, let asked = project(id) else { return }
+        let icon = try await askedIcon(of: site, for: id)
+        guard state == .unlocked, let index = projects.firstIndex(where: { $0.id == id }),
+              projects[index].image == asked.image, projects[index].symbol == asked.symbol,
+              projects[index].image != icon else { return }
+        var project = projects[index]
+        project.image = icon
+        project.updatedAt = Date()
+        projects[index] = project
+    }
+
+    /// The icon of `site`, on its way to the access or project with this `id`.
+    private func askedIcon(of site: SiteIcon.Site, for id: UUID) async throws -> IconImage {
         iconDownloads.removeValue(forKey: id)?.cancel()
         let answer = Task { try await SiteIcon.icon(of: site, using: iconFetcher) }
         // What the vault cancels when it locks.
@@ -228,14 +256,7 @@ extension Vault {
         // Cancelled, another download may already be in its place.
         guard !download.isCancelled else { throw CancellationError() }
         iconDownloads[id] = nil
-        let icon = try await answer.value
-        guard state == .unlocked, let index = projects.firstIndex(where: { $0.id == id }),
-              projects[index].image == asked.image, projects[index].symbol == asked.symbol,
-              projects[index].image != icon else { return }
-        var project = projects[index]
-        project.image = icon
-        project.updatedAt = Date()
-        projects[index] = project
+        return try await answer.value
     }
 
     // MARK: Many sites at once

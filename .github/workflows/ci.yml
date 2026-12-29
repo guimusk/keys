@@ -25,6 +25,17 @@ jobs:
         run: swift --version
       - name: Build
         run: swift build -c release
+      # Signed ad hoc: the runner has no certificate. The agent's plist has to name an executable that
+      # is in the bundle, or launchd never starts it.
+      - name: Assemble the app
+        run: |
+          KEYS_SIGNING_IDENTITY=- ./build.sh
+          codesign --verify --strict build/Keys.app
+          agent=build/Keys.app/Contents/Library/LaunchAgents/com.guilhermekollet.keys.agent.plist
+          plutil -lint build/Keys.app/Contents/Info.plist "$agent"
+          program="build/Keys.app/$(plutil -extract BundleProgram raw "$agent")"
+          test -f "$program"
+          test -x "$program"
       - name: Test
         run: swift test
 

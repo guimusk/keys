@@ -22,6 +22,9 @@ its own in the Keychain:
 KEYS_VAULT_DIR=/tmp/keys-dev build/Keys.app/Contents/MacOS/Keys
 ```
 
+Both leave the SSH agent and the date of your last backup alone (`--sample` shows a made-up agent). The
+app's other settings are shared with the Keys you have installed.
+
 Builds from before custom folders had keys of their own replace your vault's, so check that the
 branch you build has `DeviceKey.customFolderService` first.
 
@@ -38,10 +41,11 @@ branch you build has `DeviceKey.customFolderService` first.
   the Command Line Tools installed, a file that imports both `Testing` and `Foundation` does not
   compile.
 - **Never break old vaults**: a new field needs a default in its `init(from:)` (see `Models.swift`),
-  and a change to the file format needs a new `VaultFile.currentVersion` and a way to read the old
-  one.
+  and a new kind of content raises the version it is written in (`VaultContents.requiredVersion`), so
+  that an earlier Keys refuses the vault instead of dropping what it doesn't know. A test lists every
+  stored field and fails until you have looked at both.
 - **Never lose a key**: a device key's handle is the only way into its vault. Keychain items are
-  only ever added, never updated or deleted, and a failed read is never taken for a missing item.
+  only ever added, never updated or deleted (but for the number of the keyring's latest version), and a failed read is never taken for a missing item.
   Tests use `FakeMac` (in `Fixtures.swift`), never the real Keychain or vault folder.
 - **Never save blindly**: edits reach the disk through `Vault.store`, which holds the folder's lock
   and leaves a vault that changed alone. Setting `projects` while unlocked counts as an edit, so
@@ -52,7 +56,10 @@ branch you build has `DeviceKey.customFolderService` first.
   buttons, Delete to remove, confirmation before anything is lost.
 - **Check it builds and the tests pass**: `swift build` (with only the Command Line Tools,
   `SDKROOT="$(scripts/sdk.sh)" swift build`) and `scripts/test.sh`. For UI changes,
-  include the screens drawn by `build/Keys.app/Contents/MacOS/Keys --snapshot <folder>`.
+  include the screens drawn by `build/Keys.app/Contents/MacOS/Keys --snapshot <folder>`. For
+  `cloud`, `pnpm typecheck` and `pnpm test` there.
+- **After changing the SSH agent**, with it turned on: rebuild, open the app, and check that its pid
+  changed (`launchctl print gui/$(id -u)/com.guilhermekollet.keys.agent`) and `ssh-add -l` answers.
 - **Security is the feature**: nothing in the vault leaves the Mac (see SECURITY.md for the two
   requests the app makes), and secrets never reach disk unencrypted
   unless the person exports them. Call out any change that touches the vault, the keys or the

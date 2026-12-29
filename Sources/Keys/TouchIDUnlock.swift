@@ -23,8 +23,8 @@ struct LockedScreen: View {
                 .buttonStyle(WidePillStyle())
                 .keyboardShortcut(.defaultAction)
                 .padding(.top, 20)
-            if let problem = vault.problem {
-                note(problem).foregroundStyle(.red)
+            if let notice = vault.lockedNotice {
+                note(notice).foregroundStyle(.red)
             }
             if vault.hasUnsavedEdits {
                 note(localized("As últimas alterações ainda não foram salvas. Deixe o Keys aberto: elas estão criptografadas na memória e ele continua tentando salvar."))

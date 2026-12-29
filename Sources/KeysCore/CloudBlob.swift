@@ -44,6 +44,8 @@ public enum KeysCore {
         case rotationRequired
         /// A pairing step taken twice, or after the pairing failed: start again with a new request.
         case pairingEnded
+        /// A recovery sheet that is or was in force, given as a new one: a device removed may know it.
+        case oldSheet
     }
 }
 

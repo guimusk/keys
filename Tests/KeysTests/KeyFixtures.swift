@@ -43,6 +43,19 @@ extension FakeMac {
         for name in secretsKeyItems { _ = keychain.take(name) }
     }
 
+    /// Brings into `vault` a backup of its first project as another Mac changed it later, which
+    /// never had its keys.
+    func importNewerCopyWithoutKeys(into vault: Vault) async throws {
+        var project = vault.projects[0]
+        project.name = "Changed there"
+        project.keys = []
+        project.updatedAt = Date().addingTimeInterval(3600)
+        let file = url(.standard).deletingLastPathComponent().appendingPathComponent("\(UUID().uuidString).keys-backup")
+        let contents = try Vault.encode(VaultContents(projects: [project]))
+        try VaultBackup.seal(contents, password: "correct horse battery", iterations: 2_000).write(to: file)
+        _ = try await vault.importBackup(from: file, password: "correct horse battery")
+    }
+
     /// A backup of `vault` in this Mac's folder, made the way the app makes one, and its version.
     func backUp(_ vault: Vault, password: String = "correct horse battery") async throws -> (url: URL, version: Int) {
         let payload = try await vault.backupPayload()

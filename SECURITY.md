@@ -34,14 +34,26 @@ defends against.
 - An image meant to do harm, from a site or a file. Answers are limited in size, time and redirects;
   only common picture formats are read (not SVG), their dimensions are checked before decoding,
   and what is kept is a new 128 by 128 PNG without the original's metadata.
-- Copied secrets lingering. They are marked concealed and transient for clipboard managers and
-  Universal Clipboard, and cleared after 30 seconds by default.
+- Copied secrets lingering. What Keys' own buttons copy is marked concealed and transient, which
+  clipboard managers respect, kept on this Mac so Universal Clipboard doesn't offer it to your other
+  devices, and cleared after 30 seconds by default, or when you quit Keys. Private keys are always
+  cleared within 30 seconds.
+- Private keys, even with the vault open. They are in a keyring sealed under another key of the Secure
+  Enclave, or born in it, and each use or export asks for Touch ID or the Mac's password, unless you
+  let a key remember a login. Identical requests in a row, such as a rebase signing commits, share one
+  approval for up to two minutes. An altered keyring is refused. An older copy put in its place is
+  refused by the SSH agent; when you next unlock Keys, the app takes it without the keys you had removed
+  and warns you to check each key's rules, which are the older ones.
+- Programs using the SSH agent for more than you allowed. It signs only logins and file signatures it
+  understands, under each key's rules, for programs of your own login session, and the Touch ID
+  window names the key, the host and the program.
 
 **Not protected**
 
 - Malware running as your user while the vault is open: the contents are in the app's memory.
   The vault stays open for the unlock time you choose (2 hours by default), so a shorter one
-  narrows that window.
+  narrows that window. While you are typing something not saved yet, the end of that time waits, for ten
+  minutes at most; idleness, sleep, the screen locking and locking by hand never wait.
 - Someone who knows your Mac's password and has your Mac.
 - Losing the Mac or resetting its Keychain without an exported backup: the vault can't be opened
   anywhere else. This is the price of having no master password; an exported backup is the way
@@ -53,7 +65,13 @@ defends against.
 - A network that is watched seeing which sites' icons are asked for: like any visit, the name of
   the site shows. **Ajustes › Geral** turns the icons off. Getting every missing icon at once
   happens only when you ask for it.
-- `.env` files you export: they are plain text by design, because that is what tools read.
+- `.env` files and private keys you export: they are plain text by design (a private key, unless you
+  give it a passphrase), because that is what tools read.
+- What the system copies for you: ⌘C inside a field or a text you are editing is neither marked nor
+  cleared. A crash or a forced quit also leaves the last copy there, and so does choosing never to
+  clear.
+- The agent's log telling where you connect. `~/Library/Logs/Keys/agent.log` has no key and no signed
+  data, but it is plain text with each request's key name, program and host fingerprints.
 
 ## What matters most here
 
@@ -66,9 +84,10 @@ defends against.
 - The vault being saved in a way that loses data (a partial write, a backup not taken, edits
   dropped when a save fails, a copy of the app saving over another's changes, a new vault written over another, one vault's copies pruned to make
   room for another's).
-- Locking that leaves the key or readable contents in the app: edits waiting to be saved are kept
-  only sealed.
+- Locking that leaves the key or readable contents in the app: edits waiting to be saved and
+  text typed in a `.env` are kept only sealed.
 - A device key's handle being replaced or deleted, reached from another vault folder, or taken for
   missing when the Keychain only refused to read it.
-- An import that loses data: merging must never delete a project, and a vault this Mac can't
+- An import that loses data: merging must never delete anything (a project, an access, a key, a
+  variable, a link, a folder), and a vault this Mac can't
   open must be set aside, not overwritten.

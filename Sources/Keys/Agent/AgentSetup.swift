@@ -4,7 +4,8 @@ import ServiceManagement
 
 /// Turning the agent on: the login item that keeps it running, and pointing `ssh` at it.
 enum AgentSetup {
-    static let plistName = "com.guilhermekollet.keys.agent.plist"
+    static let label = "com.guilhermekollet.keys.agent"
+    static let plistName = "\(label).plist"
 
     enum Status: Equatable {
         case off
@@ -39,6 +40,59 @@ enum AgentSetup {
         try SMAppService.agent(plistName: plistName).unregister()
         AgentEnvironment.setOff()
         try config.remove()
+    }
+
+    // MARK: After an update
+
+    /// Restarts the agent when it isn't running this build: launchd keeps the one it started
+    /// until logout, whatever replaces the app. The login item is only registered again when
+    /// the agent doesn't come back, and the ssh setup stays as it is.
+    @MainActor static func restartIfOutdated() {
+        guard Vault.shared.isRealVault else { return }
+        let status = status
+        guard status == .on else { return }
+        Task.detached(priority: .utility) {
+            let recorded = recordedBuild(in: AgentServer.defaultSocketURL.deletingLastPathComponent())
+            guard shouldRestart(status: status, recorded: recorded, own: AgentPeer.ownBuild, isRunning: isRunning()) else { return }
+            _ = AgentEnvironment.launchctl(["kickstart", "-k", "gui/\(getuid())/\(label)"])
+            // launchctl succeeds even when macOS then refuses the new executable: the login item can be
+            // tied to the old one until it is registered again. The wait leaves room for launchd's own
+            // second try, ten seconds later.
+            for _ in 0..<15 {
+                try? await Task.sleep(for: .seconds(1))
+                if isRunning() { return }
+            }
+            let service = SMAppService.agent(plistName: plistName)
+            try? await service.unregister()
+            // Registering right after can be refused for a moment.
+            for _ in 0..<5 {
+                try? await Task.sleep(for: .milliseconds(500))
+                if (try? service.register()) != nil { return }
+            }
+        }
+    }
+
+    /// `recorded` is the build the agent wrote when it started, `own` the app's.
+    static func shouldRestart(status: Status, recorded: String?, own: String?, isRunning: Bool) -> Bool {
+        guard status == .on, let own else { return false }
+        // Agents from before builds were recorded answer without one. Without an answer either,
+        // the agent is only starting.
+        guard let recorded else { return isRunning }
+        return recorded != own
+    }
+
+    /// The build the agent runs, next to its socket.
+    private static func buildURL(in folder: URL) -> URL { folder.appendingPathComponent("agent.build") }
+
+    static func recordBuild(_ build: String?, in folder: URL) {
+        let url = buildURL(in: folder)
+        // An earlier agent's record never stands for this one.
+        try? FileManager.default.removeItem(at: url)
+        if let build { try? Data(build.utf8).write(to: url, options: .atomic) }
+    }
+
+    static func recordedBuild(in folder: URL) -> String? {
+        try? String(contentsOf: buildURL(in: folder), encoding: .utf8)
     }
 
     static func openLoginItems() {
@@ -80,12 +134,21 @@ struct SSHConfigSetup {
 
     var confText: String {
         """
-        # Written by Keys: ssh uses Keys' SSH agent. To stop, remove "\(Self.includeLine)" from
+        \(Self.signature): ssh uses Keys' SSH agent. To stop, remove "\(Self.includeLine)" from
         # ~/.ssh/config, or turn it off in Keys' settings.
         Host *
             IdentityAgent \(socketPath)
 
         """
+    }
+
+    enum SetupError: LocalizedError {
+        /// There is a `keys.conf` that Keys didn't write.
+        case foreignConf
+
+        var errorDescription: String? {
+            localized("Já existe um ~/.ssh/keys.conf que não é do Keys, e ele não foi alterado. Mude o nome dele e tente de novo.")
+        }
     }
 
     enum State: Equatable {
@@ -101,8 +164,15 @@ struct SSHConfigSetup {
         return isLink(configURL) ? .linkedConfig : .notSet
     }
 
-    /// Whether `keys.conf` is written, which a linked config's `Include` line needs.
-    var hasConf: Bool { FileManager.default.fileExists(atPath: confURL.path) }
+    /// How every `keys.conf` Keys wrote starts.
+    private static let signature = "# Written by Keys"
+
+    /// Whether `keys.conf` is written, which a linked config's `Include` line needs. One the
+    /// person made doesn't count.
+    var hasConf: Bool { (try? Data(contentsOf: confURL))?.starts(with: Data(Self.signature.utf8)) == true }
+
+    /// Whether `keys.conf` is the person's own, which is never changed.
+    private var hasForeignConf: Bool { FileManager.default.fileExists(atPath: confURL.path) && !hasConf }
 
     static let header = "# Added by Keys (see keys.conf).\n\(includeLine)\n\n"
 
@@ -121,6 +191,7 @@ struct SSHConfigSetup {
 
     /// Writes `keys.conf` and, unless `config` is a link, puts the `Include` line at its top.
     func apply() throws {
+        guard !hasForeignConf else { throw SetupError.foreignConf }
         let manager = FileManager.default
         if !manager.fileExists(atPath: folder.path) {
             try manager.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -141,8 +212,10 @@ struct SSHConfigSetup {
         try manager.setAttributes([.posixPermissions: permissions & 0o644], ofItemAtPath: configURL.path)
     }
 
-    /// Takes out what `apply` added.
+    /// Takes out what `apply` added. With a `keys.conf` of the person's own, the `Include` line
+    /// is theirs too.
     func remove() throws {
+        guard !hasForeignConf else { return }
         let manager = FileManager.default
         if !isLink(configURL), let existing = try? Data(contentsOf: configURL), Self.includes(String(decoding: existing, as: UTF8.self)) {
             let permissions = (try? manager.attributesOfItem(atPath: configURL.path))?[.posixPermissions] as? Int ?? 0o600

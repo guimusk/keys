@@ -30,11 +30,11 @@ struct ProjectSearchTests {
     }
 
     @Test func everyWordHasToBeFoundAndTheParentCounts() {
-        let group = Project(name: "Grupo Fazolli")
+        let group = Project(name: "Grupo Aurora")
         var child = Project(name: "Tráfego IA")
         child.parentID = group.id
         let other = Project(name: "Tráfego Loja")
-        #expect(names("fazolli trafego", in: [group, child, other]) == ["Tráfego IA"])
+        #expect(names("aurora trafego", in: [group, child, other]) == ["Tráfego IA"])
     }
 
     @Test func theWholeNameBeatsItsWordsApart() {

@@ -37,21 +37,40 @@ enum BreachCheck {
     /// padding on, and a plain app name as the user agent (nothing about the person).
     struct Service: Fetcher {
         func range(_ prefix: String) async throws -> String {
-            guard prefix.count == 5, let url = URL(string: "https://api.pwnedpasswords.com/range/\(prefix)") else {
-                throw URLError(.badURL)
-            }
-            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-            request.setValue("true", forHTTPHeaderField: "Add-Padding")
-            request.setValue("Keys-macOS", forHTTPHeaderField: "User-Agent")
+            let request = try Self.request(for: prefix)
             let session = URLSession(configuration: .ephemeral)
             defer { session.finishTasksAndInvalidate() }
             let (data, response) = try await session.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
             return String(decoding: data, as: UTF8.self)
         }
+
+        static func request(for prefix: String) throws -> URLRequest {
+            guard prefix.count == 5, let url = URL(string: "https://api.pwnedpasswords.com/range/\(prefix)") else {
+                throw URLError(.badURL)
+            }
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+            request.setValue("true", forHTTPHeaderField: "Add-Padding")
+            request.setValue("Keys-macOS", forHTTPHeaderField: "User-Agent")
+            // By default the system would send the person's languages.
+            request.setValue("*", forHTTPHeaderField: "Accept-Language")
+            return request
+        }
     }
 
-    /// How many times each password was seen, asking once per prefix however many passwords share it.
+    /// Whether `body` is a range answer. Padding means there is always a line of one; the page of a
+    /// network's filter has none, and would read as "never seen".
+    static func isRange(_ body: String) -> Bool {
+        body.split(whereSeparator: \.isNewline).contains { line in
+            let parts = line.split(separator: ":")
+            return parts.count == 2 && parts[0].count == 35 && parts[0].allSatisfy(\.isHexDigit)
+                && Int(parts[1].trimmingCharacters(in: .whitespaces)) != nil
+        }
+    }
+
+    /// How many times each password was seen, asking once per prefix however many passwords share
+    /// it. It stops at the first prefix without an answer, as the network is probably gone, and
+    /// gives what it has: the passwords left out are still due.
     static func counts(for passwords: Set<String>, using fetcher: Fetcher) async throws -> [String: Int] {
         var byPrefix: [String: [(password: String, suffix: String)]] = [:]
         for password in passwords where !password.isEmpty {
@@ -60,9 +79,12 @@ enum BreachCheck {
         }
         var result: [String: Int] = [:]
         for (prefix, entries) in byPrefix {
-            let body = try await fetcher.range(prefix)
+            // The vault locked, or the check was turned off.
+            try Task.checkCancellation()
+            guard let body = try? await fetcher.range(prefix), isRange(body) else { break }
             for entry in entries { result[entry.password] = count(of: entry.suffix, in: body) }
         }
+        try Task.checkCancellation()
         return result
     }
 

@@ -308,7 +308,10 @@ struct CredentialEditor: View {
             if credential.isEmpty || startsEditing { beginEditing() }
         }
         // Closed, or gone to another access, in the middle of editing: that ends it too.
-        .onDisappear(perform: settleAddress)
+        .onDisappear {
+            stampEdit()
+            settleAddress()
+        }
     }
 
     // MARK: Reading
@@ -341,7 +344,10 @@ struct CredentialEditor: View {
             }
             if case .breached(let times)? = concerns.first {
                 // The one firm note: a password seen in breaches is tried first by attackers.
-                Label(localized("Esta senha apareceu em \(times) vazamentos públicos. Troque assim que puder."), systemImage: "exclamationmark.shield")
+                let note = times == 1
+                    ? localized("Esta senha apareceu 1 vez em vazamentos públicos. Troque assim que puder.")
+                    : localized("Esta senha apareceu \(times.formatted(.number.locale(Interface.locale))) vezes em vazamentos públicos. Troque assim que puder.")
+                Label(note, systemImage: "exclamationmark.shield")
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(Theme.color(.amber))
                     .padding(10)
@@ -480,11 +486,16 @@ struct CredentialEditor: View {
         settledURL = url
     }
 
+    /// Any change counts as an edit for "Edited…", not only the password's (Cancel brings back
+    /// what was there, so it changes nothing).
+    private func stampEdit() {
+        guard let before else { return }
+        credential = credential.stamped(comparedTo: before, at: Date())
+    }
+
     /// Back to reading, keeping the changes.
     private func finishEditing() {
-        // Any change counts as an edit for "Edited…", not only the password's (Cancel brings
-        // back what was there, so it changes nothing).
-        if let before, before != credential { credential.updatedAt = Date() }
+        stampEdit()
         settleAddress()
         before = nil
         revealed = false
@@ -597,7 +608,10 @@ struct CredentialEditor: View {
             .buttonStyle(.plain)
             .help(localized("Trocar o ícone"))
             .accessibilityLabel(localized("Trocar o ícone"))
-            .iconDropOnIcon { credential.image = $0 }
+            .iconDropOnIcon { image in
+                vault.stopIcon(of: credential.id)
+                credential.image = image
+            }
             .popover(isPresented: $choosingSymbol, arrowEdge: .bottom) {
                 CredentialSymbolPicker(credential: $credential)
             }
@@ -759,6 +773,7 @@ struct CopyRow: View {
 /// takes the picture's place; with neither, it follows the access's kind.
 struct CredentialSymbolPicker: View {
     @Binding var credential: Credential
+    @EnvironmentObject private var vault: Vault
     @Environment(\.dismiss) private var dismiss
     @Environment(\.iconStyle) private var style
 
@@ -768,10 +783,10 @@ struct CredentialSymbolPicker: View {
             IconPictureSection(
                 image: credential.image,
                 sites: SiteIcon.site(of: credential.url).map { [$0] } ?? [],
-                hintWithoutSite: localized("Preencha o endereço do acesso para baixar o ícone do site, ou solte uma imagem aqui.")
+                hintWithoutSite: localized("Preencha o endereço do acesso para baixar o ícone do site, ou solte uma imagem aqui."),
+                getFromSite: { [id = credential.id] in try await vault.downloadIcon(ofAccess: id, from: $0) }
             ) { image in
-                // The address may have changed while its icon was on the way.
-                if let site = image?.site, site != SiteIcon.site(of: credential.url)?.name { return }
+                vault.stopIcon(of: credential.id)
                 credential.image = image
             }
             HStack {
@@ -795,6 +810,7 @@ struct CredentialSymbolPicker: View {
     }
 
     private func pick(_ symbol: String?) {
+        vault.stopIcon(of: credential.id)
         credential.symbol = symbol
         credential.image = nil
         dismiss()
@@ -810,7 +826,6 @@ struct GeneratorPopover: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(preview)
                 .font(.system(size: 13, design: .monospaced))
-                .textSelection(.enabled)
                 .lineLimit(3)
                 .frame(width: 300, alignment: .leading)
                 .padding(10)
@@ -851,9 +866,13 @@ struct GeneratorPopover: View {
 }
 
 /// An access's recovery codes: masked until asked, each copied on its own and marked once used,
-/// with how many are left. Added by pasting the list the service gave, numbering and all.
+/// with how many are left. Added by pasting the list the service gave, numbering and all. The codes
+/// can't be selected: ⌘C would copy them unmarked, and nothing would clear them.
 struct RecoveryCodesSection: View {
     @Binding var codes: [RecoveryCode]
+    @EnvironmentObject private var vault: Vault
+    /// Tells this editor from the others that hold typed text (see `Vault.setUnsavedText`).
+    @State private var typing = UUID()
     @State private var revealed = false
     @State private var adding = false
     @State private var draft = ""
@@ -875,6 +894,8 @@ struct RecoveryCodesSection: View {
                 list
             }
         }
+        .onChange(of: adding && !draft.isEmpty) { _, unsaved in vault.setUnsavedText(unsaved, for: typing) }
+        .onDisappear { vault.setUnsavedText(false, for: typing) }
         .confirmationDialog(localized("Apagar os códigos de recuperação?"), isPresented: $confirmingDelete) {
             Button(localized("Apagar códigos"), role: .destructive) { codes = [] }
         } message: {
@@ -1023,7 +1044,6 @@ struct RecoveryCodeRow: View {
                 .contentTransition(.opacity)
                 .strikethrough(code.isUsed)
                 .foregroundStyle(Theme.paper.opacity(code.isUsed ? 0.35 : (revealed ? 0.95 : 0.5)))
-                .textSelection(.enabled)
                 .lineLimit(1)
             Spacer(minLength: 4)
             if !code.isUsed {

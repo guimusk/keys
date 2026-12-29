@@ -56,6 +56,8 @@ struct StaleSaveTests {
         #expect(b.projects.isEmpty)
         let aside = try #require(mac.files().first { $0.hasPrefix("vault-unsaved-") })
         #expect(b.problem?.contains(aside) == true)
+        b.problem = nil
+        #expect(b.lockedNotice?.contains(aside) == true)
 
         let current = mac.launch()
         await current.unlock()

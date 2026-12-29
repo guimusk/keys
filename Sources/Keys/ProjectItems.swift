@@ -361,8 +361,7 @@ struct ProjectItemsView: View {
     }
 
     private func newVariable() {
-        if project.environments.isEmpty { project.environments.append(EnvironmentSet(name: "development")) }
-        project.environments[0].variables.append(Variable())
+        project.addBlankVariable()
         reveal(.variables)
     }
 
@@ -398,5 +397,15 @@ struct ProjectItemsView: View {
                 if let index = project.links.firstIndex(where: { $0.id == id }) { project.links[index] = new }
             }
         )
+    }
+}
+
+extension Project {
+    /// Adds a variable to fill in to the first environment, making one if there's none. Variables
+    /// then show as a list: seen as a `.env` file, one without a name has no line.
+    mutating func addBlankVariable(showingIn defaults: UserDefaults = .standard) {
+        defaults.set(false, forKey: EnvironmentSection.asDotEnvKey)
+        if environments.isEmpty { environments.append(EnvironmentSet(name: "development")) }
+        environments[0].addBlankVariable()
     }
 }

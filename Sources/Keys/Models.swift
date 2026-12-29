@@ -5,12 +5,31 @@ struct VaultContents: Codable, Equatable {
     var projects: [Project] = []
     /// The keyring holding these projects' private keys (see Keyring); nil until the first one.
     var keyring: KeyringBinding?
+    /// Keys taken out of the projects whose private halves may still be in the keyring: it lets go
+    /// of them when the vault locks or, if that lock never finished, when it next opens.
+    var removedKeys: Set<UUID>?
+    /// Text typed in the .env editor and not saved, by environment. A backup never has any.
+    var drafts: [UUID: EnvironmentDraft]?
 
-    /// Whether earlier versions of the app could open these contents without losing anything:
-    /// they would drop the keys, so a vault with keys is saved as version 2, which they refuse.
-    var needsVersion2: Bool {
-        keyring != nil || projects.contains { !$0.keys.isEmpty }
+    /// The version a file with these contents says it is, so an app that would lose part of them
+    /// refuses the file instead: version 1 apps know no keys, and version 2 ones may not know
+    /// recovery codes, folders, pictures or drafts. A new field that holds something of the
+    /// person's asks for one more version here, and for `VaultFile.currentVersion` and
+    /// `VaultBackup.currentVersion` to be that one.
+    var requiredVersion: Int {
+        let needsVersion3 = drafts?.isEmpty == false || projects.contains { project in
+            project.image != nil || !project.folders.isEmpty
+                || project.credentials.contains { $0.image != nil || !$0.recoveryCodes.isEmpty }
+        }
+        if needsVersion3 { return 3 }
+        return keyring != nil || projects.contains { !$0.keys.isEmpty } ? 2 : 1
     }
+}
+
+/// Text being typed in an environment's .env editor, and the file's text it started from.
+struct EnvironmentDraft: Codable, Equatable {
+    var base: String
+    var text: String
 }
 
 /// Which keyring a vault uses: its id and a hash of its sealed secrets key. Both sit in the
@@ -85,19 +104,25 @@ struct RecoveryCode: Codable, Identifiable, Hashable {
 
     /// The codes in `text` as services show them: one per line (or separated by commas or
     /// spaces), each maybe numbered ("1.", "2)", "#3") or bulleted, in order, repeats left out.
+    /// A numbered code may have spaces inside, and so may two groups of four digits (Google's).
     static func parse(_ text: String) -> [String] {
         var codes: [String] = []
+        let number = #"(#\d{1,3}[.):]?|\d{1,3}[.):])"#
         let pieces = text.components(separatedBy: CharacterSet(charactersIn: "\n\r,;\t"))
+            // Codes in columns: each number on a line starts another.
+            .flatMap { $0.replacingOccurrences(of: #"\s+(?=\#(number))"#, with: "\n", options: .regularExpression).components(separatedBy: "\n") }
         for piece in pieces {
             var line = piece.trimmingCharacters(in: .whitespaces)
             // Numbering or a bullet before the code.
-            if let range = line.range(of: #"^(#\d{1,3}[.):]?|\d{1,3}[.):]|[-•*·])\s*"#, options: .regularExpression) {
+            let numbering = line.range(of: "^" + number, options: .regularExpression)
+            if let range = numbering ?? line.range(of: "^[-•*·]", options: .regularExpression) {
                 line.removeSubrange(range)
             }
-            // Several codes on one line, separated by spaces.
-            for word in line.split(whereSeparator: \.isWhitespace) {
-                let code = String(word)
-                if !code.isEmpty, !codes.contains(code) { codes.append(code) }
+            let words = line.split(whereSeparator: \.isWhitespace).map(String.init)
+            let isOneCode = numbering != nil || (words.count == 2 && words.allSatisfy { $0.count == 4 && $0.allSatisfy(\.isNumber) })
+            // Otherwise, several codes on one line, separated by spaces.
+            for code in isOneCode ? [words.joined(separator: " ")] : words where !code.isEmpty && !codes.contains(code) {
+                codes.append(code)
             }
         }
         return codes
@@ -197,6 +222,18 @@ struct Credential: Codable, Identifiable, Hashable {
         case .url: url
         }
     }
+
+    /// This access with a new edit date, if anything in it changed since `before`. A breach check
+    /// that ended meanwhile isn't an edit.
+    func stamped(comparedTo before: Credential, at date: Date) -> Credential {
+        var before = before
+        before.breachCount = breachCount
+        before.breachCheckedAt = breachCheckedAt
+        guard self != before else { return self }
+        var stamped = self
+        stamped.updatedAt = date
+        return stamped
+    }
 }
 
 extension EnvironmentSet {
@@ -208,7 +245,8 @@ extension EnvironmentSet {
         var added = 0
         var updated = 0
         for entry in entries {
-            if let index = variables.firstIndex(where: { $0.key == entry.key }) {
+            // Of a repeated name, the last one is what counts in a .env.
+            if let index = variables.lastIndex(where: { $0.key == entry.key }) {
                 if variables[index].value != entry.value {
                     variables[index].value = entry.value
                     updated += 1
@@ -257,6 +295,33 @@ extension EnvironmentSet {
 
     var dotEnv: String {
         DotEnv.format(variables.filter { !$0.key.isEmpty }.map { DotEnv.Entry(key: $0.key, value: $0.value) })
+    }
+
+    /// The names `dotEnv` can't carry, each once: repeated ones, which it would bring back as one
+    /// variable, and those that aren't valid keys, which it would bring back as none.
+    var namesTextCannotCarry: [String] {
+        var seen: Set<String> = []
+        var names: [String] = []
+        for name in variables.map(\.key) where !name.isEmpty {
+            let isNew = seen.insert(name).inserted
+            if !(isNew && DotEnv.isValidKey(name)), !names.contains(name) { names.append(name) }
+        }
+        return names
+    }
+
+    /// Makes the set what an edited text says (see `replaceVariables`), unless something in either
+    /// would be lost. Unchanged text changes nothing.
+    @discardableResult
+    mutating func save(_ draft: EnvironmentDraft) throws(EnvironmentDraft.Problem) -> (added: Int, updated: Int, removed: Int) {
+        guard draft.isChanged else { return (0, 0, 0) }
+        if let problem = draft.problem(in: self) { throw problem }
+        return replaceVariables(with: DotEnv.parse(draft.text))
+    }
+
+    /// Adds a variable to fill in at the end, or leaves the blank one already there.
+    mutating func addBlankVariable() {
+        if let last = variables.last, last.key.isEmpty, last.value.isEmpty { return }
+        variables.append(Variable())
     }
 }
 
@@ -362,15 +427,17 @@ enum ProjectTree {
         return found
     }
 
-    /// Where `id` can be moved: any project but itself and those inside it, which would make a loop.
+    /// Where `id` can be moved: any project but itself and those inside it, which would make a
+    /// loop, and those archived. The one it is in is always there, to be the picker's choice.
     static func possibleParents(for id: Project.ID, in projects: [Project]) -> [Project] {
         let excluded = descendantIDs(of: id, in: projects).union([id])
+        let current = projects.first { $0.id == id }?.parentID
         return projects
-            .filter { !excluded.contains($0.id) }
+            .filter { !excluded.contains($0.id) && (!$0.isArchived || $0.id == current) }
             .sorted { path(of: $0, in: projects).localizedStandardCompare(path(of: $1, in: projects)) == .orderedAscending }
     }
 
-    /// "Grupo Fazolli › Reallead": the project's name after those above it.
+    /// "Grupo Aurora › Loja": the project's name after those above it.
     static func path(of project: Project, in projects: [Project]) -> String {
         (ancestors(of: project, in: projects) + [project]).map(\.name).joined(separator: " › ")
     }
@@ -401,11 +468,31 @@ enum ProjectTree {
             .sorted(by: inOrder)
     }
 
-    /// `projects` without `id` and everything inside it: deleting an archived group for good takes
-    /// its products, archived with it, along.
+    /// What goes when `id` is deleted for good: itself and its archived subprojects. A project
+    /// still in use stays, with what is inside it, archived or not.
+    static func deletedForGood(with id: Project.ID, in projects: [Project]) -> Set<Project.ID> {
+        var gone: Set<Project.ID> = [id]
+        var queue = [id]
+        while let current = queue.popLast() {
+            for child in projects where child.parentID == current && child.isArchived && !gone.contains(child.id) {
+                gone.insert(child.id)
+                queue.append(child.id)
+            }
+        }
+        return gone
+    }
+
+    /// `projects` without `id` and its archived subprojects: deleting an archived group for good
+    /// takes its products, archived with it, along. What stays of them moves up to where it was.
     static func removingWithSubprojects(_ id: Project.ID, from projects: [Project]) -> [Project] {
-        let gone = descendantIDs(of: id, in: projects).union([id])
-        return projects.filter { !gone.contains($0.id) }
+        let gone = deletedForGood(with: id, in: projects)
+        let parent = projects.first { $0.id == id }?.parentID.flatMap { gone.contains($0) ? nil : $0 }
+        return projects.compactMap { project in
+            guard !gone.contains(project.id) else { return nil }
+            var project = project
+            if let above = project.parentID, gone.contains(above) { project.parentID = parent }
+            return project
+        }
     }
 
     /// `projects` without `id`. What was inside it moves up one level, so deleting a company
@@ -527,7 +614,7 @@ enum Search {
     }
 
     /// Accesses and variables whose project and own name, together, contain every word of
-    /// `query`: "fazon prod database" finds the database URL in Fazon's production set.
+    /// `query`: "loja prod database" finds the database URL in Loja's production set.
     /// Archived projects are left out: they show only in Settings.
     static func quickMatches(in projects: [Project], query: String, limit: Int = 30) -> [QuickMatch] {
         let words = words(query)
@@ -548,7 +635,7 @@ enum Search {
     }
 
     /// The project's accesses and variables that contain every word, counting the names of the
-    /// projects above it as part of each one ("fazolli reallead banco").
+    /// projects above it as part of each one ("aurora loja banco").
     private static func matches(in project: Project, among projects: [Project], words: [String]) -> [QuickMatch] {
         func matches(_ text: String) -> Bool {
             words.allSatisfy { text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
@@ -588,6 +675,9 @@ extension VaultContents {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         projects = try container.value(.projects, or: [])
         keyring = try container.decodeIfPresent(KeyringBinding.self, forKey: .keyring)
+        removedKeys = try container.decodeIfPresent(Set<UUID>.self, forKey: .removedKeys)
+        // Text not saved yet must never keep a vault from opening.
+        drafts = try? container.decodeIfPresent([UUID: EnvironmentDraft].self, forKey: .drafts)
     }
 }
 

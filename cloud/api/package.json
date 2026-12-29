@@ -9,7 +9,6 @@
   "scripts": {
     "build": "tsc -b ../core && tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
-    "dev": "node --watch --experimental-strip-types src/main.ts",
     "test": "tsc -b ../core && vitest run",
     "typecheck": "tsc -b ../core && tsc --noEmit"
   },

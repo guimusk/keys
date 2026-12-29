@@ -36,7 +36,7 @@ struct BackupGroup: View {
             }
             SettingsRow(
                 localized("Importar backup"),
-                detail: localized("Os projetos do arquivo entram no cofre. Um que já existe fica com a versão alterada por último; nada é apagado.")
+                detail: localized("Os projetos do arquivo entram no cofre. Num que já existe, o que só um dos dois tem fica, e cada acesso e cada chave fica na versão mais nova. O resto, como o valor das variáveis, vem da cópia do projeto alterada por último. Nada é apagado.")
             ) {
                 Button(localized("Importar…")) { importing = chooseBackupFile() }
             }
@@ -67,6 +67,9 @@ struct ExportBackupSheet: View {
     @State private var working = false
     @State private var problem: String?
     @State private var saved: URL?
+    /// The keys whose private halves didn't make it into the backup, by name.
+    @State private var leftOut: String?
+    @State private var hasEnclaveKeys = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -76,6 +79,21 @@ struct ExportBackupSheet: View {
                 Label(localized("Backup salvo em \(saved.lastPathComponent)."), systemImage: "checkmark.circle.fill")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.accent)
+                if let leftOut {
+                    Label(
+                        localized("Este backup não tem as chaves privadas destes itens, que não puderam ser lidas no chaveiro deste Mac: \(leftOut)."),
+                        systemImage: "exclamationmark.triangle"
+                    )
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                if hasEnclaveKeys {
+                    Text(localized("As chaves do Secure Enclave só funcionam neste Mac, então ficam fora de qualquer backup."))
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Text(localized("Guarde o arquivo e a senha em lugares diferentes. Para usar em outro Mac, abra o app lá e escolha “Tenho um backup de outro Mac”."))
                     .font(.system(size: 12.5))
                     .foregroundStyle(Theme.muted)
@@ -140,10 +158,12 @@ struct ExportBackupSheet: View {
         panel.allowedContentTypes = [UTType(filenameExtension: VaultBackup.fileExtension) ?? .data]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         working = true
+        hasEnclaveKeys = vault.projects.flatMap(\.keys).contains { $0.storage == .secureEnclave }
         Task {
             defer { working = false }
             do {
-                try await vault.exportBackup(password: password, to: url)
+                let names = try await vault.exportBackup(password: password, to: url)
+                leftOut = names.isEmpty ? nil : names.joined(separator: ", ")
                 password = ""
                 confirmation = ""
                 saved = url
@@ -221,7 +241,9 @@ struct ImportBackupSheet: View {
     private var explanation: String {
         switch vault.state {
         case .unlocked:
-            localized("Os projetos do backup entram no cofre. Um projeto que já existe fica com a versão alterada por último; nada é apagado.")
+            localized("Os projetos do backup entram no cofre. Num projeto que já existe, o que só um dos dois tem fica, e cada acesso e cada chave fica na versão mais nova. O resto, como o valor das variáveis, vem da cópia do projeto alterada por último. Nada é apagado; o que você apagou só aqui volta, se estiver no backup.")
+        case .locked:
+            localized("Destranque o cofre para exportar ou importar.")
         case .unreadable:
             localized("O backup vira o cofre deste Mac. O cofre que não abre aqui não é apagado: ele é renomeado e fica na mesma pasta.")
         default:

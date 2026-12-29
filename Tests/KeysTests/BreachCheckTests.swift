@@ -5,10 +5,30 @@ import Testing
 final class FakeRangeFetcher: BreachCheck.Fetcher, @unchecked Sendable {
     var asked: [String] = []
     let bodies: [String: String]
-    init(_ bodies: [String: String]) { self.bodies = bodies }
+    /// How many requests get an answer before the network goes.
+    let answers: Int
+    init(_ bodies: [String: String], answers: Int = .max) {
+        self.bodies = bodies
+        self.answers = answers
+    }
     func range(_ prefix: String) async throws -> String {
         asked.append(prefix)
-        return bodies[prefix] ?? ""
+        guard asked.count <= answers else { throw Offline() }
+        return bodies[prefix] ?? Self.padding
+    }
+
+    struct Offline: Error {}
+    /// What the service answers when nothing under the prefix was seen.
+    static let padding = "0018A45C4D1DEF81644B54AB7F969B88D65:0"
+}
+
+/// Cancels the check that asks, and answers all the same.
+final class CancellingFetcher: BreachCheck.Fetcher, @unchecked Sendable {
+    var asked = 0
+    func range(_ prefix: String) async throws -> String {
+        asked += 1
+        withUnsafeCurrentTask { $0?.cancel() }
+        return FakeRangeFetcher.padding
     }
 }
 
@@ -35,6 +55,46 @@ struct BreachCheckTests {
         #expect(counts["Zx9#kLq2!mWv7p"] == 0)
         #expect(fetcher.asked.count == 2)
         #expect(fetcher.asked.allSatisfy { $0.count == 5 && $0 != "passw" })
+    }
+
+    @Test func theServiceLearnsOnlyThePrefix() {
+        let request = whatABreachRequestTells("5BAA6")
+        #expect(request.address == "https://api.pwnedpasswords.com/range/5BAA6")
+        #expect(request.headers == ["Add-Padding": "true", "User-Agent": "Keys-macOS", "Accept-Language": "*"])
+        #expect(whatABreachRequestTells("password").address == "none")
+    }
+
+    @Test(arguments: ["<!doctype html><title>Blocked</title><p>Reason: 12</p>", "", "Blocked:1"])
+    func anAnswerThatIsNoRangeCountsNothing(body: String) async throws {
+        let fetcher = FakeRangeFetcher(["5BAA6": body])
+        #expect(try await BreachCheck.counts(for: ["password"], using: fetcher).isEmpty)
+    }
+
+    @Test func whatArrivedBeforeTheNetworkWentIsKept() async throws {
+        let passwords = ["password", "Zx9#kLq2!mWv7p"]
+        let bodies = passwords.map(BreachCheck.hashParts).map { ($0.prefix, "\($0.suffix):7") }
+        let fetcher = FakeRangeFetcher(Dictionary(uniqueKeysWithValues: bodies), answers: 1)
+        let counts = try await BreachCheck.counts(for: Set(passwords), using: fetcher)
+        // Either may be asked first.
+        #expect(Array(counts.values) == [7])
+        var project = Project(name: "Shop")
+        project.credentials = passwords.map { Credential(title: $0, password: $0) }
+        let now = dateAt(hour: 12)
+        let checked = BreachCheck.applying(counts, at: now, to: [project])[0].credentials
+        #expect(checked.filter { BreachCheck.isDue($0, now: now) }.count == 1)
+    }
+
+    @Test func withoutTheNetworkItAsksOnce() async throws {
+        let fetcher = FakeRangeFetcher([:], answers: 0)
+        #expect(try await BreachCheck.counts(for: ["password", "Zx9#kLq2!mWv7p"], using: fetcher).isEmpty)
+        #expect(fetcher.asked.count == 1)
+    }
+
+    @Test func aCancelledCheckStopsAsking() async {
+        let fetcher = CancellingFetcher()
+        let check = Task { try await BreachCheck.counts(for: ["password", "Zx9#kLq2!mWv7p"], using: fetcher) }
+        await #expect(throws: CancellationError.self) { try await check.value }
+        #expect(fetcher.asked == 1)
     }
 
     @Test func resultsGoToAccessesWithThatPasswordStill() {

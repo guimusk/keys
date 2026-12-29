@@ -7,9 +7,19 @@ import KeysCore
 extension Vault {
     var keyringURL: URL { directory.appendingPathComponent(KeyringFile.fileName) }
 
-    /// What is saved: the projects and the keyring they use.
+    /// What is saved: the projects, the keyring they use, and what is left for later: the keys to
+    /// take out of that keyring, in case the lock that should do it never gets to, and text still
+    /// being typed.
     var currentContents: VaultContents {
-        VaultContents(projects: projects, keyring: keyringBinding)
+        var contents = VaultContents(projects: projects, keyring: keyringBinding)
+        if keyringBinding != nil {
+            let inUse = Set(projects.flatMap(\.keys).map(\.id))
+            let removed = removedKeyIDs.subtracting(inUse).filter { keyring?.contains($0) != false }
+            if !removed.isEmpty { contents.removedKeys = removed }
+        }
+        let drafts = draftsToKeep
+        if !drafts.isEmpty { contents.drafts = drafts }
+        return contents
     }
 
     /// Every key in the vault, with its project, archived projects left out.
@@ -96,7 +106,11 @@ extension Vault {
     private func usableKeyring() throws -> Keyring {
         if let keyring { return keyring }
         if keyringProblem != nil || keyringBinding != nil { throw KeyringError.unavailable }
-        try setAsideUnclaimedKeyring()
+        try VaultFile.withFolderLocked(directory) {
+            // Another copy of the app may have given this vault its first keyring since.
+            guard try !changedByAnotherCopy() else { throw VaultError.changedMeanwhile }
+            try setAsideUnclaimedKeyring()
+        }
         return try makeKeyring()
     }
 
@@ -168,7 +182,8 @@ extension Vault {
         try? storeKeyring(updated)
     }
 
-    /// Removes from the keyring the private halves of keys removed in this session and still gone.
+    /// Removes from the keyring the private halves of keys removed in this session, or in an
+    /// earlier one that couldn't finish, and still gone.
     func pruneKeyring() {
         guard var updated = keyring, !removedKeyIDs.isEmpty else { return }
         let inUse = Set(projects.flatMap(\.keys).map(\.id))
@@ -263,6 +278,8 @@ extension Vault {
             let algorithm: SSHAlgorithm = kind == .ed25519 ? .ed25519 : kind == .rsa ? .rsa : .ecdsaP256
             // A 4096-bit RSA key can take a second or two: off the main thread.
             let imported = try await Task.detached { try ImportedKey.generateSSH(algorithm, comment: comment) }.value
+            // The person may have given up on it meanwhile.
+            try Task.checkCancellation()
             return try addKey(imported, name: name, to: projectID)
         }
     }
@@ -286,13 +303,12 @@ extension Vault {
     /// the private keys out asks for Touch ID. Secure Enclave keys stay out: they work only in
     /// this Mac's chip.
     func backupPayload() async throws -> BackupPayload {
-        var payload = BackupPayload(contents: currentContents)
-        payload.contents.keyring = nil
+        var payload = BackupPayload(contents: VaultContents(projects: projects))
         guard let keyring else { return payload }
         let items = projects.flatMap(\.keys).filter { $0.storage == .keyring && keyring.holds($0) }
         guard !items.isEmpty else { return payload }
         try await secretsDeviceKey.enclave.confirm(reason: localized("incluir as chaves privadas no backup"))
-        guard state == .unlocked, let current = self.keyring else { throw KeyringError.unavailable }
+        guard state == .unlocked, let current = self.keyring else { throw BackupError.locked }
         payload.keys = items.compactMap { item in (try? current.secret(of: item)).map { BackupPayload.Key(id: item.id, secret: $0) } }
         return payload
     }

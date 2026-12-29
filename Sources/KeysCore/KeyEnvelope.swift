@@ -58,7 +58,8 @@ public struct KeyEnvelope: Codable, Equatable, Sendable {
     }
 
     /// The vault key sealed with a passkey's PRF output (`prfOutput`, 32 bytes from the
-    /// authenticator, for `prfSalt` as its input), so signing in with the passkey also opens the vault.
+    /// authenticator, for `prfSalt` as its input), so a device that already holds the account's
+    /// lists opens the vault with the passkey instead of the password. It is no way in for a new one.
     public static func passkey(prfOutput: Data, credentialID: Data, prfSalt: Data, sealing vaultKey: VaultKey, accountID: UUID) throws -> KeyEnvelope {
         let key = try passkeyWrappingKey(prfOutput: prfOutput, accountID: accountID, credentialID: credentialID)
         return try seal(vaultKey, with: key, accountID: accountID, method: .passkey(credentialID: credentialID, prfSalt: prfSalt))
@@ -89,9 +90,13 @@ public struct KeyEnvelope: Codable, Equatable, Sendable {
         return try open(with: recoveryKey.wrappingKey(salt: salt))
     }
 
-    public func open(prfOutput: Data, accountID expected: UUID, currentEpoch: UInt32) throws -> VaultKey {
+    /// With a passkey, and only on a device that already holds the account's lists: `list` is the
+    /// newest it accepted. A passkey gives the same key before and after a rotation, so an envelope
+    /// from before one still opens, and only the list held gives it away. A device that holds none
+    /// starts by being paired, or with the kit, or with the password and the secret key.
+    public func open(prfOutput: Data, accountID expected: UUID, list: DeviceList.State) throws -> VaultKey {
         guard case .passkey(let credentialID, _) = method else { throw KeysCore.Failure.cannotOpen }
-        try check(expected, currentEpoch)
+        try check(expected, list.head.epoch)
         return try open(with: Self.passkeyWrappingKey(prfOutput: prfOutput, accountID: expected, credentialID: credentialID))
     }
 

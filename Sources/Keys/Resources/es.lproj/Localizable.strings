@@ -160,7 +160,7 @@
 "Variáveis e acessos juntos" = "Variables y accesos juntos";
 "Os .env de cada ambiente, os painéis, os bancos e as chaves de API, a um clique de copiar." = "Los .env de cada entorno, los paneles, las bases de datos y las claves de API, a un clic de copiarlos.";
 "Só neste Mac" = "Solo en este Mac";
-"A chave fica no Secure Enclave e só abre com Touch ID ou a senha do Mac. Nada vai para a internet." = "La clave vive en el Secure Enclave y solo se abre con Touch ID o la contraseña del Mac. Nada va a internet.";
+"A chave fica no Secure Enclave e só abre com Touch ID ou a senha do Mac. Suas senhas nunca saem dele: só a busca por vazamentos e os ícones dos sites usam a internet, e dá para desligar os dois." = "La clave vive en el Secure Enclave y solo se abre con Touch ID o la contraseña del Mac. Tus contraseñas nunca salen del Mac: solo la búsqueda de filtraciones y los iconos de los sitios usan internet, y puedes desactivar ambos.";
 "O cofre não abre aqui" = "La bóveda no se abre aquí";
 "Crie um ambiente, como development ou production, para guardar as variáveis dele." = "Crea un entorno, como development o production, para guardar sus variables.";
 "Ajustes do Keys" = "Ajustes de Keys";
@@ -213,7 +213,7 @@
 "Exportar…" = "Exportar…";
 "Importar backup" = "Importar copia";
 "Abrindo o backup…" = "Abriendo la copia…";
-"Os projetos do backup entram no cofre. Um projeto que já existe fica com a versão alterada por último; nada é apagado." = "Los proyectos de la copia entran en la bóveda. Un proyecto que ya existe se queda con la versión modificada por última vez; no se borra nada.";
+"Os projetos do backup entram no cofre. Num projeto que já existe, o que só um dos dois tem fica, e cada acesso e cada chave fica na versão mais nova. O resto, como o valor das variáveis, vem da cópia do projeto alterada por último. Nada é apagado; o que você apagou só aqui volta, se estiver no backup." = "Los proyectos de la copia entran en la bóveda. En un proyecto que ya existe, lo que solo tiene uno de los dos se queda, y cada acceso y cada clave conserva su versión más nueva. El resto, como el valor de las variables, viene de la copia del proyecto modificada por última vez. No se borra nada; lo que borraste solo aquí vuelve, si está en la copia.";
 "O backup vira o cofre deste Mac. O cofre que não abre aqui não é apagado: ele é renomeado e fica na mesma pasta." = "La copia pasa a ser la bóveda de este Mac. La bóveda que no se abre aquí no se borra: se renombra y queda en la misma carpeta.";
 "O backup vira o cofre deste Mac, que passa a abrir com o Touch ID daqui." = "La copia pasa a ser la bóveda de este Mac, que se abre con el Touch ID de aquí.";
 "Projetos novos: %lld · atualizados: %lld" = "Proyectos nuevos: %lld · actualizados: %lld";
@@ -321,8 +321,8 @@
 "# Vazio. Use o lápis para escrever as variáveis." = "# Vacío. Usa el lápiz para escribir las variables.";
 "Editar como texto (mostra os valores secretos)" = "Editar como texto (muestra los valores secretos)";
 "Uma variável por linha, como CHAVE=valor. Linhas com # são ignoradas." = "Una variable por línea, como CLAVE=valor. Las líneas con # se ignoran.";
-"A linha %lld não é CHAVE=valor." = "La línea %lld no es CLAVE=valor.";
-"As linhas %@ não são CHAVE=valor." = "Las líneas %@ no son CLAVE=valor.";
+"A linha %lld não é CHAVE=valor ou tem uma aspa sem par." = "La línea %lld no es CLAVE=valor o tiene una comilla sin cerrar.";
+"As linhas %@ não são CHAVE=valor ou têm uma aspa sem par." = "Las líneas %@ no son CLAVE=valor o tienen una comilla sin cerrar.";
 "%lld novas, %lld atualizadas, %lld removidas" = "%lld nuevas, %lld actualizadas, %lld eliminadas";
 "Com conteúdo" = "Con contenido";
 "Preenchido" = "Relleno";
@@ -440,8 +440,8 @@
 
 /* Breached passwords */
 "Verificar se as senhas apareceram em vazamentos" = "Comprobar si las contraseñas aparecieron en filtraciones";
-"Apareceu em %lld vazamentos" = "Apareció en %lld filtraciones";
-"Esta senha apareceu em %lld vazamentos públicos. Troque assim que puder." = "Esta contraseña apareció en %lld filtraciones públicas. Cámbiala en cuanto puedas.";
+"Apareceu %@ vezes em vazamentos" = "Apareció %@ veces en filtraciones";
+"Esta senha apareceu %@ vezes em vazamentos públicos. Troque assim que puder." = "Esta contraseña apareció %@ veces en filtraciones públicas. Cámbiala en cuanto puedas.";
 
 /* Password review, in place */
 "1 vazada" = "1 filtrada";
@@ -495,7 +495,7 @@
 "Copiar a impressão digital" = "Copiar la huella";
 "Escolha o arquivo da chave" = "Elige el archivo de la clave";
 "Escolher arquivo…" = "Elegir archivo…";
-"Esta chave PEM está protegida por senha num formato que o Keys não abre. Converta-a com: ssh-keygen -p -f arquivo" = "Esta clave PEM está protegida con contraseña en un formato que Keys no abre. Conviértela con: ssh-keygen -p -f archivo";
+"Esta chave PEM está protegida por senha num formato que o Keys não abre. Converta-a com: ssh-keygen -p -f arquivo. Se for Ed25519, o ssh-keygen do macOS diz que a senha está errada mesmo quando está certa: use o OpenSSL do Homebrew, openssl pkcs8 -in arquivo -out nova.pem, importe nova.pem e apague-a." = "Esta clave PEM está protegida con contraseña en un formato que Keys no abre. Conviértela con: ssh-keygen -p -f archivo. Si es Ed25519, el ssh-keygen de macOS dice que la contraseña es incorrecta aunque sea correcta: usa el OpenSSL de Homebrew, openssl pkcs8 -in archivo -out nueva.pem, importa nueva.pem y bórrala.";
 "Esta chave está protegida por uma frase-senha." = "Esta clave está protegida con una frase de contraseña.";
 "Esta chave já está no cofre, em %@, como %@." = "Esta clave ya está en la bóveda, en %@, como %@.";
 "Esta chave não está mais no projeto." = "Esta clave ya no está en el proyecto.";
@@ -674,7 +674,7 @@
 "Depois desse tempo, o Keys pede o Touch ID de novo." = "Pasado ese tiempo, Keys vuelve a pedir Touch ID.";
 "O cofre também tranca quando você encerra o Keys." = "La bóveda también se cierra al salir de Keys.";
 "Senhas" = "Contraseñas";
-"O que você copia não entra no histórico de gerenciadores de área de transferência." = "Lo que copias no entra en el historial de los gestores del portapapeles.";
+"As senhas e os valores secretos copiados pelos botões do Keys não entram no histórico de gerenciadores de área de transferência." = "Las contraseñas y los valores secretos copiados con los botones de Keys no entran en el historial de los gestores del portapapeles.";
 "Envia ao Have I Been Pwned só os 5 primeiros caracteres do hash. A senha nunca sai do Mac." = "Envía a Have I Been Pwned solo los 5 primeros caracteres del hash. La contraseña nunca sale del Mac.";
 "Neste Mac" = "En este Mac";
 "O arquivo e as cópias são criptografados e só abrem neste Mac, com a chave do Secure Enclave." = "El archivo y las copias están cifrados y solo se abren en este Mac, con la clave del Secure Enclave.";
@@ -683,7 +683,7 @@
 "Abrir pasta" = "Abrir carpeta";
 "Outro Mac" = "Otro Mac";
 "Leva o cofre a outro Mac ou guarda uma cópia fora deste. É protegido por uma senha que você escolhe e que não fica guardada." = "Lleva la bóveda a otro Mac o guarda una copia fuera de este. Se protege con una contraseña que eliges y que no se guarda.";
-"Os projetos do arquivo entram no cofre. Um que já existe fica com a versão alterada por último; nada é apagado." = "Los proyectos del archivo entran en la bóveda. Si uno ya existe, queda la versión modificada más reciente; no se borra nada.";
+"Os projetos do arquivo entram no cofre. Num que já existe, o que só um dos dois tem fica, e cada acesso e cada chave fica na versão mais nova. O resto, como o valor das variáveis, vem da cópia do projeto alterada por último. Nada é apagado." = "Los proyectos del archivo entran en la bóveda. En uno que ya existe, lo que solo tiene uno de los dos se queda, y cada acceso y cada clave conserva su versión más nueva. El resto, como el valor de las variables, viene de la copia del proyecto modificada por última vez. No se borra nada.";
 "Importar…" = "Importar…";
 "O pedido vai direto ao site, por HTTPS e sem cookies. Nunca leva o resto do endereço, o usuário ou a senha." = "La petición va directa al sitio, por HTTPS y sin cookies. Nunca lleva el resto de la dirección, el usuario ni la contraseña.";
 "O Keys pede o ícone a cada site e guarda no cofre." = "Keys pide el icono a cada sitio y lo guarda en la bóveda.";
@@ -723,3 +723,44 @@
 "Sites dos links do projeto" = "Sitios de los enlaces del proyecto";
 "Pede o ícone direto ao site, sem enviar o resto do endereço" = "Pide el icono directamente al sitio, sin enviar el resto de la dirección";
 "Este não é o endereço de um site. Use um como vercel.com." = "Esta no es la dirección de un sitio. Usa una como vercel.com.";
+
+/* Agent records, exports and notices */
+"O cofre está trancado, e nenhum arquivo foi gravado. Destranque-o e exporte de novo." = "La bóveda está bloqueada y no se guardó ningún archivo. Ábrela y exporta de nuevo.";
+"O cofre mudou no disco depois de aberto aqui, então a chave privada não foi guardada. Tranque e destranque o cofre, e tente de novo." = "La bóveda cambió en el disco después de abrirse aquí, así que la clave privada no se guardó. Bloquea y abre la bóveda, e inténtalo de nuevo.";
+"Este backup não tem as chaves privadas destes itens, que não puderam ser lidas no chaveiro deste Mac: %@." = "Esta copia no tiene las claves privadas de estos elementos, que no se pudieron leer en el llavero de este Mac: %@.";
+"As chaves do Secure Enclave só funcionam neste Mac, então ficam fora de qualquer backup." = "Las claves del Secure Enclave solo funcionan en este Mac, así que quedan fuera de cualquier copia.";
+"aprovado" = "aprobado";
+"sem perguntar (aprovação lembrada)" = "sin preguntar (aprobación recordada)";
+"com a aprovação do pedido anterior" = "con la aprobación de la solicitud anterior";
+"recusado" = "rechazado";
+"recusado: %@" = "rechazado: %@";
+"entrar em %@" = "entrar en %@";
+"entrar num host não confirmado" = "entrar en un host no confirmado";
+"agente encaminhado através de %@: entrar em %@" = "agente reenviado a través de %@: entrar en %@";
+"o pedido não é uma entrada em servidor nem uma assinatura de arquivo" = "la solicitud no es una entrada en un servidor ni una firma de archivo";
+"a entrada é com outra chave" = "la entrada es con otra clave";
+"a chave não está no agente ou não é para esse uso" = "la clave no está en el agente o no es para ese uso";
+"a entrada é de outra sessão do ssh" = "la entrada es de otra sesión de ssh";
+"o host não está na lista da chave ou não foi confirmado" = "el host no está en la lista de la clave o no se confirmó";
+"a chave não permite o agente encaminhado" = "la clave no permite el agente reenviado";
+"o ssh não conseguiu confirmar o host da conexão" = "ssh no pudo confirmar el host de la conexión";
+"o programa pediu RSA com SHA-1, que não é seguro" = "el programa pidió RSA con SHA-1, que no es seguro";
+"você não aprovou ou a confirmação falhou" = "no lo aprobaste o la confirmación falló";
+"o pedido se repetiu logo depois de não ser aprovado" = "la solicitud se repitió justo después de no ser aprobada";
+"o programa não pôde ser identificado ou mudou" = "el programa no se pudo identificar o cambió";
+"o programa é de outra sessão deste Mac" = "el programa es de otra sesión de este Mac";
+"o chaveiro não pôde ser aberto ou foi alterado" = "el llavero no se pudo abrir o fue alterado";
+"o chaveiro no disco é uma cópia antiga" = "el llavero en el disco es una copia antigua";
+"Já existe um ~/.ssh/keys.conf que não é do Keys, e ele não foi alterado. Mude o nome dele e tente de novo." = "Ya existe un ~/.ssh/keys.conf que no es de Keys, y no se modificó. Cámbiale el nombre e inténtalo de nuevo.";
+"Este cofre é só para testes. Os ajustes do agente valem para o app de verdade, então aqui eles ficam bloqueados." = "Esta bóveda es solo para pruebas. Los ajustes del agente valen para la app de verdad, así que aquí quedan bloqueados.";
+"Há %lld chaves privadas neste texto; importe uma de cada vez." = "Hay %lld claves privadas en este texto; impórtalas de una en una.";
+"O texto também tem um certificado, que não é guardado com a chave. Para guardá-lo, importe só o certificado." = "El texto también tiene un certificado, que no se guarda con la clave. Para guardarlo, importa solo el certificado.";
+"Apareceu 1 vez em vazamentos" = "Apareció 1 vez en filtraciones";
+"Esta senha apareceu 1 vez em vazamentos públicos. Troque assim que puder." = "Esta contraseña apareció 1 vez en filtraciones públicas. Cámbiala en cuanto puedas.";
+"Vazamentos ainda não verificados" = "Filtraciones aún sin comprobar";
+"Falta verificar se as senhas apareceram em vazamentos, o que precisa de internet." = "Falta comprobar si las contraseñas aparecieron en filtraciones, lo que necesita internet.";
+"As variáveis mudaram desde que você abriu este texto. Juntar traz o que você escreveu, sem remover nada." = "Las variables cambiaron desde que abriste este texto. Combinar incorpora lo que escribiste sin eliminar nada.";
+"O texto não guarda nomes repetidos ou inválidos: %@. Corrija na lista antes de salvar." = "El texto no conserva nombres repetidos o no válidos: %@. Corrígelos en la lista antes de guardar.";
+"Rascunho ainda não salvo. Só entra no ambiente com Salvar." = "Borrador aún sin guardar. Solo entra en el entorno al pulsar Guardar.";
+"Descartar rascunho" = "Descartar borrador";
+"Juntar" = "Combinar";

@@ -34,7 +34,10 @@ enum SiteIcon {
     static func site(of address: String) -> Site? {
         var rest = Substring(address.trimmingCharacters(in: .whitespacesAndNewlines))
         var secure = true
-        let typedScheme = rest.range(of: "://")
+        // After a "/" or a "?", it is of another address, inside this one ("a.com/?next=https://b.com").
+        let typedScheme: Range<Substring.Index>? = rest.range(of: "://").flatMap { found in
+            rest[..<found.lowerBound].contains { "/\\?#".contains($0) } ? nil : found
+        }
         if let typedScheme {
             switch rest[..<typedScheme.lowerBound].lowercased() {
             case "https": break

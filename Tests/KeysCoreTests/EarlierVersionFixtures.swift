@@ -32,7 +32,7 @@ func earlierVersion(_ scenario: EarlierScenario) -> String {
         func opened(_ blob: CloudBlob, before later: [VaultLink]) throws -> String { try whatVaultSays(held.open(blob, before: later)) }
         /// The phone removed by `device`, with `contents` in the vault from there on.
         func removePhone(by device: PairedDevice, adding: DeviceList? = nil, vault contents: Data) throws -> (rotation: KeyRotation, held: AccountState) {
-            try KeyRotation.make(removing: device.id == mac.id ? [phone.id] : [phone.id, mac.id], adding: adding, from: held, vault: contents, password: password, serverSalt: accountSalt, iterations: rounds, sheet: RecoverySheet(), device: device.signer)
+            try KeyRotation.make(removing: device.id == mac.id ? [phone.id] : [phone.id, mac.id], adding: adding, from: held, lists: adding == nil ? [s1] : [s1, held.list], vault: contents, password: password, serverSalt: accountSalt, iterations: rounds, sheet: RecoverySheet(), device: device.signer)
         }
 
         switch scenario {

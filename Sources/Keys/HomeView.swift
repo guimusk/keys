@@ -33,8 +33,12 @@ struct HomeView: View {
                     }
                     .frame(height: Self.rowHeight + 18)
 
-                    PasswordReviewCard(findings: PasswordReview.review(vault.projects))
-                        .frame(width: span(4))
+                    // The sample's made-up passwords are never checked.
+                    PasswordReviewCard(
+                        findings: PasswordReview.review(vault.projects),
+                        unchecked: !vault.isSample && PasswordReview.awaitsBreachCheck(vault.projects)
+                    )
+                    .frame(width: span(4))
 
                     HStack(alignment: .top, spacing: Self.spacing) {
                         ForEach(featured) { project in
@@ -417,6 +421,8 @@ struct AttentionRow: View {
 /// password. A recommendation only. It starts open when a password was seen in a breach.
 struct PasswordReviewCard: View {
     let findings: [PasswordReview.Finding]
+    /// Whether some password is still to be checked for breaches.
+    var unchecked = false
     @EnvironmentObject private var vault: Vault
     @State private var open: Bool?
     @State private var showsAll = false
@@ -478,14 +484,14 @@ struct PasswordReviewCard: View {
             withAnimation(.easeOut(duration: 0.22)) { open = !expanded }
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: counts.breached > 0 ? "exclamationmark.shield" : findings.isEmpty ? "checkmark.shield" : "shield.lefthalf.filled")
+                Image(systemName: counts.breached > 0 ? "exclamationmark.shield" : !findings.isEmpty ? "shield.lefthalf.filled" : unchecked ? "shield" : "checkmark.shield")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(counts.breached > 0 ? Theme.color(.amber) : Theme.paper.opacity(0.7))
                 Text(localized("Revisão de senhas"))
                     .font(.system(size: 12.5, weight: .semibold))
                 if findings.isEmpty {
                     Spacer()
-                    Text(localized("Tudo em ordem"))
+                    Text(unchecked ? localized("Vazamentos ainda não verificados") : localized("Tudo em ordem"))
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.muted)
                 } else {
@@ -506,7 +512,14 @@ struct PasswordReviewCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(findings.isEmpty ? localized("Nenhuma senha a trocar.") : expanded ? localized("Recolher") : localized("Ver as senhas que vale trocar"))
+        .help(headerHelp(expanded: expanded))
+    }
+
+    private func headerHelp(expanded: Bool) -> String {
+        if !findings.isEmpty { return expanded ? localized("Recolher") : localized("Ver as senhas que vale trocar") }
+        return unchecked
+            ? localized("Falta verificar se as senhas apareceram em vazamentos, o que precisa de internet.")
+            : localized("Nenhuma senha a trocar.")
     }
 }
 

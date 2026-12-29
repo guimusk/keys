@@ -75,6 +75,13 @@ struct AgentPeer {
         )
     }
 
+    /// The code directory hash of this process's own executable: which build of the app it is.
+    static let ownBuild: String? = {
+        var code: SecCode?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return nil }
+        return signing(of: code).cdhash?.base64EncodedString()
+    }()
+
     private static func signing(of code: SecCode) -> (path: String?, id: String?, team: String?, cdhash: Data?) {
         var staticCode: SecStaticCode?
         guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else { return (nil, nil, nil, nil) }

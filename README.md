@@ -27,6 +27,7 @@ Its icon is a solid key pointing down.
 
 ## Contents
 
+- [What is ready](#what-is-ready)
 - [Features](#features)
 - [How the vault is protected](#how-the-vault-is-protected)
 - [Requirements](#requirements)
@@ -36,92 +37,130 @@ Its icon is a solid key pointing down.
 - [Contributing](#contributing)
 - [License](#license)
 
+## What is ready
+
+| Part | State |
+| --- | --- |
+| **Keys for Mac** | In daily use. Everything below describes it. It has no account and talks to no server of ours. |
+| **Keys Cloud** (`cloud/`, the cloud files in `Sources/KeysCore`) | Not deployed, not used by the app, and with no accounts. The [formats](docs/adr/0001-cloud-formats.md) and the server's API are written and tested, and a review from outside comes before anyone's data does. |
+| **A web vault and an iPhone app** | Planned on top of Keys Cloud. Neither can be used yet. |
+| **[keys.serkover.com](https://keys.serkover.com)** (`site/`) | The project's page, in Portuguese. |
+
 ## Features
+
+**Start page**
+- A card for each project, and how much the vault holds.
+- What is worth a look: accesses without a password, projects without context, and a reminder when
+  the last exported backup is more than a month old.
+- **Password review**: passwords seen in known breaches, used in more than one place, weak, or older
+  than two years, the most pressing first. Breaches are checked again every week, and the password
+  itself is never sent (see [SECURITY.md](SECURITY.md)).
 
 **Projects**
 - **Projects inside projects**: a company and its products, a product and its services, as deep
   as you need. The sidebar shows the tree, with every group folded when the app opens (the open
-  project's groups unfold to show it). Each project shows the path above it and its
-  subprojects, and searching a project also searches what's inside it. Deleting a project keeps
+  project's groups unfold to show it), in the order you drag them into. Deleting a project keeps
   its subprojects, one level up.
-- A project per thing you maintain, with a symbol, a one-line summary and tags.
+- A project per thing you maintain, with a one-line summary, tags, a color and a symbol (line, bold
+  or filled), a picture of yours, or a site's icon.
+- **One list per project**: its accesses, variables (by environment), keys and links together. Chips
+  show one kind at a time (**Tudo**, **Acessos**, **Variáveis**, **Chaves**, **Links**), next to a
+  search over names, usernames and addresses (never values) and a button to add any of them.
+- **Context**, in a tab of its own: free Markdown text for how to run it, how it's deployed, where
+  things are, the decisions taken, gotchas and who to ask. An outline gets you started.
+- The project's folder on your Mac, opened in Finder or Terminal with one click, and its links:
+  repository, production, dashboards, docs.
 - **Archive** what you no longer work on: it leaves the sidebar, searches and the menu bar, with
   nothing deleted, and shows only in **Ajustes › Arquivados** (Settings › Archived). There you
-  bring it back, or delete it for good after a confirmation. Archiving a project takes its
-  subprojects along; unarchiving, or deleting, does too.
-- **One list per project**: its accesses, variables (by environment) and links together, with
-  chips to show one kind, a search over names, usernames and addresses (never values) and a
-  button to add any of them. The context stays pinned above it and folds to a line.
-- **Accesses** open with a click in a panel floating on the right, where they're edited as you
-  type, with a password generator and an icon of your choice (or the one for its kind).
-- **Site icons**: an access's address brings its site's own icon as soon as you leave the field (a
-  ring turns in its place meanwhile, and the usual icon is back if none comes), asked straight from the
-  site, or pick or drop an image of yours. Projects and subprojects take a picture too, or the
-  icon of any site whose address you type or paste, with those they link to at hand. Both live in the encrypted vault, so they show offline and go along in backups.
-  Click an access's icon, or use its menu, to ask the site again whenever you want: a new one can be
-  undone, and without an answer the icon stays. **Ajustes › Geral** (Settings › General) gets every
-  missing one at once, refreshes those already there, or turns this off.
-- **Folders** group a project's accesses: create one from the add button, drag accesses onto it or
-  use **Move to folder**, and fold it to a line. Deleting a folder keeps its accesses. For
-  folders inside folders, use subprojects.
-- **Move an access** to any other project or subproject in use, from its right-click menu or **More**
-  in its panel. Merging a backup keeps it only where it was last moved to.
-- **Context**: free Markdown text for how to run it, how it's deployed, where things are, the
-  decisions taken, gotchas and who to ask. An outline gets you started.
-- The project's folder on your Mac, opened in Finder or Terminal with one click.
-- **Links**: repository, production, dashboards, docs.
-
-**Environment variables**
-- One set per environment (development, staging, production…), edited in place.
-- Import a `.env` file or paste one; values already there are updated, new keys added, and names
-  like `*_TOKEN`, `*_SECRET` or `DATABASE_URL` are marked secret on the way in.
-- Copy a whole set as `.env`, or save it as a file next to the code.
+  bring it back, or delete it for good after a confirmation. Its subprojects go along each time,
+  except that one still in use is never deleted with it: it moves up a level.
 
 **Accesses**
 - Dashboards, databases, servers, API keys and email accounts, with username, password, address and
-  notes.
+  notes. One opens in a panel on the right, to read: a click copies a line. **Editar** (⌘E) opens
+  the fields, **Cancelar** puts everything back.
+- **Recovery codes** kept with the access: paste the list a site gives you, and mark each as used.
 - A password generator without look-alike characters or quotes that break shells and `.env` files.
+- **Site icons**: an access's address brings its site's own icon, asked straight from the site, or
+  you pick or drop an image. They live in the encrypted vault, so they show offline and go along in
+  backups. Ask the site again whenever you want, one at a time or all at once in **Ajustes › Geral**
+  (Settings › General), where you can also turn this off.
+- **Folders** group a project's accesses: create one from the add button, drag accesses onto it or
+  use **Move to folder**, and fold it to a line. Deleting a folder keeps its accesses.
+- Duplicate an access, or move it to another project, from its right-click menu or **More** in its
+  panel. Deleting one can be undone for a few seconds.
 
-**SSH keys and the SSH agent**
-- Keep SSH, age and PGP keys and certificates in a project. The private half never enters the
-  vault: it is sealed in a keyring next to it, or born in the Secure Enclave and never leaves it.
+**Environment variables**
+- One set per environment (development, staging, production…), edited in place as a list or as the
+  text of its `.env`. Text you haven't saved stays as a draft, sealed with the vault: it is there after
+  you switch projects or the vault locks, and changes nothing until you save it.
+- Import a `.env` file or paste one; values already there are updated, new keys added, and names
+  like `*_TOKEN`, `*_SECRET` or `DATABASE_URL` are marked secret on the way in. A line that can't be
+  read, such as one with an unmatched quote, is pointed out by its number: the text editor won't save
+  until you fix it, and an import brings in the rest, so look at those lines before deleting the file.
+- Copy a whole set as `.env`, or save it as a file next to the code.
+
+**Keys**
+- SSH, age and PGP keys and certificates, in the project they belong to and all together on a page of
+  their own. The private half never enters the vault: it is sealed in a keyring next to it, or born
+  in the Secure Enclave and never leaves it.
+- **Make** Ed25519, RSA 4096, ECDSA P-256 and post-quantum age keys, or a P-256 one in the Secure
+  Enclave. **Import** OpenSSH, PEM, JWK, age and PGP, one key at a time. Export a private key after
+  Touch ID.
 - **An SSH agent**, turned on in **Ajustes › Agente SSH** (Settings › SSH agent): `ssh`, `git` and
   `scp` ask Keys for each signature, with no private key file in `~/.ssh`. The system's Touch ID
   window says which key, which host and which program asked. It works with the vault locked: the
   agent opens only the keyring, never the vault.
-- It signs only what it understands, a login to a host `ssh` confirmed or a file signature
-  (`git` commits): any other data is refused. Keys can't be added to it, removed or locked.
+- It signs only what it understands, a login or a file signature (`git` commits): any other data is
+  refused. When a program doesn't say which host it is logging in to, the window says the host isn't
+  confirmed, and a key limited to listed hosts refuses it. Keys can't be added to it, removed or locked.
 - Rules per key: log in, sign commits, or both; ask every time or remember a login for 1, 5 or 15
   minutes; any host or only listed ones (by their host keys); forwarding with `ssh -A` refused
-  unless allowed for listed hosts, asking each time. Every request is recorded in
-  `~/Library/Logs/Keys/agent.log`, without keys or the data signed.
+  unless allowed for listed hosts, asking each time. Settings lists the latest requests in words,
+  and `~/Library/Logs/Keys/agent.log` records every one, without keys or the data signed.
 - One button writes `~/.ssh/keys.conf` and an `Include` line at the top of `~/.ssh/config`; an
-  option sets `SSH_AUTH_SOCK` for apps and Git signing.
+  option sets `SSH_AUTH_SOCK` for apps and Git signing. A `keys.conf` that Keys didn't write is never
+  changed or removed.
 
 **Everyday details**
-- Search everything with the magnifying glass beside the sidebar button, or ⌘F: the field slides
-  down at the top of the sidebar and looks at names, context, tags, links, variable names and
-  usernames. ↓ and ↑ move through the results; Esc closes it. Secret values are never searched.
+- **Search** everything with the magnifying glass beside the sidebar button, or ⌘F: names, summaries,
+  context, tags, folders, links, addresses, variable names and usernames, the best match first, each
+  saying where it was found. ↓ and ↑ move through the results; Esc closes it. Secret values are
+  never searched.
 - **The menu bar**: click the icon, click a project (and a subproject, if it has them), and search
-  its accesses and variables; each one copies with a click, without opening the main window. Typing before choosing a project
-  searches all of them (try "aurora prod database"). Esc goes back to the projects.
+  its accesses and variables, and those of what's inside it; each one copies with a click, without
+  opening the main window. Typing before choosing a project searches all of them (try "aurora prod
+  database"). Esc goes back to the projects.
 - **A finger is enough**: while the locked window (or the menu bar panel) is in front, the Touch ID
   sensor is already waiting, with nothing to click. **Usar Senha…** (Use Password…) is there for the Mac's password.
 - Touch ID unlocks the vault for **2 hours**, then it locks and asks again (15 minutes to 8 hours,
-  in **Ajustes**). It also locks when the Mac sleeps or the screen locks, unless you turn that
-  off, and can lock sooner when the Mac sits idle.
-- Secrets are copied as concealed, so clipboard managers skip them, and cleared after 30 seconds.
+  in **Ajustes › Segurança**, Settings › Security). It also locks when the Mac sleeps or the screen
+  locks, unless you turn that off, and can lock sooner when the Mac sits idle.
+- Copied secrets are marked as concealed, so clipboard managers skip them, stay on this Mac (a
+  password copied here can't be pasted on your iPhone), and are cleared after 30 seconds, or when
+  you quit Keys. In Settings, 15, 60 or 120 seconds, or never; private keys never stay longer than 30.
+- Light, dark, or as the Mac is.
+
+| Shortcut | |
+| --- | --- |
+| ⌘N | New project |
+| ⌘F | Search |
+| ⌘E | Edit the open access |
+| ⌃⌘S | Show or hide the sidebar |
+| ⇧⌘L | Lock |
+| ⌘, | Settings |
 
 ## How the vault is protected
 
 | Piece | Where it lives |
 | --- | --- |
 | Projects, variables, accesses | One file, `~/Library/Application Support/Keys/vault.keys`, encrypted with ChaCha20-Poly1305 under a random 256-bit vault key. |
+| Private keys | A keyring of their own, `keyring.keys` in the same folder, sealed under another key of the Secure Enclave. The vault holds only their public halves. |
 | The vault key | Inside the same file, sealed for the device key (P256 key agreement + HKDF-SHA256). |
 | The device key | Created inside the Mac's **Secure Enclave**, which never lets it out. Using it requires Touch ID or the Mac's password. |
-| The device key's handle | Your login Keychain, in an item of its own for each key. It is encrypted by the Secure Enclave and useless on any other Mac. Keys never replaces or deletes one. |
-| Automatic copies | `Backups/` next to the vault: the vault as it was before each session's first change, the 20 most recent of each vault, encrypted the same way (so they also open only on this Mac). |
-| Exported backups | A `.keys-backup` file wherever you save it, sealed with ChaCha20-Poly1305 under a key derived from a password you choose (PBKDF2-HMAC-SHA256, 1,000,000 rounds, random salt). The password is never stored. |
+| The device key's handle | Your login Keychain, in an item of its own for each key. It is encrypted by the Secure Enclave and useless on any other Mac. Keys never replaces or deletes one. (The one item it does update is the number of the keyring's latest version, so an older copy put back is noticed.) |
+| Automatic copies | `Backups/` next to the vault: the vault as it was before each session's first change, the 20 most recent of each vault, encrypted the same way (so they also open only on this Mac). The keyring's copies are kept there too. |
+| Exported backups | A `.keys-backup` file wherever you save it, sealed with ChaCha20-Poly1305 under a key derived from a password you choose (PBKDF2-HMAC-SHA256, 1,000,000 rounds, random salt). The password is never stored. It takes the private keys along, after Touch ID, except those of the Secure Enclave, which can't leave it. If any couldn't be read, Keys names it when it saves. |
 
 There is no master password, no account and no server, and nothing in the vault is sent anywhere.
 Two things reach the network, and Settings turns each off: the check for breached passwords (the
@@ -129,6 +168,10 @@ first five characters of each one's hash) and the sites' icons (a request for th
 with nothing else of the address; see [SECURITY.md](SECURITY.md)). The flip side is that **the vault
 itself only opens on the Mac that created it**: Migration Assistant or Time Machine copy the file,
 but not the key in the Secure Enclave.
+
+**Updating is one way.** A vault with folders, pictures, recovery codes or a draft of a `.env` is written
+in version 3 of the file. An earlier Keys refuses it and asks for an update, instead of opening it and
+silently dropping what it doesn't know.
 
 ### If the vault doesn't open
 
@@ -138,7 +181,9 @@ but not the key in the Secure Enclave.
 - **The vault doesn't open here** (its key isn't in the Keychain, or doesn't work on this Mac):
   import a backup, or start a new vault. Either way the old vault is renamed to
   `vault-unreadable-<date>.keys` and no key is deleted. If its key comes back, quit Keys, move the
-  new `vault.keys` elsewhere and give the old file that name: it opens again.
+  new `vault.keys` and, if there is one, the new `keyring.keys` elsewhere, keeping the two together, and
+  give the old file the name `vault.keys`: it opens again. Its private keys were set aside too: put
+  `Backups/keyring-unclaimed-<date>-<code>.keys` next to it as `keyring.keys`.
 
 ### If the vault can't be saved
 
@@ -148,16 +193,19 @@ folder; quitting warns first. They don't survive a crash or a power cut.
 
 ### If two copies of Keys have the vault open
 
-Opening and locking don't write anything, only edits do, and an edit never replaces a vault that
-changed since that copy opened it. The copy that saves second leaves `vault.keys` alone, puts its
+Opening and locking write nothing by themselves. What writes to the vault is an edit, text still being
+typed in a `.env` when it locks, and the weekly breach check, which notes its result shortly after you
+unlock. None of them ever replaces a vault that changed since that copy opened it. The copy that saves second leaves `vault.keys` alone, puts its
 version in `vault-unsaved-<date>-<code>.keys` next to it, locks and shows that name. The same
 happens to edits that waited for a save while the file changed. Unlocking again opens the current
 vault.
 
 To bring the two together: quit every copy of Keys, move `vault.keys` elsewhere and give the
 `vault-unsaved-…` file that name. Open it and export a backup. Then quit, put the first file back,
-open it and import the backup. A project edited in both keeps the copy changed last, and one
-deleted in only one comes back, so keep both files until you have checked.
+open it and import the backup. A project edited in both keeps everything either has. Each access and key
+stays in its newest version; the rest (name, context, links, the values of variables) comes from the
+copy of the project changed last, so a variable changed only in the other one goes back to its old value.
+Anything deleted in only one comes back. Keep both files until you have checked.
 
 Versions from before this check still replace the file without looking: while one of them is
 installed, don't open the same vault with it and another copy at once.
@@ -179,10 +227,11 @@ sessions. The program asking is identified by the kernel's audit token, which te
 a program that ran another one after connecting from the one that connected.
 
 Before anything is asked, the rules decide: a host outside a key's list, a forwarded connection,
-or data that is neither a login nor a file signature is refused without a prompt. A login must be
-for the session `ssh` bound the connection to (OpenSSH's `session-bind@openssh.com`, whose host
-signature is checked); hosts that present OpenSSH host certificates are bound by their own key, and a
-key's host list may name the certificate authority. After Touch ID the keyring's MAC is checked
+or data that is neither a login nor a file signature is refused without a prompt. When
+`ssh` bound the connection to a session, a login must be for that one (OpenSSH's `session-bind@openssh.com`, whose host
+signature is checked); hosts that present OpenSSH host certificates are bound by their own key. A
+listed host may be recognized by its certificate authority, but only when the certificate names that
+host. After Touch ID the keyring's MAC is checked
 before signing, so a name or a rule changed in the file is caught; the Keychain keeps the newest
 generation of the keyring the app wrote, so an older copy put back in its place is refused.
 
@@ -190,10 +239,12 @@ Identical requests from the same parent (a `git` fetching submodules, a rebase s
 share one approval while they keep coming, within two minutes and up to 32 signatures, logged as
 such. Forwarded and unconfirmed logins never share one. A remembered login is tied to the key,
 the account, the host, the program and the app macOS holds responsible for it (checked by its
-signature, not its name); it is forgotten when the vault or the screen locks and when the Mac
-sleeps, and each signature given without asking shows a notification. Names in the Touch ID
+signature, not its name); it is forgotten when the vault or the screen locks, when the Mac
+sleeps and when a key's rules change, and each signature given without asking shows a notification. Names in the Touch ID
 window are cleaned of line breaks and direction marks, and a program not signed by Apple is shown
 by its path.
+
+When Keys opens after an update and the agent still running is the earlier build, it restarts the agent.
 
 ### Moving to another Mac
 
@@ -206,8 +257,11 @@ by its path.
    password: the backup becomes that Mac's vault, sealed for its own Secure Enclave key, and opens
    with its Touch ID from then on.
 
-Importing into a vault that's already open merges: projects that aren't there come in, and a
-project in both keeps whichever copy was changed last. Nothing is deleted. Export a backup now and
+Importing into a vault that's already open merges: projects that aren't there come in, and one that is
+in both is combined. What only one of the two has stays, and each access and key keeps its newest
+version. The rest, such as the values of variables, comes from the copy of the project changed last. The
+vault as it was before the import goes to `Backups/`. Nothing is deleted, so something you deleted on
+only one Mac comes back. Export a backup now and
 then and keep it off the Mac too: it's also what saves the vault if the Mac is lost.
 
 See [SECURITY.md](SECURITY.md) for what this protects against, and what it doesn't.
@@ -233,7 +287,7 @@ open build/Keys.app
 On first launch, click **Criar cofre** (Create vault). From then on Keys opens with Touch ID (or the
 Mac's password, on a Mac without Touch ID or with the lid closed). It lives in the Dock and in the
 menu bar; closing the window keeps it open. **Mostrar o Keys na barra de menus** (Show Keys in the menu
-bar), in **Ajustes**, takes the icon out of the menu bar and leaves Keys in the Dock.
+bar), in **Ajustes › Geral**, takes the icon out of the menu bar and leaves Keys in the Dock.
 
 On a MacBook with a notch, menu bar icons that don't fit are hidden behind it. Keys asks for a
 place near the clock the first time; if it's still hidden, hold <kbd>⌘</kbd> and drag a few other
@@ -261,7 +315,8 @@ KEYS_VAULT_DIR=/tmp/keys-dev build/Keys.app/Contents/MacOS/Keys   # a separate v
 `KEYS_VAULT_DIR` keeps that folder's keys under a Keychain service of their own
 (`com.guilhermekollet.keys.custom-folder`), so it can't reach your vault's. Run the executable as
 above: `open` brings an app that is already running to the front, without the variable, and that
-would be your own vault. Builds from before this separation share and replace your vault's key,
+would be your own vault. Neither that nor `--sample` can touch the SSH agent or the date of your last
+backup, but the app's other settings are shared with the Keys you have installed. Builds from before this separation share and replace your vault's key,
 so never use the variable with one. A vault one of them made in such a folder doesn't open in
 this version: export a backup with that build and import it here.
 
@@ -276,43 +331,76 @@ a solid key as its mark. It follows the Mac's light or dark mode, or the one pic
 **Ajustes › Geral**. The tokens and shared controls are in
 `Sources/Keys/Theme.swift`.
 
+The cloud's part is TypeScript, tested with Node 24 and pnpm, and needs no database of yours:
+
+```bash
+cd cloud && pnpm install
+pnpm typecheck && pnpm test     # the shared formats and the API (see cloud/api/README.md)
+```
+
+`cloud/vectors` holds examples written by the Swift side and opened by both, so neither can drift.
+
 ## Project layout
 
 ```
-Sources/Keys/
-  KeysApp.swift              App entry point, main window, menu bar item, commands
+Sources/Keys/              The Mac app
+  KeysApp.swift            App entry point, main window, menu bar item, commands
+  main.swift               Starts the app, or the SSH agent with --agent
   Vault.swift              The vault while the app runs: unlock, lock, saving, backups, auto-lock
   VaultFile.swift          The file format and its encryption
   VaultBackup.swift        Password-protected backups, for moving to another Mac, and merging them
-  BackupViews.swift        Exporting and importing backups
-  DeviceKey.swift          The Secure Enclave keys and their add-only handles in the Keychain
-  Models.swift             Projects, environments, variables, accesses, search
+  VaultKeys.swift          Adding, removing, using and exporting keys, and the keyring beside the vault
+  VaultIcons.swift         Which accesses get their site's icon, and when
+  Keyring.swift            Where private halves are sealed, apart from the vault
+  DeviceKey.swift          The Secure Enclave keys and their handles in the Keychain
+  Models.swift             Projects, environments, variables, accesses
   Folders.swift            Folders of accesses inside a project
-  FolderViews.swift        A folder in the project's list, its menus and naming it
+  ProjectSearch.swift      What the sidebar's search finds, and in which order
+  PasswordReview.swift     Which passwords are worth changing
+  BreachCheck.swift        Asking whether a password was seen in a breach, without sending it
   DotEnv.swift             Reading and writing .env files
   PasswordGenerator.swift  Random passwords
   SiteIcon.swift           Finds a site's own icon, asking only the site
   IconImage.swift          Turns any picture into a small, clean icon, and shows it
-  VaultIcons.swift         Which accesses get their site's icon, and when
-  IconPicker.swift         Getting an icon from the site, a file or a drop
   Clipboard.swift          Concealed copies that clear themselves
+  Preferences.swift        The settings and their usual values
   RootView.swift           Lock screen, sidebar and the split view
   TouchIDUnlock.swift      The Touch ID sensor waiting on the lock screen and in the panel
-  ProjectView.swift        A project's header, its pinned context and its links
+  HomeView.swift           The start page
+  HomeSummary.swift        What the start page counts
+  ProjectView.swift        A project's header, its context and its links
   ProjectItems.swift       The project's single list: filter chips, search and adding
-  VariablesTab.swift       An environment's block in the list, import and export
-  CredentialsTab.swift     Accesses, their editor and the password generator
+  VariablesTab.swift       An environment's block in the list, its .env text, import and export
+  CredentialsTab.swift     Accesses, their editor, recovery codes and the password generator
+  FolderViews.swift        A folder in the project's list, its menus and naming it
+  KeysTab.swift            Keys: the list, a key's panel, making and importing one
+  KeyItems.swift           What the vault keeps about a key, and how it is said on screen
+  IconPicker.swift         Getting an icon from the site, a file or a drop
+  Labels.swift             Symbols, colors and names of each kind of thing
+  BackupViews.swift        Exporting and importing backups
   MenuBarPanel.swift       Quick search from the menu bar
   SettingsView.swift       Settings
-  Agent/                   The SSH agent: its socket, the program asking, approvals, setup and settings
-  main.swift               Starts the app, or the SSH agent with --agent
+  SettingsRows.swift       The rows and groups the settings are made of
+  Feedback.swift           Notices, undo and how the last save went
   TitlebarAccessory.swift  Places the sidebar button beside the window's controls
   Theme.swift              Colors, the key mark and the shared controls (pills, cards, tabs)
+  Localization.swift       Picks the interface language; translations in Resources/*.lproj
   SampleVault.swift        The made-up vault behind --sample
   Snapshot.swift           --snapshot: draws every screen to PNG
-  Localization.swift       Picks the interface language and the app's name; translations in Resources/*.lproj
-Tests/KeysTests/           Swift Testing suite
-scripts/                   Icon generation, signing, test runner, commit helper
+  Agent/                   The SSH agent: its socket, the program asking, approvals, log and settings
+Sources/KeysCore/          Shared by the Mac app and, later, others
+  KeyFormats/              Reading and writing OpenSSH, PEM, JWK, age and PGP keys
+  SSHAgent/                The agent's protocol, rules, host certificates and signatures
+  *.swift                  Keys Cloud's formats: envelopes, device lists, versions, rotation, receipts
+Tests/                     Swift Testing suites for both
+cloud/core/                Keys Cloud's formats in TypeScript, for the server and the web vault
+cloud/api/                 Keys Cloud's server: it stores what it can't read
+cloud/vectors/             Examples both sides are tested with
+docs/adr/                  Decisions and why
+site/                      The page at keys.serkover.com
+Resources/                 The app's icon and the agent's login item
+scripts/                   Icon, signing, test runner and the commit helper
+build.sh                   Builds and signs Keys.app
 ```
 
 ## Contributing

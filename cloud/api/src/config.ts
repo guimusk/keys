@@ -27,6 +27,14 @@ export interface Config {
   loginHashCost: number;
 }
 
+/** A whole number, or what stands when there is none. A mistyped one would turn a limit off without a word, so the API doesn't start. */
+function wholeNumber(env: NodeJS.ProcessEnv, name: string, standard: number): number {
+  const text = env[name]?.trim();
+  if (!text) return standard;
+  if (!/^\d+$/.test(text) || !Number.isSafeInteger(Number(text))) throw new Error(`${name} must be a whole number`);
+  return Number(text);
+}
+
 export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const secretsKey = env.SECRETS_KEY ?? "";
   if (secretsKey.length < 32) throw new Error("SECRETS_KEY must be at least 32 characters");
@@ -35,14 +43,14 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const webOrigin = env.WEB_ORIGIN?.trim() || null;
   if (webOrigin && !/^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(webOrigin)) throw new Error("WEB_ORIGIN must be an https origin");
   return {
-    port: Number(env.PORT ?? 3480),
+    port: wholeNumber(env, "PORT", 3480),
     databaseURL,
     secretsKey,
     webOrigin,
-    sessionDays: Math.min(Math.max(Number(env.SESSION_DAYS ?? 30), 1), 90),
-    authPerMinute: Math.max(Number(env.AUTH_PER_MINUTE ?? 10), 1),
-    trustProxyHops: Math.max(Number(env.TRUST_PROXY_HOPS ?? 1), 0),
-    quotaBytes: Math.max(Number(env.QUOTA_MIB ?? 256), 1) * 1024 * 1024,
+    sessionDays: Math.min(Math.max(wholeNumber(env, "SESSION_DAYS", 30), 1), 90),
+    authPerMinute: Math.max(wholeNumber(env, "AUTH_PER_MINUTE", 10), 1),
+    trustProxyHops: Math.max(wholeNumber(env, "TRUST_PROXY_HOPS", 1), 0),
+    quotaBytes: Math.max(wholeNumber(env, "QUOTA_MIB", 256), 1) * 1024 * 1024,
     loginHashCost: 16,
   };
 }

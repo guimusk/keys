@@ -3,42 +3,59 @@ import AppKit
 /// Copies values to the clipboard and, for secrets, clears them again after a while.
 @MainActor
 enum Clipboard {
-    /// Marks the copy as concealed and transient, so clipboard managers and Universal Clipboard
-    /// leave it out (see nspasteboard.org).
+    /// Marks the copy as concealed and transient, so clipboard managers leave it out (see
+    /// nspasteboard.org). Universal Clipboard doesn't go by them: `options` keeps secrets off it.
     private static let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
     private static let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
     private static var clearing: Task<Void, Never>?
+    /// The copy waiting to be cleared, and the clipboard's count when it was made.
+    private static var pending: (board: NSPasteboard, change: Int)?
 
     /// A private key's longest stay on the clipboard, whatever the setting says.
     static let localOnlySeconds = 30
 
-    /// `localOnly` keeps the copy off Universal Clipboard and clears it within
-    /// `localOnlySeconds` even when the setting says never: for private keys.
+    /// A secret stays on this Mac: Universal Clipboard doesn't offer it to the person's other devices.
+    static func options(secret: Bool) -> NSPasteboard.ContentsOptions {
+        secret ? .currentHostOnly : []
+    }
+
+    /// `localOnly` clears the copy within `localOnlySeconds` even when the setting says never: for
+    /// private keys.
     static func copy(_ text: String, secret: Bool, localOnly: Bool = false) {
-        let board = NSPasteboard.general
+        let seconds = write(text, secret: secret, localOnly: localOnly, setting: Preferences.clipboardSeconds, to: .general)
+        Toaster.shared.copied(clearsAfter: seconds)
+    }
+
+    /// Puts the copy on `board` and returns the seconds until it is cleared, or nil if it stays.
+    static func write(_ text: String, secret: Bool, localOnly: Bool, setting: Int, to board: NSPasteboard) -> Int? {
         // Written straight after clearing: `declareTypes` would start the contents over and drop
         // the current-host-only option.
-        if localOnly {
-            board.prepareForNewContents(with: .currentHostOnly)
-        } else {
-            board.clearContents()
-        }
+        board.prepareForNewContents(with: options(secret: secret))
         board.setString(text, forType: .string)
         if secret {
             board.setString("", forType: concealed)
             board.setString("", forType: transient)
         }
         clearing?.cancel()
-        let setting = Preferences.clipboardSeconds
+        pending = nil
         let seconds = localOnly ? min(setting > 0 ? setting : localOnlySeconds, localOnlySeconds) : setting
-        Toaster.shared.copied(clearsAfter: secret && seconds > 0 ? seconds : nil)
-        guard secret, seconds > 0 else { return }
-        let copied = board.changeCount
+        guard secret, seconds > 0 else { return nil }
+        pending = (board, board.changeCount)
         clearing = Task {
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
-            // Something else copied in the meantime: leave it alone.
-            if board.changeCount == copied { board.clearContents() }
+            clearPendingSecret()
         }
+        return seconds
+    }
+
+    /// Clears now the copy still waiting for its time. Quitting calls it too: the wait ends with
+    /// the app, and what was copied would stay on the clipboard.
+    static func clearPendingSecret() {
+        clearing?.cancel()
+        guard let copied = pending else { return }
+        pending = nil
+        // Something else copied in the meantime: leave it alone.
+        if copied.board.changeCount == copied.change { copied.board.clearContents() }
     }
 }

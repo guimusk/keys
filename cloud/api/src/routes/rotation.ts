@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { type Context, holdAccount, parse, Refusal, requireSession } from "../app.js";
+import { type Context, holdAccount, parse, Refusal, requireSession, signedIn } from "../app.js";
 import { bytes, type Db } from "../db.js";
 import { type ChainHead, confirmedRotationSchema, MiB, type Rotation } from "../formats.js";
 import { kitRotationStatement, Purpose } from "../signatures.js";
@@ -30,8 +30,7 @@ export async function rotationRoutes(app: FastifyInstance, ctx: Context): Promis
     config: { rateLimit: { max: ctx.config.authPerMinute, timeWindow: "1 minute" } },
     // The vault's limit, the device list's, and a thousand deliveries.
     bodyLimit: 56 * MiB,
-    // Before a body this size is read.
-    onRequest: async (request) => { requireSession(request); },
+    preParsing: signedIn,
   }, async (request) => {
     const session = requireSession(request);
     const { rotation, around, totpCode, kit } = parse(confirmedRotationSchema, request.body);

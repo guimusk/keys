@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Keys in the PEM forms OpenSSL and most tools use: PKCS#8 and SubjectPublicKeyInfo, and the
@@ -92,7 +93,7 @@ public enum PEMKey {
         }
         guard let curve else { throw KeyFormatError.malformed }
         let key = try SSHPrivateKey.ecdsa(curve, scalar: scalar)
-        if let point, point != key.publicKey.point { throw KeyFormatError.mismatchedPair }
+        if let point, try uncompressed(point, on: curve) != key.publicKey.point { throw KeyFormatError.mismatchedPair }
         return key
     }
 
@@ -110,7 +111,8 @@ public enum PEMKey {
             try publicKey.checkRSASize()
             return publicKey
         case OID.ecPublicKey:
-            let key = SSHPublicKey(algorithm: try curve(algorithm.element()), point: bits, modulus: Data(), exponent: Data())
+            let named = try curve(algorithm.element())
+            let key = SSHPublicKey(algorithm: named, point: try uncompressed(bits, on: named), modulus: Data(), exponent: Data())
             _ = try key.ecdsaPublicKey()
             return key
         case OID.ed25519:
@@ -120,6 +122,22 @@ public enum PEMKey {
             throw KeyFormatError.weakKey("DSA")
         default:
             throw KeyFormatError.unsupported("public key algorithm")
+        }
+    }
+
+    /// The public point as keys hold it, whole: a file may have it compressed (its x and the sign
+    /// of y), as `openssl` writes it with `-conv_form compressed`.
+    static func uncompressed(_ point: Data, on curve: SSHAlgorithm) throws -> Data {
+        guard point.first == 2 || point.first == 3 else { return point }
+        do {
+            switch curve {
+            case .ecdsaP256: return try P256.Signing.PublicKey(compressedRepresentation: point).x963Representation
+            case .ecdsaP384: return try P384.Signing.PublicKey(compressedRepresentation: point).x963Representation
+            case .ecdsaP521: return try P521.Signing.PublicKey(compressedRepresentation: point).x963Representation
+            default: throw KeyFormatError.malformed
+            }
+        } catch {
+            throw KeyFormatError.malformed
         }
     }
 

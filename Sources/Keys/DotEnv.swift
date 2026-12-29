@@ -14,10 +14,34 @@ enum DotEnv {
     /// - Unquoted values end at a ` #` comment and are trimmed.
     /// - 'Single' and `backtick` quotes are literal; "double" quotes understand \n, \r, \t, \" and \\.
     ///   Any quoted value may span several lines, as private keys often do.
+    /// - The first matching quote closes a value only when nothing but a comment follows it. Otherwise
+    ///   the line is a plain value ('it's fine'), so a stray quote never swallows the lines after it.
     static func parse(_ text: String) -> [Entry] {
+        read(text).entries
+    }
+
+    /// The numbers (from 1) of the lines in `text` that can't be taken as they are, so an edit with
+    /// a typo can be refused instead of losing a variable: those `parse` would skip although they
+    /// aren't blank or a `#` comment, and values that open with a quote nothing closes. The lines
+    /// inside a quoted value that spans several lines are part of it, not mistakes.
+    static func invalidLines(_ text: String) -> [Int] {
+        read(text).invalid
+    }
+
+    private static func read(_ text: String) -> (entries: [Entry], invalid: [Int]) {
         let characters = Array(text.replacingOccurrences(of: "\r\n", with: "\n"))
         var entries: [Entry] = []
+        var invalid: [Int] = []
         var index = 0
+        var line = 1
+        var counted = 0
+
+        /// Notes the line `position` is on. Positions come in order.
+        func markInvalid(at position: Int) {
+            line += characters[counted..<position].filter { $0 == "\n" }.count
+            counted = position
+            invalid.append(line)
+        }
 
         func restOfLine() -> String {
             var line = ""
@@ -30,25 +54,30 @@ enum DotEnv {
 
         while index < characters.count {
             // The key, up to the first "=" on the line.
+            let lineStart = index
             var head = ""
             while index < characters.count, characters[index] != "=", characters[index] != "\n" {
                 head.append(characters[index])
                 index += 1
             }
+            var key = head.trimmingCharacters(in: .whitespaces)
+            let isComment = key.hasPrefix("#")
             guard index < characters.count, characters[index] == "=" else {
+                if !key.isEmpty, !isComment { markInvalid(at: lineStart) }
                 index += 1
                 continue
             }
             index += 1
-            var key = head.trimmingCharacters(in: .whitespaces)
             if key.hasPrefix("export ") {
                 key = String(key.dropFirst("export ".count)).trimmingCharacters(in: .whitespaces)
             }
             guard isValidKey(key) else {
+                if !isComment { markInvalid(at: lineStart) }
                 _ = restOfLine()
                 continue
             }
 
+            let afterEquals = index
             while index < characters.count, characters[index] == " " || characters[index] == "\t" {
                 index += 1
             }
@@ -56,11 +85,11 @@ enum DotEnv {
             let start = index
             if index < characters.count, let quote = ["\"", "'", "`"].first(where: { $0 == characters[index] }) {
                 index += 1
-                var closed = false
+                var found = false
                 while index < characters.count {
                     let character = characters[index]
                     if character == quote {
-                        closed = true
+                        found = true
                         index += 1
                         break
                     }
@@ -79,24 +108,43 @@ enum DotEnv {
                     value.append(character)
                     index += 1
                 }
-                if closed {
-                    // Whatever follows the closing quote (usually a comment) is ignored.
-                    _ = restOfLine()
-                } else {
-                    // A quote that never closes is just part of a plain value.
+                let rest = found ? restOfLine().trimmingCharacters(in: .whitespaces) : ""
+                // A file made for the shell may end the line with ";".
+                let after = rest.hasPrefix(";") ? rest.dropFirst().trimmingCharacters(in: .whitespaces) : rest
+                if !found || !(after.isEmpty || after.hasPrefix("#")) {
+                    // That quote closes nothing: only this line is the value, without the pair of
+                    // quotes around it if it has one.
                     index = start
-                    value = restOfLine().trimmingCharacters(in: .whitespaces)
+                    let whole = restOfLine().trimmingCharacters(in: .whitespaces)
+                    let plain = found ? withoutComment(whole) : whole
+                    if let unquoted = inside(plain, quote) ?? inside(whole, quote) {
+                        value = unquoted
+                    } else {
+                        value = plain
+                        markInvalid(at: lineStart)
+                    }
                 }
+            } else if start > afterEquals, index < characters.count, characters[index] == "#" {
+                // KEY= # a comment, and no value.
+                _ = restOfLine()
             } else {
-                value = restOfLine()
-                if let comment = value.range(of: " #") ?? value.range(of: "\t#") {
-                    value = String(value[..<comment.lowerBound])
-                }
-                value = value.trimmingCharacters(in: .whitespaces)
+                value = withoutComment(restOfLine())
             }
             entries.append(Entry(key: key, value: value))
         }
-        return entries
+        return (entries, invalid)
+    }
+
+    /// A plain value up to its ` #` comment, trimmed.
+    private static func withoutComment(_ text: String) -> String {
+        guard let comment = text.range(of: " #") ?? text.range(of: "\t#") else { return text.trimmingCharacters(in: .whitespaces) }
+        return text[..<comment.lowerBound].trimmingCharacters(in: .whitespaces)
+    }
+
+    /// What is between the `quote` at each end of `text`; nil when it isn't at both.
+    private static func inside(_ text: String, _ quote: Character) -> String? {
+        guard text.count >= 2, text.first == quote, text.last == quote else { return nil }
+        return String(text.dropFirst().dropLast())
     }
 
     /// `entries` as a `.env` file that `parse` (and the usual loaders) read back unchanged.
@@ -116,44 +164,6 @@ enum DotEnv {
             .replacingOccurrences(of: "\n", with: "\\n")
             .replacingOccurrences(of: "\r", with: "\\r")
         return "\"\(escaped)\""
-    }
-
-    /// The numbers (from 1) of the lines in `text` that `parse` would skip although they aren't
-    /// blank or a `#` comment, so an edit with a typo can be refused instead of losing a variable.
-    /// The lines inside a quoted value that spans several lines are part of it, not mistakes.
-    static func invalidLines(_ text: String) -> [Int] {
-        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
-        var invalid: [Int] = []
-        var openQuote: Character?
-        for (index, line) in lines.enumerated() {
-            if let quote = openQuote {
-                if line.contains(quote) { openQuote = nil }
-                continue
-            }
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.isEmpty || trimmed.hasPrefix("#") { continue }
-            guard let equals = trimmed.firstIndex(of: "=") else {
-                invalid.append(index + 1)
-                continue
-            }
-            var key = trimmed[..<equals].trimmingCharacters(in: .whitespaces)
-            if key.hasPrefix("export ") {
-                key = String(key.dropFirst("export ".count)).trimmingCharacters(in: .whitespaces)
-            }
-            guard isValidKey(key) else {
-                invalid.append(index + 1)
-                continue
-            }
-            let value = trimmed[trimmed.index(after: equals)...].trimmingCharacters(in: .whitespaces)
-            if let quote = value.first, quote == "\"" || quote == "'" || quote == "`" {
-                let rest = value.dropFirst()
-                // A double quote escaped with a backslash doesn't close the value.
-                let closes = quote == "\"" ? rest.replacingOccurrences(of: "\\\\", with: "").replacingOccurrences(of: "\\\"", with: "").contains(quote) : rest.contains(quote)
-                if !closes { openQuote = quote }
-            }
-        }
-        // A quote still open at the end is read as a plain value, so it loses nothing.
-        return invalid
     }
 
     /// One line of an environment shown as a `.env` file: the key, and the value as it would be
@@ -192,5 +202,45 @@ enum DotEnv {
         guard fchmod(descriptor, 0o600) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         try handle.write(contentsOf: Data(text.utf8))
         try handle.close()
+    }
+}
+
+// MARK: Edited as text
+
+extension EnvironmentDraft {
+    var isChanged: Bool { text != base }
+
+    /// Why a draft can't become its environment as it is.
+    enum Problem: Error, Equatable {
+        /// These lines aren't variables, or have a quote nothing closes.
+        case lines([Int])
+        /// The environment is no longer the one the draft started from.
+        case outdated
+        /// The environment has these names, which its text can't carry.
+        case names([String])
+    }
+
+    /// What stops `environment` from becoming what the text says, if anything does.
+    func problem(in environment: EnvironmentSet) -> Problem? {
+        guard isChanged else { return nil }
+        let invalid = DotEnv.invalidLines(text)
+        if !invalid.isEmpty { return .lines(invalid) }
+        if environment.dotEnv != base { return .outdated }
+        let names = environment.namesTextCannotCarry
+        return names.isEmpty ? nil : .names(names)
+    }
+
+    /// What was added or given another value since the draft began. When the text repeats a key,
+    /// the last value wins.
+    var changes: [DotEnv.Entry] {
+        func lastValues(_ text: String) -> [String: String] {
+            DotEnv.parse(text).reduce(into: [:]) { $0[$1.key] = $1.value }
+        }
+        let before = lastValues(base), after = lastValues(text)
+        var seen: Set<String> = []
+        return DotEnv.parse(text).compactMap { entry in
+            guard seen.insert(entry.key).inserted, let value = after[entry.key], value != before[entry.key] else { return nil }
+            return DotEnv.Entry(key: entry.key, value: value)
+        }
     }
 }
