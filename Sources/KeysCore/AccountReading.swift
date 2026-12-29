@@ -19,7 +19,7 @@ import Foundation
 /// dropped, and a device made to drop something good is caught by the others (`forked`). What can't
 /// be a device's doing, since the server takes none of it (a gap, two histories, another account),
 /// is no reason to go around anything: it is thrown, and so is what another version of the app may
-/// understand (`unknownFormat`), or a later key opens (`cannotOpen`: see `receiveRotation`).
+/// understand (`newerFormat`), or a later key opens (`cannotOpen`: see `receiveRotation`).
 public struct AccountReading: Equatable, Sendable {
     /// Something a device wrote that no device takes. Nothing after it counts either.
     public struct Refused: Equatable, Sendable {
@@ -132,7 +132,7 @@ extension DeviceList {
     /// Whether this is the next list as the server checks it before taking one from a device: what
     /// is wrong with it then is what the device wrote.
     fileprivate func follows(_ previous: State, accountID expected: UUID) -> Bool {
-        format == Self.format && accountID == expected && version == previous.head.version + 1 && previousHash == previous.head.hash
+        format == previous.format && accountID == expected && version == previous.head.version + 1 && previousHash == previous.head.hash
             && keyEpoch == previous.head.epoch && kit == previous.kit
     }
 

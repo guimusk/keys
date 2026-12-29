@@ -15,15 +15,18 @@ import Foundation
 /// Each version names the hash of the one before it, so a server can neither replay, fork nor
 /// skip versions unnoticed, and the device list it was written under, and each is signed by the
 /// device that wrote it. Everything is
-/// CryptoKit, on macOS and iOS alike; each format names its own version so it can change later.
+/// CryptoKit, on macOS and iOS alike; every format says its number, so it can change later (`CloudFormat`).
 public enum KeysCore {
     /// Errors that say nothing about a secret: a wrong password and a tampered file read alike.
     public enum Failure: Error, Equatable {
         /// The key doesn't open it, or it was changed since it was sealed.
         case cannotOpen
-        /// Written by a later version, not something this module wrote, or with parameters out of
-        /// bounds (too few rounds, a short salt, a key of the wrong size).
+        /// Not something this module wrote, or with parameters out of bounds (too few rounds, a
+        /// short salt, a key of the wrong size).
         case unknownFormat
+        /// In a later format than this version reads (`CloudFormat`): the app has to be updated, and
+        /// writes nothing until then.
+        case newerFormat
         /// Not signed by a device the account trusts, or the signature doesn't match.
         case untrustedSignature
         /// Older than what this device already saw: the server may be replaying it.
@@ -36,8 +39,8 @@ public enum KeysCore {
         /// A vault version that names a device list this device hasn't read: read the lists first.
         /// A server that says there is none is hiding a change, a device removed say.
         case missingDeviceList
-        /// A device list that drops a device without moving to a newer key epoch: the device
-        /// dropped would still hold the key.
+        /// A device list that drops a device, or goes up to another format, without moving to a
+        /// newer key epoch: the key from before would still open what comes after.
         case rotationRequired
         /// A pairing step taken twice, or after the pairing failed: start again with a new request.
         case pairingEnded
@@ -151,7 +154,8 @@ public struct VaultLink: Codable, Equatable, Sendable {
     /// the version its newest list names. Returns where the chain stands after it.
     @discardableResult
     public func verify(accountID expected: UUID, lists: [DeviceList.State], after known: ChainHead) throws -> ChainHead {
-        guard format == CloudBlob.format, previousHash.count == 32, sealedHash.count == 32 else { throw KeysCore.Failure.unknownFormat }
+        try format.check(.blob)
+        guard previousHash.count == 32, sealedHash.count == 32 else { throw KeysCore.Failure.unknownFormat }
         guard accountID == expected else { throw KeysCore.Failure.cannotOpen }
         if version < known.version { throw KeysCore.Failure.rolledBack }
         let head = head
@@ -172,6 +176,9 @@ public struct VaultLink: Codable, Equatable, Sendable {
         // An older one was already replaced: only someone who left, or hasn't heard, names it.
         if list.version < inForce.head.version { throw KeysCore.Failure.rolledBack }
         guard list == inForce.head else { throw KeysCore.Failure.forked }
+        // In the format of its list, and no other.
+        if format.number < inForce.format.number { throw KeysCore.Failure.rolledBack }
+        guard format.number == inForce.format.number else { throw KeysCore.Failure.unknownFormat }
         guard let writer = inForce.contents.signingKey(of: deviceID),
               DeviceSigner.verify(signature, of: signedBytes, for: .blob, by: writer) else { throw KeysCore.Failure.untrustedSignature }
         return head
@@ -181,7 +188,7 @@ public struct VaultLink: Codable, Equatable, Sendable {
 /// One version of the vault as the server stores it: its link, and the contents sealed with the
 /// vault key, the link's header authenticated with them.
 public struct CloudBlob: Codable, Equatable, Sendable {
-    public static let format = "keys-cloud-blob/2"
+    public static let format = CloudFormat(.blob)
     /// Contents are padded to a multiple of this, so the size seen says little about the vault.
     static let paddingBlock = 4096
 
@@ -262,7 +269,7 @@ extension AccountState {
     /// comes back is what was in the vault then, whoever has left since and however many times the
     /// key changed: the newest device list has the keys from before.
     public func open(_ earlier: CloudBlob, before later: [VaultLink]) throws -> Data {
-        guard earlier.link.format == CloudBlob.format else { throw KeysCore.Failure.unknownFormat }
+        try earlier.link.format.check(.blob)
         guard earlier.link.accountID == accountID else { throw KeysCore.Failure.cannotOpen }
         guard earlier.head.version <= vault.version, vault.version - earlier.head.version == UInt64(later.count) else { throw KeysCore.Failure.missingVersions }
         var hash = vault.hash

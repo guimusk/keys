@@ -77,7 +77,7 @@ func earlierVersion(_ scenario: EarlierScenario) -> String {
             return try opened(v2, before: [v3.link])
         case .anotherFormat:
             var other = v2
-            other.link.format = "keys-cloud-blob/1"
+            other.link.format = CloudFormat(.blob, number: 1)
             return try opened(other, before: [v3.link])
         case .underAKeyNobodyKept:
             held.vaultKey = VaultKey(epoch: 2)

@@ -151,7 +151,7 @@ func accountReading(_ scenario: ReadingScenario) -> String {
             let states = try DeviceList.walk([try home.list(home.crowded(1), by: phone, vault: won.head)], from: home.s2, with: home.key, accountID: account)
             return home.summary(try AccountReading.read(lists: [], versions: [lost], from: [home.s1] + states, vault: home.v2.head, with: home.key, accountID: account))
         case .listAfterARefusedOne:
-            let after = try home.list(home.s2.contents, by: phone, after: .init(head: garbage.head, vault: garbage.vault, kit: garbage.kit, contents: home.s2.contents))
+            let after = try home.list(home.s2.contents, by: phone, after: .init(format: DeviceList.format, head: garbage.head, vault: garbage.vault, kit: garbage.kit, contents: home.s2.contents))
             return home.summary(try home.read([garbage, after]))
         case .startsAnewUpToIt, .startsAnewShortOfIt:
             // Going around from short of it would drop v2, a good one.
@@ -163,7 +163,7 @@ func accountReading(_ scenario: ReadingScenario) -> String {
         case .versionsNotRead: return try refused(home.list(home.crowded(1), by: phone, vault: home.version(by: phone).head))
         case .gapInTheLists:
             let l3 = try home.list(home.crowded(1), by: phone)
-            return try refused(home.list(home.crowded(1), by: phone, after: .init(head: l3.head, vault: l3.vault, kit: l3.kit, contents: home.s2.contents)))
+            return try refused(home.list(home.crowded(1), by: phone, after: .init(format: DeviceList.format, head: l3.head, vault: l3.vault, kit: l3.kit, contents: home.s2.contents)))
         case .listNumberSkipped: return try refused(home.list(nil, by: phone) { $0.version += 1 })
         case .versionNumberSkipped: return home.summary(try home.read([], [try home.version(by: phone) { $0.version += 1 }]))
         case .anotherHistory: return try refused(home.list(nil, by: phone) { $0.previousHash = Data(repeating: 1, count: 32) })
@@ -181,8 +181,8 @@ func accountReading(_ scenario: ReadingScenario) -> String {
         case .kitChangedNotTheKeys: return try refused(home.list(nil, by: phone) { $0.kit = RecoveryKey().kit() })
         case .versionUnderAListNotRead: return home.summary(try home.read([], [try home.version(by: phone, under: garbage.head)]))
         case .versionUnderAReplacedList: return home.summary(try home.read([], [try home.version(by: phone, under: home.s1.head)]))
-        case .laterFormat: return try refused(home.list(nil, by: phone) { $0.format = "keys-cloud-devices/3" })
-        case .laterVersionFormat: return home.summary(try home.read([], [try home.version(by: phone) { $0.format = "keys-cloud-blob/3" }]))
+        case .laterFormat: return try refused(home.list(nil, by: phone) { $0.format = CloudFormat(.devices, number: 3) })
+        case .laterVersionFormat: return home.summary(try home.read([], [try home.version(by: phone) { $0.format = CloudFormat(.blob, number: 3) }]))
         case .onlyAnOlderKey:
             return home.summary(try AccountReading.read(lists: [home.l1, home.l2], versions: [], with: VaultKey(epoch: 2), accountID: account))
         case .olderKeyAndNothingNew:

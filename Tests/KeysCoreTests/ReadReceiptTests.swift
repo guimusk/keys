@@ -9,6 +9,7 @@ struct ReadReceiptTests {
         #expect(receipts(.tookTheKeysOnly) == "the iPad confirmed, at list 2, v1")
         // A list since then changes nothing about the removal.
         #expect(receipts(.tookItBeforeALaterList) == "the iPad confirmed, at list 2, v2")
+        #expect(receiptSaysWhatItsAppReads())
         #expect(receipts(.toTheIPad) == "the Mac confirmed, at list 2, v2")
     }
 
@@ -54,7 +55,7 @@ struct ReadReceiptTests {
         #expect(receipts(.strangerMakesOne) == "untrustedSignature")
     }
 
-    @Test(arguments: [ReceiptScenario.underAnotherKey, .forAnotherPurpose, .anotherAccount, .anotherFormat, .anotherList, .anotherVault, .anotherTime, .anotherDevice, .asTheMac])
+    @Test(arguments: [ReceiptScenario.underAnotherKey, .forAnotherPurpose, .anotherAccount, .anotherFormat, .anotherList, .anotherVault, .anotherReads, .anotherTime, .anotherDevice, .asTheMac])
     func oneItsDeviceDidNotSignAsItIsSaysNothing(_ scenario: ReceiptScenario) {
         #expect(receipts(scenario) == "the iPad waiting, nothing from it")
     }

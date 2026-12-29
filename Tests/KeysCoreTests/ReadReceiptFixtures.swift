@@ -9,7 +9,7 @@ enum ReceiptScenario {
     case readALaterVersion, readALaterList, readALaterChangeOfKeys
     case aStaleOneToo, aStaleOneFirst
     case byThePhone, byTheBrowser, browserMakesOne, strangerMakesOne, underAnotherKey, forAnotherPurpose, anotherAccount, anotherFormat
-    case anotherList, anotherVault, anotherTime, anotherDevice, asTheMac
+    case anotherList, anotherVault, anotherTime, anotherReads, anotherDevice, asTheMac
     case toTheIPad, noLists
 }
 
@@ -114,12 +114,13 @@ func receipts(_ scenario: ReceiptScenario) -> String {
         case .underAnotherKey: shown = [try forged(by: stranger.signer)]
         case .forAnotherPurpose: shown = [try forged(by: pad.signer, for: .login)]
         case .anotherAccount: shown = [try forged(by: pad.signer) { $0.accountID = otherAccount }]
-        case .anotherFormat: shown = [try forged(by: pad.signer) { $0.format = "keys-cloud-receipt/3" }]
+        case .anotherFormat: shown = [try forged(by: pad.signer) { $0.format = CloudFormat(.receipt, number: 3) }]
         case .anotherList:
             var receipt = try said(before)
             receipt.list = removed.list.head
             shown = [receipt]
         case .anotherVault: shown = [try changed { $0.vault = v1 }]
+        case .anotherReads: shown = [try changed { $0.reads += 1 }]
         case .anotherTime: shown = [try changed { $0.createdAtMillis += 1 }]
         case .anotherDevice:
             // The Mac's own, passed off as the iPad's.
@@ -142,4 +143,11 @@ func receipts(_ scenario: ReceiptScenario) -> String {
             return "\(names[standing.deviceID]!) \(standing.answer), \(at)\(standing.isAhead ? ", ahead" : "")"
         }.joined(separator: "; ")
     }
+}
+
+/// Whether a receipt says the format this version reads.
+func receiptSaysWhatItsAppReads() -> Bool {
+    let mac = PairedDevice()
+    let held = AccountState(accountID: account, vaultKey: VaultKey(), secretKey: AccountSecretKey(), list: list([mac]), vault: .start)
+    return (try? ReadReceipt(of: held, by: mac.signer))?.reads == CloudFormat.current
 }

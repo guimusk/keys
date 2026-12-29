@@ -30,11 +30,12 @@ export async function receiptRoutes(app: FastifyInstance, ctx: Context): Promise
         // (Not where the chains are: whoever asks may have no session.)
         throw new Refusal(409, "otherHistory");
       }
-      // One that comes late doesn't put back an older one. (Its date has no say: a clock set wrong once would hold it.)
+      // One that comes late, or that someone kept and sends again, doesn't put back an older one, nor
+      // hide that the app was updated since. (Its date has no say: a clock set wrong once would hold it.)
       await db.query(
-        `UPDATE devices SET receipt = $3, receipt_list = $4, receipt_vault = $5
-         WHERE account_id = $1 AND device_id = $2 AND signing_key = $6 AND (receipt IS NULL OR (receipt_list, receipt_vault) <= ($4, $5))`,
-        [accountID, deviceID, JSON.stringify(receipt), receipt.list.version, receipt.vault.version, signingKey],
+        `UPDATE devices SET receipt = $3, receipt_list = $4, receipt_vault = $5, receipt_reads = $7
+         WHERE account_id = $1 AND device_id = $2 AND signing_key = $6 AND (receipt IS NULL OR (receipt_list, receipt_vault, receipt_reads) <= ($4, $5, $7))`,
+        [accountID, deviceID, JSON.stringify(receipt), receipt.list.version, receipt.vault.version, signingKey, receipt.reads],
       );
       return { ok: true };
     });
@@ -56,7 +57,7 @@ async function isInChain(db: Db, table: Table, accountID: string, head: ChainHea
 /** Forgets what was said of versions after those given, which are about to go: the numbers are to be taken by others. */
 export async function forgetReceiptsAfter(db: Db, accountID: string, point: { list: number; vault: number }): Promise<void> {
   await db.query(
-    "UPDATE devices SET receipt = NULL, receipt_list = NULL, receipt_vault = NULL WHERE account_id = $1 AND (receipt_list > $2 OR receipt_vault > $3)",
+    "UPDATE devices SET receipt = NULL, receipt_list = NULL, receipt_vault = NULL, receipt_reads = NULL WHERE account_id = $1 AND (receipt_list > $2 OR receipt_vault > $3)",
     [accountID, point.list, point.vault],
   );
 }

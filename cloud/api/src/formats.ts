@@ -23,12 +23,20 @@ export const email = z.string().max(254).transform(normalizedEmail).refine((text
 
 export const MiB = 1024 * 1024;
 
+/**
+ * The number every format shares (KeysCore's `CloudFormat`). Taking a later one here means taking it
+ * as devices do: a list keeps the number of the one before, or goes up in a rotation and never down,
+ * and what is written under a list is in its number.
+ */
+export const formatNumber = 2;
+const format = (kind: string) => z.literal(`keys-cloud-${kind}/${formatNumber}`);
+
 const chainHead = z.object({ version: uint, hash: b64(32, 32), epoch: z.number().int().min(0).max(0xffff_ffff) });
 export type ChainHead = z.infer<typeof chainHead>;
 
 /** `VaultLink`: a vault version but its contents, which are only named by their hash. */
 const vaultLinkSchema = z.object({
-  format: z.literal("keys-cloud-blob/2"),
+  format: format("blob"),
   accountID: uuid,
   version: uint.min(1),
   previousHash: b64(32, 32),
@@ -56,7 +64,7 @@ export type RecoveryKit = z.infer<typeof recoveryKitSchema>;
 const isByKit = (list: { signerID: string; kit: RecoveryKit }): boolean => list.signerID.toLowerCase() === list.kit.kitID.toLowerCase();
 
 export const deviceListSchema = z.object({
-  format: z.literal("keys-cloud-devices/2"),
+  format: format("devices"),
   accountID: uuid,
   version: uint.min(1),
   previousHash: b64(32, 32),
@@ -71,7 +79,7 @@ export const deviceListSchema = z.object({
 export type DeviceList = z.infer<typeof deviceListSchema>;
 
 export const deliverySchema = z.object({
-  format: z.literal("keys-cloud-delivery/2"),
+  format: format("delivery"),
   accountID: uuid,
   recipientID: uuid,
   senderID: uuid,
@@ -84,11 +92,13 @@ export type Delivery = z.infer<typeof deliverySchema>;
 
 /** `ReadReceipt`: how far a device has read both chains, signed whole (nothing in it is sealed). */
 export const receiptSchema = z.object({
-  format: z.literal("keys-cloud-receipt/2"),
+  format: format("receipt"),
   accountID: uuid,
   deviceID: uuid,
   list: chainHead,
   vault: chainHead,
+  // Not `formatNumber`: a later server still has to take the word of an app that reads no more than this.
+  reads: z.number().int().min(2).max(0xffff_ffff),
   createdAtMillis: z.number().int().min(Number.MIN_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
   signature: b64(64, 64),
 }).refine((receipt) => receipt.list.version > 0, "list");
@@ -101,7 +111,7 @@ const method = z.union([
 ]);
 
 export const envelopeSchema = z.object({
-  format: z.literal("keys-cloud-envelope/2"),
+  format: format("envelope"),
   accountID: uuid,
   keyEpoch: epoch,
   method,
@@ -190,7 +200,7 @@ export function deliverySignedBytes(delivery: Delivery): Buffer {
 
 /** `ReadReceipt.signedBytes`. */
 export function receiptSignedBytes(receipt: Receipt): Buffer {
-  return Buffer.from([receipt.format, receipt.accountID.toLowerCase(), receipt.deviceID.toLowerCase(), headText(receipt.list), headText(receipt.vault), receipt.createdAtMillis].join("|"), "utf8");
+  return Buffer.from([receipt.format, receipt.accountID.toLowerCase(), receipt.deviceID.toLowerCase(), headText(receipt.list), headText(receipt.vault), receipt.reads, receipt.createdAtMillis].join("|"), "utf8");
 }
 
 /** `VaultLink.head.hash`: SHA-256 of the signed bytes. */
