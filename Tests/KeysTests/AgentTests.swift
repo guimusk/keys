@@ -419,7 +419,7 @@ struct AgentRecordTests {
         for (code, reason) in zip(codes, reasons) {
             #expect(logRecord("refused", refusal: code).decisionText == localized("recusado: \(reason)"))
         }
-        #expect(logRecord("refused").decisionText != "refused")
+        #expect(logRecord("refused").decisionText == localized("recusado"))
     }
 
     @Test func aSilentSignatureIsToldFromAnApprovedOne() {
