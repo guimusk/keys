@@ -103,7 +103,7 @@ struct DotEnvTests {
     @Test func mergingUpdatesAndAdds() {
         let result = merge("API_TOKEN=new\nPORT=3000\nPORT=4000\nHOST=localhost", into: [("PORT", "80"), ("HOST", "localhost")])
         #expect(result.added == 1)
-        #expect(result.updated == 2)
+        #expect(result.updated == 1)
         #expect(result.lines == ["PORT=4000", "HOST=localhost", "API_TOKEN=new (secret)"])
     }
 

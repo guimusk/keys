@@ -255,8 +255,8 @@ extension EnvironmentSet {
     mutating func merge(_ entries: [DotEnv.Entry], below: [String] = []) -> (added: Int, updated: Int) {
         var added = 0
         var updated = 0
-        for entry in entries {
-            // Of a repeated name, the last one is what counts in a .env.
+        for entry in DotEnv.unrepeated(entries) {
+            // Of a name the set repeats, the last one is what counts in a .env.
             if let index = variables.lastIndex(where: { $0.key == entry.key }) {
                 if variables[index].value != entry.value {
                     variables[index].value = entry.value
@@ -279,21 +279,11 @@ extension EnvironmentSet {
     /// name aren't in the text, so they stay, at the end. Comments become those of the text.
     @discardableResult
     mutating func replaceVariables(with entries: [DotEnv.Entry], below: [String] = []) -> (added: Int, updated: Int, removed: Int) {
-        var order: [String] = []
-        var last: [String: DotEnv.Entry] = [:]
-        for var entry in entries {
-            if let earlier = last[entry.key] {
-                // One variable for both: no comment is lost with the line that goes.
-                entry.above = earlier.above + entry.above
-                if entry.comment.isEmpty { entry.comment = earlier.comment }
-            } else {
-                order.append(entry.key)
-            }
-            last[entry.key] = entry
-        }
+        let entries = DotEnv.unrepeated(entries)
+        let names = Set(entries.map(\.key))
         var added = 0
         var updated = 0
-        var result: [Variable] = order.compactMap { last[$0] }.map { entry in
+        var result: [Variable] = entries.map { entry in
             if var variable = variables.first(where: { $0.key == entry.key }) {
                 if variable.value != entry.value {
                     variable.value = entry.value
@@ -307,12 +297,11 @@ extension EnvironmentSet {
             return Variable(entry, isSecret: isSecret(entry.key))
         }
         let named = variables.filter { !$0.key.isEmpty }
-        let removed = named.filter { last[$0.key] == nil }.count
+        let removed = named.filter { !names.contains($0.key) }.count
         result += variables.filter { $0.key.isEmpty }.map { unnamed in
-            // Their comments were in the text, with those of the variables after them.
+            // The comments above them were in the text, with those of the variables after them.
             var unnamed = unnamed
             unnamed.above = []
-            unnamed.comment = ""
             return unnamed
         }
         let before = variables

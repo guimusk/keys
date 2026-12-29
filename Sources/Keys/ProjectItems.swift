@@ -18,6 +18,8 @@ struct ProjectItemsView: View {
     @State private var addingKey: KeySheet?
     /// The set of variables whose title is being typed.
     @State private var naming: SetNaming?
+    /// The variable whose name or comment is being typed: a search keeps it in sight.
+    @State private var typing: Variable.ID?
     /// The set to bring into view, where something was just added.
     @State private var shownSet: EnvironmentSet.ID?
     /// An access over the ones in no folder.
@@ -225,7 +227,7 @@ struct ProjectItemsView: View {
     private var items: some View {
         let searching = !Search.words(query).isEmpty
         let credentials = project.credentials.filter { project.matches($0, query) }
-        let environments = project.environments.filter { $0.matches(query) }
+        let environments = project.environments.filter { $0.matches(query) || !$0.variables(matching: query, or: typing).isEmpty }
         let links = project.links.filter { $0.matches(query) }
         let keys = project.keys.filter { $0.matches(query) }
         let showsCredentials = filter == .all || filter == .credentials
@@ -246,13 +248,13 @@ struct ProjectItemsView: View {
                 }
             }
             if showsVariables && (!environments.isEmpty && (searching || filter == .variables || variableCount > 0) || (filter == .variables && !searching)) {
-                section(localized("Variáveis"), count: searching ? environments.reduce(0) { $0 + $1.variables(matching: query).count } : variableCount) {
+                section(localized("Variáveis"), count: searching ? environments.reduce(0) { $0 + $1.variables(matching: query, or: typing).count } : variableCount) {
                     VStack(alignment: .leading, spacing: 18) {
                         if project.environments.isEmpty {
                             EmptyTab(symbol: "curlybraces", title: localized("Nenhum conjunto de variáveis"), text: localized("Crie um conjunto para cada assunto: um ambiente, como production, ou um serviço, como Pagamentos."))
                         }
                         ForEach(environments) { environment in
-                            EnvironmentSection(project: $project, environmentID: environment.id, query: query, naming: $naming) {
+                            EnvironmentSection(project: $project, environmentID: environment.id, query: query, naming: $naming, typing: $typing) {
                                 newVariable(in: environment.id)
                             }
                         }

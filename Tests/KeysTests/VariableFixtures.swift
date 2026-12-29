@@ -175,3 +175,17 @@ func textsThatSlashTwiceChanges(_ count: Int) -> [String] {
 func variableNames(_ matches: [QuickMatch]) -> [String] {
     matches.compactMap { if case .variable(let variable, _) = $0.item { variable.key } else { nil } }
 }
+
+/// How a set shows a comment with a value of PIN, a secret only the older copy knew of, after a
+/// backup brings back the variable the comment is of.
+func commentHiddenAfterMerging() throws -> String {
+    var set = EnvironmentSet(name: "production", variables: [Variable(key: "B", value: "1")])
+    var project = Project(name: "Shop", environments: [set], updatedAt: Date(timeIntervalSinceReferenceDate: 100))
+    let newer = VaultContents(projects: [project])
+    set.variables.append(Variable(key: "A", value: "1", above: ["# PIN=1111"]))
+    set.secretNames = ["PIN"]
+    project.environments = [set]
+    project.updatedAt = Date(timeIntervalSinceReferenceDate: 0)
+    let merged = newer.merging(VaultContents(projects: [project])).contents.projects[0].environments[0]
+    return DotEnvText(merged, revealing: false).string
+}
