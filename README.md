@@ -63,7 +63,7 @@ Its icon is a solid key pointing down.
   its subprojects, one level up.
 - A project per thing you maintain, with a one-line summary, tags, a color and a symbol (line, bold
   or filled), a picture of yours, or a site's icon.
-- **One list per project**: its accesses, variables (by environment), keys and links together. Chips
+- **One list per project**: its accesses, variables (in sets with a title), keys and links together. Chips
   show one kind at a time (**Tudo**, **Acessos**, **Variáveis**, **Chaves**, **Links**), next to a
   search over names, usernames and addresses (never values) and a button to add any of them.
 - **Context**, in a tab of its own: free Markdown text for how to run it, how it's deployed, where
@@ -91,14 +91,18 @@ Its icon is a solid key pointing down.
   panel. Deleting one can be undone for a few seconds.
 
 **Environment variables**
-- One set per environment (development, staging, production…), edited in place as a list or as the
-  text of its `.env`. Text you haven't saved stays as a draft, sealed with the vault: it is there after
-  you switch projects or the vault locks, and changes nothing until you save it.
+- As many sets per project as you want, each under a title of your own: an environment (production),
+  a service (Payments), whatever tells them apart. Click a title to change it; fold, reorder,
+  duplicate or delete a set from its menu, and undo a deletion for a few seconds.
+- Each set is edited in place as a list or as the text of its `.env`. Text you haven't saved stays as
+  a draft, sealed with the vault: it is there after you switch projects or the vault locks, and
+  changes nothing until you save it.
 - Import a `.env` file or paste one; values already there are updated, new keys added, and names
   like `*_TOKEN`, `*_SECRET` or `DATABASE_URL` are marked secret on the way in. A line that can't be
   read, such as one with an unmatched quote, is pointed out by its number: the text editor won't save
   until you fix it, and an import brings in the rest, so look at those lines before deleting the file.
-- Copy a whole set as `.env`, or save it as a file next to the code.
+- Copy a whole set as `.env`, or save it as a file next to the code, named after its title
+  (`.env.payments`; a set called development is plain `.env`).
 
 **Keys**
 - SSH, age and PGP keys and certificates, in the project they belong to and all together on a page of
@@ -353,8 +357,9 @@ Sources/Keys/              The Mac app
   VaultIcons.swift         Which accesses get their site's icon, and when
   Keyring.swift            Where private halves are sealed, apart from the vault
   DeviceKey.swift          The Secure Enclave keys and their handles in the Keychain
-  Models.swift             Projects, environments, variables, accesses
+  Models.swift             Projects, sets of variables, accesses
   Folders.swift            Folders of accesses inside a project
+  VariableSets.swift       The titled sets a project's variables come in
   ProjectSearch.swift      What the sidebar's search finds, and in which order
   PasswordReview.swift     Which passwords are worth changing
   BreachCheck.swift        Asking whether a password was seen in a breach, without sending it
@@ -370,7 +375,7 @@ Sources/Keys/              The Mac app
   HomeSummary.swift        What the start page counts
   ProjectView.swift        A project's header, its context and its links
   ProjectItems.swift       The project's single list: filter chips, search and adding
-  VariablesTab.swift       An environment's block in the list, its .env text, import and export
+  VariablesTab.swift       A set's block in the list, its title, its .env text, import and export
   CredentialsTab.swift     Accesses, their editor, recovery codes and the password generator
   FolderViews.swift        A folder in the project's list, its menus and naming it
   KeysTab.swift            Keys: the list, a key's panel, making and importing one

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A project's accesses, variables (by environment) and links in a single list: chips to show
+/// A project's accesses, variables (in titled sets) and links in a single list: chips to show
 /// one kind, a search over names, usernames and addresses (never values), and a button to add
 /// any of them.
 struct ProjectItemsView: View {
@@ -16,6 +16,10 @@ struct ProjectItemsView: View {
     /// The key open in a sheet, and the sheets that add one.
     @State private var openKey: KeyItem.ID?
     @State private var addingKey: KeySheet?
+    /// The set of variables whose title is being typed.
+    @State private var naming: SetNaming?
+    /// The set to bring into view, where something was just added.
+    @State private var shownSet: EnvironmentSet.ID?
     /// An access over the ones in no folder.
     @State private var targetsLoose = false
 
@@ -25,16 +29,25 @@ struct ProjectItemsView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 14)
                 .padding(.bottom, 10)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    content
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 22) {
+                        content
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 4)
+                    .padding(.bottom, 20)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20)
-                .padding(.top, 4)
-                .padding(.bottom, 20)
+                .scrollBounceBehavior(.basedOnSize)
+                .onChange(of: shownSet) { _, set in
+                    guard let set else { return }
+                    shownSet = nil
+                    // Once what was added has its place in the list. The end of the set is what
+                    // matters: a new variable goes there.
+                    Task { withAnimation(.easeInOut(duration: 0.2)) { scroll.scrollTo(set, anchor: .bottom) } }
+                }
             }
-            .scrollBounceBehavior(.basedOnSize)
         }
         .folderPrompt($folderPrompt, in: $project) { reveal(.credentials) }
         .sheet(item: $addingKey) { sheet in
@@ -122,8 +135,16 @@ struct ProjectItemsView: View {
         Menu {
             Button(localized("Novo acesso"), systemImage: "key") { newCredential() }
             Button(localized("Nova pasta…"), systemImage: "folder.badge.plus") { folderPrompt = .new(nil) }
-            Button(localized("Nova variável"), systemImage: "curlybraces", action: newVariable)
-            Button(localized("Novo ambiente"), systemImage: "square.stack.3d.up", action: newEnvironment)
+            if project.environments.count > 1 {
+                Menu(localized("Nova variável em"), systemImage: "curlybraces") {
+                    ForEach(project.environments) { set in
+                        Button(set.displayName) { newVariable(in: set.id) }
+                    }
+                }
+            } else {
+                Button(localized("Nova variável"), systemImage: "curlybraces") { newVariable() }
+            }
+            Button(localized("Novo conjunto de variáveis"), systemImage: "square.stack.3d.up", action: newSet)
             Button(localized("Novo link"), systemImage: "link", action: newLink)
             Divider()
             Button(localized("Gerar chave…"), systemImage: "key.horizontal") { addingKey = .generate }
@@ -204,9 +225,7 @@ struct ProjectItemsView: View {
     private var items: some View {
         let searching = !Search.words(query).isEmpty
         let credentials = project.credentials.filter { project.matches($0, query) }
-        let environments = project.environments.filter { environment in
-            !searching || environment.variables.contains { $0.matches(query) }
-        }
+        let environments = project.environments.filter { $0.matches(query) }
         let links = project.links.filter { $0.matches(query) }
         let keys = project.keys.filter { $0.matches(query) }
         let showsCredentials = filter == .all || filter == .credentials
@@ -227,14 +246,22 @@ struct ProjectItemsView: View {
                 }
             }
             if showsVariables && (!environments.isEmpty && (searching || filter == .variables || variableCount > 0) || (filter == .variables && !searching)) {
-                section(localized("Variáveis"), count: searching ? environments.reduce(0) { $0 + $1.variables.filter { $0.matches(query) }.count } : variableCount) {
-                    if project.environments.isEmpty {
-                        EmptyTab(symbol: "curlybraces", title: localized("Nenhum ambiente"), text: localized("Crie um ambiente, como development ou production, para guardar as variáveis dele."))
-                    } else {
-                        VStack(alignment: .leading, spacing: 16) {
-                            ForEach(environments) { environment in
-                                EnvironmentSection(project: $project, environmentID: environment.id, query: query)
+                section(localized("Variáveis"), count: searching ? environments.reduce(0) { $0 + $1.variables(matching: query).count } : variableCount) {
+                    VStack(alignment: .leading, spacing: 18) {
+                        if project.environments.isEmpty {
+                            EmptyTab(symbol: "curlybraces", title: localized("Nenhum conjunto de variáveis"), text: localized("Crie um conjunto para cada assunto: um ambiente, como production, ou um serviço, como Pagamentos."))
+                        }
+                        ForEach(environments) { environment in
+                            EnvironmentSection(project: $project, environmentID: environment.id, query: query, naming: $naming) {
+                                newVariable(in: environment.id)
                             }
+                        }
+                        if !searching {
+                            Button(action: newSet) {
+                                Label(localized("Novo conjunto"), systemImage: "plus")
+                            }
+                            .buttonStyle(PillButtonStyle(prominent: false))
+                            .help(localized("Um bloco de variáveis com título próprio"))
                         }
                     }
                 }
@@ -360,16 +387,22 @@ struct ProjectItemsView: View {
         editing = credential.id
     }
 
-    private func newVariable() {
-        project.addBlankVariable()
+    /// Adds a variable to fill in to the set `id` or, with nil, to the only one there is.
+    private func newVariable(in id: EnvironmentSet.ID? = nil) {
+        guard let set = project.addBlankVariable(to: id) else { return }
+        vault.foldedSets.remove(set)
         reveal(.variables)
+        shownSet = set
     }
 
-    private func newEnvironment() {
-        let names = ["development", "staging", "production"]
-        let name = names.first { name in !project.environments.contains { $0.name == name } } ?? "environment"
-        project.environments.append(EnvironmentSet(name: name))
+    /// Adds a set, with its title ready to be typed.
+    private func newSet() {
+        let set = project.addSet()
         reveal(.variables)
+        // With everything listed, variables only show once there is one.
+        if variableCount == 0 { vault.section = .variables }
+        naming = SetNaming(id: set, isNew: true)
+        shownSet = set
     }
 
     private func newLink() {
@@ -397,15 +430,5 @@ struct ProjectItemsView: View {
                 if let index = project.links.firstIndex(where: { $0.id == id }) { project.links[index] = new }
             }
         )
-    }
-}
-
-extension Project {
-    /// Adds a variable to fill in to the first environment, making one if there's none. Variables
-    /// then show as a list: seen as a `.env` file, one without a name has no line.
-    mutating func addBlankVariable(showingIn defaults: UserDefaults = .standard) {
-        defaults.set(false, forKey: EnvironmentSection.asDotEnvKey)
-        if environments.isEmpty { environments.append(EnvironmentSet(name: "development")) }
-        environments[0].addBlankVariable()
     }
 }

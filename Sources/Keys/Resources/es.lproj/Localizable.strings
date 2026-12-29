@@ -75,11 +75,32 @@
 "Remover" = "Quitar";
 
 /* Variables */
-"Nenhum ambiente" = "Ningún entorno";
-"Novo ambiente" = "Nuevo entorno";
-"Nome do ambiente" = "Nombre del entorno";
-"Apagar o ambiente %@?" = "¿Borrar el entorno %@?";
-"Apagar ambiente" = "Borrar entorno";
+"Nenhum conjunto de variáveis" = "Ningún conjunto de variables";
+"Novo conjunto de variáveis" = "Nuevo conjunto de variables";
+"Novo conjunto" = "Nuevo conjunto";
+"Nova variável em" = "Nueva variable en";
+"Um bloco de variáveis com título próprio" = "Un bloque de variables con su propio título";
+"Título do conjunto" = "Título del conjunto";
+"Sem título" = "Sin título";
+"Mudar o título" = "Cambiar el título";
+"Conjunto %@" = "Conjunto %@";
+"conjunto %@" = "conjunto %@";
+"aberto" = "abierto";
+"fechado" = "cerrado";
+"Expandir" = "Expandir";
+"Apagar o conjunto %@?" = "¿Borrar el conjunto %@?";
+"Apagar conjunto" = "Borrar conjunto";
+"Conjunto apagado" = "Conjunto borrado";
+"Conjunto vazio. Comece de um destes jeitos:" = "Conjunto vacío. Empieza de una de estas formas:";
+"Escrever como texto" = "Escribir como texto";
+"Colar um .env" = "Pegar un .env";
+"Importar um arquivo…" = "Importar un archivo…";
+"Mover para cima" = "Mover hacia arriba";
+"Mover para baixo" = "Mover hacia abajo";
+"Crie um conjunto para cada assunto: um ambiente, como production, ou um serviço, como Pagamentos." = "Crea un conjunto para cada tema: un entorno, como production, o un servicio, como Pagos.";
+"Importar, exportar e organizar o conjunto" = "Importar, exportar y organizar el conjunto";
+"Rascunho ainda não salvo. Só entra no conjunto com Salvar." = "Borrador aún sin guardar. Solo entra en el conjunto al pulsar Guardar.";
+"Os .env de cada projeto, os painéis, os bancos e as chaves de API, a um clique de copiar." = "Los .env de cada proyecto, los paneles, las bases de datos y las claves de API, a un clic de copiarlos.";
 "As variáveis dele saem do cofre." = "Sus variables salen de la bóveda.";
 "%@ (cópia)" = "%@ (copia)";
 "Importar" = "Importar";
@@ -158,11 +179,9 @@
 "O contexto de cada projeto" = "El contexto de cada proyecto";
 "Como rodar, como publicar, onde está cada coisa e por que foi feito assim, para retomar meses depois." = "Cómo ejecutarlo, cómo publicarlo, dónde está cada cosa y por qué se hizo así, para retomarlo meses después.";
 "Variáveis e acessos juntos" = "Variables y accesos juntos";
-"Os .env de cada ambiente, os painéis, os bancos e as chaves de API, a um clique de copiar." = "Los .env de cada entorno, los paneles, las bases de datos y las claves de API, a un clic de copiarlos.";
 "Só neste Mac" = "Solo en este Mac";
 "A chave fica no Secure Enclave e só abre com Touch ID ou a senha do Mac. Suas senhas nunca saem dele: só a busca por vazamentos e os ícones dos sites usam a internet, e dá para desligar os dois." = "La clave vive en el Secure Enclave y solo se abre con Touch ID o la contraseña del Mac. Tus contraseñas nunca salen del Mac: solo la búsqueda de filtraciones y los iconos de los sitios usan internet, y puedes desactivar ambos.";
 "O cofre não abre aqui" = "La bóveda no se abre aquí";
-"Crie um ambiente, como development ou production, para guardar as variáveis dele." = "Crea un entorno, como development o production, para guardar sus variables.";
 "Ajustes do Keys" = "Ajustes de Keys";
 "Ajustes…" = "Ajustes…";
 
@@ -278,12 +297,10 @@
 "Novo link" = "Nuevo enlace";
 "Nada por aqui ainda" = "Aún no hay nada";
 "Os acessos, as variáveis de ambiente e os links do projeto aparecem aqui. Use Adicionar para começar." = "Los accesos, las variables de entorno y los enlaces del proyecto aparecen aquí. Usa Añadir para empezar.";
-"Nenhuma variável. Adicione uma a uma ou importe um arquivo .env." = "Ninguna variable. Añádelas una a una o importa un archivo .env.";
 "Importar de um arquivo .env…" = "Importar de un archivo .env…";
 "Renomear…" = "Renombrar…";
 "Duplicar" = "Duplicar";
 "Apagar…" = "Borrar…";
-"Importar, exportar e organizar o ambiente" = "Importar, exportar y organizar el entorno";
 "Trocar o ícone" = "Cambiar el icono";
 "Fechar" = "Cerrar";
 "Usar o do tipo" = "Usar el del tipo";
@@ -761,6 +778,5 @@
 "Falta verificar se as senhas apareceram em vazamentos, o que precisa de internet." = "Falta comprobar si las contraseñas aparecieron en filtraciones, lo que necesita internet.";
 "As variáveis mudaram desde que você abriu este texto. Juntar traz o que você escreveu, sem remover nada." = "Las variables cambiaron desde que abriste este texto. Combinar incorpora lo que escribiste sin eliminar nada.";
 "O texto não guarda nomes repetidos ou inválidos: %@. Corrija na lista antes de salvar." = "El texto no conserva nombres repetidos o no válidos: %@. Corrígelos en la lista antes de guardar.";
-"Rascunho ainda não salvo. Só entra no ambiente com Salvar." = "Borrador aún sin guardar. Solo entra en el entorno al pulsar Guardar.";
 "Descartar rascunho" = "Descartar borrador";
 "Juntar" = "Combinar";

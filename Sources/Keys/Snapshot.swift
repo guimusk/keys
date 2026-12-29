@@ -35,6 +35,23 @@ enum Snapshot {
                 write(window, to: folder.appendingPathComponent("main-folders.png"))
                 vault.projects[index] = before
             }
+            // Sets of variables: one open, one folded, one just made and still without a title.
+            if let index = vault.projects.firstIndex(where: { $0.id == vault.selection }) {
+                let before = vault.projects[index]
+                var project = before
+                project.environments = [EnvironmentSet(name: "Pagamentos, produção", variables: [
+                    Variable(key: "PIX_WEBHOOK_SECRET", value: "sample-webhook-secret", isSecret: true),
+                    Variable(key: "PIX_TIMEOUT", value: "30"),
+                ])] + project.environments.prefix(1)
+                if let folded = project.environments.last { vault.foldedSets.insert(folded.id) }
+                project.addSet()
+                vault.projects[index] = project
+                vault.section = .variables
+                try? await Task.sleep(for: .milliseconds(600))
+                write(window, to: folder.appendingPathComponent("main-sets.png"))
+                vault.projects[index] = before
+                vault.foldedSets = []
+            }
             vault.section = .all
             // The start page, with nothing open.
             let open = vault.selection

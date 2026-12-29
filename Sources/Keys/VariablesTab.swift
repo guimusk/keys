@@ -1,83 +1,124 @@
 import SwiftUI
 
-/// One environment in the project's list: its name and menu (import, export, rename, duplicate,
-/// delete), then its variables, those matching `query` while there's a search.
+/// The title being typed, and whether its set was just made for it.
+struct SetNaming: Equatable {
+    let id: EnvironmentSet.ID
+    var isNew = false
+}
+
+/// One set of variables in the project's list: its title, which a click changes, its menu
+/// (import, export, order, duplicate, delete), then its variables, those matching `query` while
+/// there's a search.
 struct EnvironmentSection: View {
     @Binding var project: Project
     @EnvironmentObject private var vault: Vault
     let environmentID: EnvironmentSet.ID
     var query = ""
-    @State private var renaming = false
-    @State private var newName = ""
+    /// The set whose title is being typed, in any of the project's sections.
+    @Binding var naming: SetNaming?
+    let addVariable: () -> Void
     @State private var confirmingDelete = false
     @State private var notice: String?
-    /// Shown as a `.env` file instead of as rows to edit; the choice is kept for every environment.
+    /// Shown as a `.env` file instead of as rows to edit; the choice is kept for every set.
     @AppStorage(EnvironmentSection.asDotEnvKey) private var asDotEnv = false
     nonisolated static let asDotEnvKey = "variablesAsDotEnv"
 
+    private var searching: Bool { !Search.words(query).isEmpty }
+    /// Searching opens every set it finds something in.
+    private var open: Bool { searching || !vault.foldedSets.contains(environmentID) }
+    private var isNaming: Bool { naming?.id == environmentID }
+
     var body: some View {
         if let environment {
-            let searching = !Search.words(query).isEmpty
-            let visible = environment.variables.filter { $0.matches(query) }
-            let typing = asDotEnv && !searching && draft.wrappedValue?.isChanged == true
+            let visible = environment.variables(matching: query)
+            // An empty set being written as text shows it whichever way the others are seen.
+            let asText = asDotEnv || (environment.variables.isEmpty && draft.wrappedValue != nil)
+            let typing = open && asText && !searching && draft.wrappedValue?.isChanged == true
             VStack(alignment: .leading, spacing: 8) {
                 header(environment, typing: typing)
-                if asDotEnv && (!visible.isEmpty || !searching) {
-                    DotEnvView(variables: visible, dotEnv: environment.dotEnv, draft: draft, canEdit: !searching) { draft in
-                        var result = (added: 0, updated: 0, removed: 0)
-                        update { result = (try? $0.save(draft)) ?? result }
-                        if result != (0, 0, 0) {
-                            show(localized("\(result.added) novas, \(result.updated) atualizadas, \(result.removed) removidas"))
-                        }
-                    } bringIn: { draft in
-                        var result = (added: 0, updated: 0)
-                        update { result = $0.merge(draft.changes) }
-                        show(localized("\(result.added) novas, \(result.updated) atualizadas"))
-                    }
-                } else if !visible.isEmpty {
-                    Card {
-                        VStack(spacing: 0) {
-                            ForEach(visible) { variable in
-                                if variable.id != visible.first?.id { RowDivider() }
-                                if let binding = binding(for: variable.id) {
-                                    VariableRow(variable: binding) { remove(variable.id) }
-                                }
-                            }
-                        }
-                    }
-                } else if !searching {
-                    Text(localized("Nenhuma variável. Adicione uma a uma ou importe um arquivo .env."))
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.muted)
-                        .padding(.vertical, 4)
-                }
-                if !searching && !asDotEnv {
-                    Button {
-                        update { $0.variables.append(Variable()) }
-                    } label: {
-                        Label(localized("Adicionar variável"), systemImage: "plus")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(Theme.muted)
-                    }
-                    .buttonStyle(.plain)
-                }
+                if environment.name.isEmpty && !searching { suggestions }
+                if open { content(environment, visible: visible, asText: asText) }
             }
             // The time limit waits a little rather than lock over what is being typed.
-            .onChange(of: typing, initial: true) { vault.setUnsavedText(typing, for: environmentID) }
+            .onChange(of: typing || isNaming, initial: true) { _, busy in vault.setUnsavedText(busy, for: environmentID) }
             .onDisappear { vault.setUnsavedText(false, for: environmentID) }
-            .alert(localized("Nome do ambiente"), isPresented: $renaming) {
-                TextField("production", text: $newName)
-                Button(localized("Salvar")) {
-                    if !newName.isEmpty { update { $0.name = newName } }
-                }
-                Button(localized("Cancelar"), role: .cancel) {}
-            }
-            .confirmationDialog(localized("Apagar o ambiente \(environment.name)?"), isPresented: $confirmingDelete) {
-                Button(localized("Apagar ambiente"), role: .destructive) {
-                    project.environments.removeAll { $0.id == environmentID }
-                }
+            .confirmationDialog(localized("Apagar o conjunto \(environment.displayName)?"), isPresented: $confirmingDelete) {
+                Button(localized("Apagar conjunto"), role: .destructive, action: delete)
             } message: {
                 Text(localized("As variáveis dele saem do cofre."))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ environment: EnvironmentSet, visible: [Variable], asText: Bool) -> some View {
+        if environment.variables.isEmpty && draft.wrappedValue == nil {
+            if !searching { start }
+        } else if asText && (!visible.isEmpty || !searching) {
+            DotEnvView(variables: visible, dotEnv: environment.dotEnv, draft: draft, canEdit: !searching) { draft in
+                var result = (added: 0, updated: 0, removed: 0)
+                update { result = (try? $0.save(draft)) ?? result }
+                if result != (0, 0, 0) {
+                    show(localized("\(result.added) novas, \(result.updated) atualizadas, \(result.removed) removidas"))
+                }
+            } bringIn: { draft in
+                var result = (added: 0, updated: 0)
+                update { result = $0.merge(draft.changes) }
+                show(localized("\(result.added) novas, \(result.updated) atualizadas"))
+            }
+        } else if !visible.isEmpty {
+            Card {
+                VStack(spacing: 0) {
+                    ForEach(visible) { variable in
+                        if variable.id != visible.first?.id { RowDivider() }
+                        if let binding = binding(for: variable.id) {
+                            VariableRow(variable: binding) { remove(variable.id) }
+                        }
+                    }
+                }
+            }
+        }
+        // Not under the text being edited: a variable added there would leave it out of date.
+        if !searching && !environment.variables.isEmpty && !(asText && draft.wrappedValue != nil) {
+            Button(action: addVariable) {
+                Label(localized("Adicionar variável"), systemImage: "plus")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Theme.muted)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    /// The ways to fill an empty set.
+    private var start: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(localized("Conjunto vazio. Comece de um destes jeitos:"))
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.muted)
+            HStack(spacing: 8) {
+                Button(localized("Adicionar variável"), action: addVariable)
+                Button(localized("Escrever como texto")) { draft.wrappedValue = EnvironmentDraft(base: "", text: "") }
+                Button(localized("Colar um .env"), action: importClipboard)
+                Button(localized("Importar um arquivo…"), action: importFile)
+            }
+            .buttonStyle(PillButtonStyle(prominent: false))
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.paper.opacity(0.035), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline))
+    }
+
+    /// Usual titles for a set that has none, those the project doesn't have yet.
+    private var suggestions: some View {
+        HStack(spacing: 6) {
+            ForEach(EnvironmentSet.suggestedNames.filter { name in !project.environments.contains { $0.name == name } }, id: \.self) { name in
+                Button(name) {
+                    project.renameSet(environmentID, to: name)
+                    if isNaming { naming = nil }
+                }
+                .buttonStyle(PillButtonStyle(prominent: false))
             }
         }
     }
@@ -92,42 +133,62 @@ struct EnvironmentSection: View {
     }
 
     private func header(_ environment: EnvironmentSet, typing: Bool) -> some View {
-        HStack(spacing: 8) {
-            Text(environment.name.isEmpty ? localized("Sem nome") : environment.name)
-                .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+        HStack(spacing: 6) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    if open { vault.foldedSets.insert(environmentID) } else { vault.foldedSets.remove(environmentID) }
+                }
+            } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Theme.muted)
+                    .rotationEffect(.degrees(open ? 90 : 0))
+                    .frame(width: 16, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(searching)
+            .help(open ? localized("Recolher") : localized("Expandir"))
+            .accessibilityLabel(localized("Conjunto \(environment.displayName)"))
+            .accessibilityValue(open ? localized("aberto") : localized("fechado"))
+            if isNaming {
+                SetTitleField(original: environment.name) { title in
+                    // Unless it got another title meanwhile, such as one of the suggestions.
+                    if self.environment?.name == environment.name { project.renameSet(environmentID, to: title) }
+                    if isNaming { naming = nil }
+                } cancel: {
+                    let isNew = naming?.isNew == true
+                    naming = nil
+                    // Given up on before anything went in it: as if it had never been made.
+                    if isNew, let set = self.environment, set.name.isEmpty, set.variables.isEmpty, draft.wrappedValue == nil {
+                        _ = project.removeSet(environmentID)
+                    }
+                }
+            } else {
+                Button { naming = SetNaming(id: environmentID) } label: {
+                    Text(environment.displayName)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(environment.name.isEmpty ? Theme.muted : Theme.paper)
+                        .lineLimit(1)
+                        .frame(minHeight: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(localized("Mudar o título"))
+            }
             Text("\(environment.variables.count)")
                 .font(.system(size: 11).monospacedDigit())
                 .foregroundStyle(Theme.muted)
-            Spacer()
+            Spacer(minLength: 8)
             if let notice {
                 Text(notice)
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.muted)
                     .transition(.opacity)
             }
-            ViewModePicker(asDotEnv: $asDotEnv)
+            if open && !environment.variables.isEmpty { ViewModePicker(asDotEnv: $asDotEnv) }
             Menu {
-                Group {
-                    Button(localized("Importar de um arquivo .env…"), action: importFile)
-                    Button(localized("Colar da área de transferência"), action: importClipboard)
-                }
-                // They would change the variables under the text being typed.
-                .disabled(typing)
-                Divider()
-                Button(localized("Copiar como .env")) {
-                    Clipboard.copy(environment.dotEnv, secret: true)
-                    show(localized("Copiado como .env"))
-                }
-                .disabled(environment.variables.isEmpty)
-                Button(localized("Salvar arquivo .env…"), action: exportFile)
-                    .disabled(environment.variables.isEmpty)
-                Divider()
-                Button(localized("Renomear…")) {
-                    newName = environment.name
-                    renaming = true
-                }
-                Button(localized("Duplicar")) { duplicate(environment) }
-                Button(localized("Apagar…"), role: .destructive) { confirmingDelete = true }
+                actions(environment, typing: typing)
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 11, weight: .medium))
@@ -138,8 +199,51 @@ struct EnvironmentSection: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help(localized("Importar, exportar e organizar o ambiente"))
+            .help(localized("Importar, exportar e organizar o conjunto"))
         }
+        .contentShape(Rectangle())
+        .contextMenu { actions(environment, typing: typing) }
+    }
+
+    @ViewBuilder
+    private func actions(_ environment: EnvironmentSet, typing: Bool) -> some View {
+        Group {
+            Button(localized("Importar de um arquivo .env…"), action: importFile)
+            Button(localized("Colar da área de transferência"), action: importClipboard)
+        }
+        // They would change the variables under the text being typed.
+        .disabled(typing)
+        Divider()
+        Button(localized("Copiar como .env")) {
+            Clipboard.copy(environment.dotEnv, secret: true)
+            show(localized("Copiado como .env"))
+        }
+        .disabled(environment.variables.isEmpty)
+        Button(localized("Salvar arquivo .env…"), action: exportFile)
+            .disabled(environment.variables.isEmpty)
+        Divider()
+        Button(localized("Renomear…")) { naming = SetNaming(id: environmentID) }
+        Button(localized("Duplicar")) {
+            withAnimation(.easeInOut(duration: 0.2)) { _ = project.duplicateSet(environmentID) }
+        }
+        // A search hides some of the sets: the places changed wouldn't be the ones seen.
+        Button(localized("Mover para cima")) { move(by: -1) }
+            .disabled(searching || !project.canMoveSet(environmentID, by: -1))
+        Button(localized("Mover para baixo")) { move(by: 1) }
+            .disabled(searching || !project.canMoveSet(environmentID, by: 1))
+        Divider()
+        Button(localized("Apagar…"), role: .destructive) {
+            // An empty set takes nothing with it, and can be put back.
+            if environment.variables.isEmpty && draft.wrappedValue?.isChanged != true { delete() } else { confirmingDelete = true }
+        }
+    }
+
+    private func move(by step: Int) {
+        withAnimation(.easeInOut(duration: 0.2)) { project.moveSet(environmentID, by: step) }
+    }
+
+    private func delete() {
+        withAnimation(.easeInOut(duration: 0.2)) { vault.deleteSet(environmentID, from: project.id) }
     }
 
     /// Takes a variable out, with a way to put it back for a few seconds.
@@ -154,7 +258,7 @@ struct EnvironmentSection: View {
         }
     }
 
-    /// Changes this environment in place, found by id rather than by position.
+    /// Changes this set in place, found by id rather than by position.
     private func update(_ change: (inout EnvironmentSet) -> Void) {
         guard let index = project.environments.firstIndex(where: { $0.id == environmentID }) else { return }
         change(&project.environments[index])
@@ -174,18 +278,6 @@ struct EnvironmentSection: View {
         )
     }
 
-    private func duplicate(_ environment: EnvironmentSet) {
-        var copy = environment
-        copy.id = UUID()
-        copy.name = localized("\(environment.name) (cópia)")
-        copy.variables = environment.variables.map { variable in
-            var variable = variable
-            variable.id = UUID()
-            return variable
-        }
-        project.environments.append(copy)
-    }
-
     private func merge(_ text: String) {
         let entries = DotEnv.parse(text)
         guard !entries.isEmpty else {
@@ -194,6 +286,7 @@ struct EnvironmentSection: View {
         }
         var result = (added: 0, updated: 0)
         update { result = $0.merge(entries) }
+        vault.foldedSets.remove(environmentID)
         let counts = localized("\(result.added) novas, \(result.updated) atualizadas")
         let invalid = DotEnv.invalidLines(text)
         if invalid.isEmpty {
@@ -226,7 +319,7 @@ struct EnvironmentSection: View {
         guard let environment else { return }
         let projectID = project.id
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = environment.name == "development" ? ".env" : ".env.\(environment.name)"
+        panel.nameFieldStringValue = environment.fileName
         panel.showsHiddenFiles = true
         panel.message = localized("O arquivo fica sem criptografia, como as ferramentas esperam. Não o coloque no Git.")
         if let folder = projectFolder { panel.directoryURL = folder }
@@ -251,6 +344,52 @@ struct EnvironmentSection: View {
             try? await Task.sleep(for: .seconds(seconds))
             withAnimation { if notice == text { notice = nil } }
         }
+    }
+}
+
+/// A set's title being typed where it stands. Return or a click elsewhere keeps it, Escape gives
+/// up, and leaving the page keeps it too.
+private struct SetTitleField: View {
+    let original: String
+    let commit: (String) -> Void
+    let cancel: () -> Void
+    @State private var text: String
+    @State private var finished = false
+    @FocusState private var focused: Bool
+
+    init(original: String, commit: @escaping (String) -> Void, cancel: @escaping () -> Void) {
+        self.original = original
+        self.commit = commit
+        self.cancel = cancel
+        _text = State(initialValue: original)
+    }
+
+    var body: some View {
+        TextField(localized("Título do conjunto"), text: $text)
+            .textFieldStyle(.plain)
+            .font(.system(size: 12.5, weight: .semibold))
+            .padding(.horizontal, 8)
+            .frame(width: 220, height: 24)
+            .background(Theme.paper.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Theme.paper.opacity(0.22)))
+            .focused($focused)
+            .onAppear { focused = true }
+            .onSubmit(finish)
+            .onExitCommand {
+                guard !finished else { return }
+                finished = true
+                cancel()
+            }
+            .onChange(of: focused) { was, isFocused in
+                if was && !isFocused { finish() }
+            }
+            .onDisappear(perform: finish)
+    }
+
+    private func finish() {
+        guard !finished else { return }
+        finished = true
+        commit(text)
     }
 }
 
@@ -283,23 +422,23 @@ struct ViewModePicker: View {
     }
 }
 
-/// An environment as its `.env` file reads: numbered lines, keys, values and the "=" between
+/// A set as its `.env` file reads: numbered lines, keys, values and the "=" between
 /// them in their own colors, as a code editor shows it. Secret values stay masked until asked;
 /// copying takes the real file. The pencil turns it into the file's text to edit, real values and
-/// all; saving makes the environment what the text says. The text being typed is a draft kept
+/// all; saving makes the set what the text says. The text being typed is a draft kept
 /// outside this view, so it opens again as it was left.
 struct DotEnvView: View {
     let variables: [Variable]
-    /// The whole environment as a file, for copying and as the text to edit.
+    /// The whole set as a file, for copying and as the text to edit.
     let dotEnv: String
     /// The text being typed; nil while only reading.
     var draft: Binding<EnvironmentDraft?> = .constant(nil)
-    /// Off while searching: the lines shown are then only some of the environment.
+    /// Off while searching: the lines shown are then only some of the set.
     var canEdit = true
     /// Opens on the text, for the screenshots `--snapshot` takes.
     var startsEditing = false
     let save: (EnvironmentDraft) -> Void
-    /// Adds what the draft changed to an environment that isn't the one it started from.
+    /// Adds what the draft changed to a set that isn't the one it started from.
     var bringIn: (EnvironmentDraft) -> Void = { _ in }
     @State private var revealed = false
     @State private var copied = false
@@ -415,13 +554,15 @@ struct DotEnvView: View {
                 // About as tall as the lines, with room to add a few, up to a screenful.
                 .frame(height: min(max(CGFloat(text.wrappedValue.split(separator: "\n", omittingEmptySubsequences: false).count + 2) * 19, 120), 420))
                 .onChange(of: text.wrappedValue) { problem = nil }
+                // Just opened, and not a draft from before: ready to type.
+                .onAppear { if draft.wrappedValue?.isChanged == false { editorFocused = true } }
             HStack(spacing: 8) {
                 if let problem {
                     Label(message(for: problem), systemImage: "exclamationmark.triangle")
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.color(.amber))
                 } else if draft.wrappedValue?.isChanged == true {
-                    Text(localized("Rascunho ainda não salvo. Só entra no ambiente com Salvar."))
+                    Text(localized("Rascunho ainda não salvo. Só entra no conjunto com Salvar."))
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.muted)
                 } else {
