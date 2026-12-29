@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Keys · o cofre de projetos para Mac, de código aberto</title>
-<meta name="description" content="Contexto, variáveis de ambiente, acessos e senhas de cada projeto, num cofre cifrado no seu Mac que abre com Touch ID. Código aberto, licença MIT.">
+<meta name="description" content="Contexto, variáveis de ambiente, acessos, senhas e chaves SSH de cada projeto, num cofre cifrado no seu Mac que abre com Touch ID. Código aberto, licença MIT.">
 <meta name="theme-color" content="#0D0D0D">
 <link rel="canonical" href="https://keys.serkover.com/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://keys.serkover.com/">
 <meta property="og:title" content="Keys · tudo para retomar um projeto, num cofre só seu">
-<meta property="og:description" content="O cofre do desenvolvedor no Mac: contexto, .env, acessos e senhas de cada projeto, abertos com Touch ID. Código aberto, licença MIT.">
+<meta property="og:description" content="O cofre do desenvolvedor no Mac: contexto, .env, acessos, senhas e chaves SSH de cada projeto, abertos com Touch ID. Código aberto, licença MIT.">
 <meta property="og:locale" content="pt_BR">
 <link rel="icon" href="/icone.svg" type="image/svg+xml">
 <style>
@@ -45,20 +45,20 @@ h3{font-size:19px;letter-spacing:-.01em;line-height:1.25}
 .cap{margin:14px 0 0;font-size:13.5px;color:var(--mute)}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:18px}
 /* A linha de detalhes no pé de cada faixa. */
-.points{list-style:none;margin:clamp(40px,5vw,64px) 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 32px}
+.points{list-style:none;margin:clamp(40px,5vw,64px) 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:32px}
 .points li{border-top:1px solid var(--line);padding-top:16px}
 .points b{display:block;font-weight:600;margin-bottom:4px}
 .points p{margin:0;color:var(--mute);font-size:15px}
 
 /* Topo */
-.top{position:sticky;top:0;z-index:20;background:rgb(13 13 13/.82);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border-bottom:1px solid rgb(250 250 250/.08)}
+.top{--fg:#FAFAFA;--bg:#0D0D0D;position:sticky;top:0;z-index:20;background:rgb(13 13 13/.82);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border-bottom:1px solid rgb(250 250 250/.08)}
 .top .wrap{display:flex;align-items:center;gap:24px;height:60px;padding-inline:max(5vw,16px);max-width:calc(1240px + 10vw)}
 .brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:19px;letter-spacing:-.02em;text-decoration:none}
 .brand svg{width:11px;height:24px}
 .top nav{display:flex;gap:4px;margin-left:auto;overflow-x:auto;scrollbar-width:none}
-.top nav a{flex:none;padding:8px 12px;border-radius:999px;font-size:14px;color:rgb(250 250 250/.66);text-decoration:none}
+.top nav a{flex:none;padding:8px 11px;border-radius:999px;font-size:14px;color:rgb(250 250 250/.66);text-decoration:none}
 .top nav a:hover{color:#FAFAFA;background:rgb(250 250 250/.07)}
-@media(max-width:1100px){.top nav{display:none}.top .btn{margin-left:auto}}
+@media(max-width:1200px){.top nav{display:none}.top .btn{margin-left:auto}}
 
 /* Abertura */
 .hero{padding-top:clamp(56px,8vw,104px);padding-bottom:clamp(48px,7vw,96px);background:radial-gradient(70% 55% at 50% 100%,rgb(250 250 250/.07),transparent 70%),var(--bg)}
@@ -89,8 +89,12 @@ svg.f{width:15px;height:15px;fill:currentColor;flex:none}
 .proj .chev{width:12px;height:12px;color:rgb(250 250 250/.45);rotate:90deg;margin-right:4px}
 .tile{display:grid;place-items:center;width:32px;height:32px;border-radius:9px;background:color-mix(in srgb,var(--t) 16%,#0D0D0D);color:var(--t);flex:none}
 .tile svg{width:15px;height:15px}
+/* A picture of its own: a site's icon or the one picked for a project. */
+.tile.pic,.it .tile.pic{background:var(--t);color:#fff}
+.tile.pic svg{width:46%;height:46%}
+.proj .n{font-size:11.5px;color:rgb(250 250 250/.6);flex:none!important;padding-right:4px}
 .tile.home{color:rgb(250 250 250/.8);background:rgb(250 250 250/.08)}
-.main{display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.main{position:relative;display:flex;flex-direction:column;overflow:hidden;min-width:0}
 .bar{display:flex;align-items:center;height:52px;padding:0 8px 0 20px;flex:none}
 .bar b{font-size:15px;font-weight:600;margin-right:auto}
 .glass{display:flex;padding:1px;border-radius:999px;background:rgb(250 250 250/.07);box-shadow:inset 0 0 0 .5px rgb(250 250 250/.12)}
@@ -116,8 +120,8 @@ button.ib:hover{background:rgb(250 250 250/.12);color:#fff}
 .tools{display:flex;align-items:center;gap:10px;margin:16px 0 18px}
 .chips{display:flex;gap:2px;padding:3px;border-radius:999px;background:rgb(250 250 250/.07);overflow-x:auto;scrollbar-width:none}
 .chip{flex:none;display:flex;gap:6px;align-items:baseline;padding:5px 11px;border:0;border-radius:999px;background:none;font-size:13px;font-weight:500;color:rgb(250 250 250/.8);cursor:pointer}
-.chip small{color:rgb(250 250 250/.45);font-size:11.5px}
-.chip[aria-pressed=true]{background:#FAFAFA;color:#0D0D0D}.chip[aria-pressed=true] small{color:rgb(13 13 13/.5)}
+.chip small{color:rgb(250 250 250/.62);font-size:11.5px}
+.chip[aria-pressed=true]{background:#FAFAFA;color:#0D0D0D}.chip[aria-pressed=true] small{color:rgb(13 13 13/.65)}
 .find{display:flex;align-items:center;gap:6px;margin-left:auto;width:190px;min-width:0;height:30px;padding:0 10px;border-radius:999px;background:rgb(250 250 250/.07);color:rgb(250 250 250/.5)}
 .find input{flex:1;min-width:0;border:0;background:none;outline:0;font-size:16px;color:#FAFAFA;transform:scale(.82);transform-origin:left;width:122%}
 .find input::placeholder{color:rgb(250 250 250/.5)}
@@ -127,19 +131,35 @@ button.ib:hover{background:rgb(250 250 250/.12);color:#fff}
 .tools .add:first-of-type{margin-left:auto}
 .find+.add{margin-left:0}
 .sec{margin:0 0 8px;font-size:13px;font-weight:600}
-.sec small{color:rgb(250 250 250/.45);font-weight:500;margin-left:4px}
+.sec small{color:rgb(250 250 250/.62);font-weight:500;margin-left:4px}
 .list{padding:4px 12px;border-radius:12px;background:rgb(250 250 250/.045);margin-bottom:16px}
 .it{display:flex;align-items:center;gap:12px;padding:9px 0}
 .it+.it,.lnk+.lnk{border-top:1px solid rgb(250 250 250/.07)}
 .it .tile{width:28px;height:28px;border-radius:8px;background:rgb(250 250 250/.08);color:rgb(250 250 250/.8)}
-.it div{flex:1;overflow:hidden}
+.it div,.itb>span:not(.tile){flex:1;overflow:hidden}
+.itb{display:flex;flex:1;align-items:center;gap:12px;margin:-5px 0 -5px -6px;padding:5px 6px;border:0;border-radius:9px;background:none;text-align:left;cursor:pointer}
+.itb:hover,.itb[aria-expanded=true]{background:rgb(250 250 250/.06)}
+.fold{display:flex;align-items:center;gap:7px;min-height:28px;margin:0 0 8px}
+.fold>button:first-child{display:flex;align-items:center;gap:7px;min-height:28px;margin-right:auto;padding:0 8px 0 2px;border:0;border-radius:7px;background:none;font-weight:600;cursor:pointer}
+.fold>button:first-child:hover{background:rgb(250 250 250/.06)}
+.fold small{color:rgb(250 250 250/.62);font-weight:400;font-size:11.5px}
+.fold svg.i{width:14px;height:14px}
+.fold .cv{width:11px;height:11px;stroke-width:2.6;color:rgb(250 250 250/.6)}
+.fold [aria-expanded=true] .cv{rotate:90deg}
+.fold .ib{width:26px;height:26px}
+.fold+.sec,.fold+.env{margin-top:18px}
+.fnone{margin:0 0 16px 18px;font-size:12.5px;color:rgb(250 250 250/.6)}
+.stt{display:inline-flex;align-items:center;gap:4px;flex:none;padding:2px 8px;border-radius:999px;background:rgb(250 250 250/.08);color:rgb(250 250 250/.75);font-size:11px;font-weight:500;white-space:nowrap}
+.stt svg{width:11px;height:11px}
+.fpr{flex:none;font-size:11.5px;color:rgb(250 250 250/.6)}
+
 .it b{display:block;font-weight:600;font-size:14px}
 .it small{display:block;color:rgb(250 250 250/.6);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .it .ib,.lnk .ib,.tools2 .ib{width:26px;height:26px}.it .ib svg,.lnk .ib svg,.tools2 .ib svg{width:14px;height:14px}
 .env{margin-bottom:14px}
 .env header{display:flex;align-items:center;gap:6px;margin-bottom:8px}
 .env header b{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:13px}
-.env header small{color:rgb(250 250 250/.45);font-size:12px;margin-right:auto}
+.env header small{color:rgb(250 250 250/.62);font-size:12px;margin-right:auto}
 .vseg{display:flex;padding:2px;border-radius:999px;background:rgb(250 250 250/.07)}
 .vseg i{display:grid;place-items:center;width:26px;height:20px;border-radius:999px;color:rgb(250 250 250/.6)}
 .vseg i.on{background:rgb(250 250 250/.16);color:#FAFAFA}
@@ -148,12 +168,12 @@ button.ib:hover{background:rgb(250 250 250/.12);color:#fff}
 .code>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .win .code>div{padding-right:84px}
 .tools2{position:absolute;top:6px;right:8px;display:flex;gap:2px}
-.code i{display:inline-block;width:22px;color:rgb(250 250 250/.3);font-style:normal}
-.k1{color:#6cb6ff}.v1{color:#f1b660}.eq{color:rgb(250 250 250/.45)}.dots{color:rgb(250 250 250/.55);letter-spacing:.06em}
+.code i{display:inline-block;width:22px;color:rgb(250 250 250/.52);font-style:normal}
+.k1{color:#6cb6ff}.v1{color:#f1b660}.eq{color:rgb(250 250 250/.55)}.dots{color:rgb(250 250 250/.55);letter-spacing:.06em}
 .lnk{display:flex;align-items:center;gap:12px;padding:9px 0}
 .field{flex:1;min-width:0;padding:6px 9px;border-radius:7px;background:rgb(250 250 250/.06);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}
 .field.mono{flex:1.6;font-size:12.5px}
-.field.none{color:rgb(250 250 250/.4)}
+.field.none{color:rgb(250 250 250/.6)}
 .folder{display:flex;align-items:center;gap:6px;margin-bottom:12px;color:rgb(250 250 250/.6)}
 .folder>svg{width:16px;height:16px;margin-right:2px}
 .folder .field{color:#FAFAFA}
@@ -166,6 +186,17 @@ button.ib:hover{background:rgb(250 250 250/.12);color:#fff}
 .hc{display:flex;flex-direction:column;gap:3px;min-height:100px;padding:14px;border:0;border-radius:14px;background:rgb(250 250 250/.06);color:inherit;font:inherit;text-align:left}
 button.hc{cursor:pointer}button.hc:hover{background:rgb(250 250 250/.09)}
 .hc.wide{grid-column:span 2}
+.hc.big{grid-row:span 2;min-height:200px}
+.hc.sm{min-height:95px}
+.hc.sm .nm{display:flex;align-items:center;gap:8px}
+.hc.sm .tile{width:24px;height:24px;border-radius:7px;margin:0}.hc.sm .tile svg{width:12px;height:12px}.hc.sm .tile.pic svg{width:46%;height:46%}
+.hc.sm b{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hc.sm .meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hc.new{align-items:center;justify-content:center;gap:6px;background:none;border:1px dashed rgb(250 250 250/.2);color:rgb(250 250 250/.6);font-size:12px;font-weight:500}
+.hc.new svg{width:16px;height:16px}
+.bkp{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;margin-top:auto;padding-top:8px;font-size:12px;color:#F2C66D}
+.bkp svg{width:13px;height:13px}
+.bkp button{padding:2px 0;border:0;background:none;color:rgb(250 250 250/.85);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 .hc small{font-size:12px;color:rgb(250 250 250/.6)}
 .hc b{font-size:15px;font-weight:700;line-height:1.25}
 .hc.warn small{color:#F2C66D}
@@ -176,6 +207,38 @@ button.hc{cursor:pointer}button.hc:hover{background:rgb(250 250 250/.09)}
 .hrev{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:12px 14px;border-radius:14px;background:rgb(250 250 250/.06);font-weight:600}
 .hrev span{margin-left:auto;font-weight:400;color:rgb(250 250 250/.6)}
 .hrev svg{width:15px;height:15px}
+/* An access opened to read: floats over the window's right side, and stands alone in its own section. */
+.pan{display:flex;flex-direction:column;padding:16px;border-radius:16px;background:#1c1c1e;color:#FAFAFA;font-size:13px;line-height:1.4;box-shadow:inset 0 0 0 1px rgb(250 250 250/.09)}
+.win .pan{position:absolute;z-index:3;top:10px;right:10px;bottom:10px;width:min(330px,calc(100% - 20px));overflow-y:auto;scrollbar-width:thin;box-shadow:inset 0 0 0 1px rgb(250 250 250/.09),0 20px 50px -10px rgb(0 0 0/.8)}
+.pan[hidden]{display:none}
+.pan.in{animation:side .3s cubic-bezier(.2,.8,.2,1) both}
+@keyframes side{from{opacity:0;translate:24px 0}}
+.pan .x{align-self:flex-end;margin:-6px -6px 0 0}
+.pic1{position:relative;align-self:center;margin:6px 0 12px}
+.pic1 .tile{width:56px;height:56px;border-radius:14px;background:rgb(250 250 250/.08);color:rgb(250 250 250/.85)}.pic1 .tile.pic{background:var(--t);color:#fff}
+.pic1 .tile svg{width:26px;height:26px}
+.rf{position:absolute;right:-12px;bottom:-12px;display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;background:none;cursor:pointer}
+.rf span{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#FAFAFA;color:#0D0D0D;box-shadow:0 0 0 2px #1c1c1e}
+.rf svg{width:13px;height:13px;stroke-width:2}
+.rf.spin svg{animation:turn .8s linear infinite}
+@keyframes turn{to{rotate:360deg}}
+.pan h3{font-size:18px;text-align:center;overflow-wrap:anywhere}
+.pan .ed{margin:3px 0 14px;text-align:center;font-size:12px;color:rgb(250 250 250/.6)}
+.lines{padding:4px;border-radius:12px;background:rgb(250 250 250/.05)}
+.ln{display:flex;align-items:center;gap:12px;width:100%;min-height:40px;padding:0 10px;border:0;border-radius:8px;background:none;text-align:left;cursor:pointer}
+.ln:hover{background:rgb(250 250 250/.06)}
+.ln>span{flex:none;font-size:12px;color:rgb(250 250 250/.65)}
+.ln b{flex:1;font-weight:400;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ln .sh{display:none}.ln:hover .sh,.ln:focus-visible .sh{display:inline}.ln:hover .dots,.ln:focus-visible .dots{display:none}
+.pan h4{display:flex;align-items:center;gap:6px;margin:18px 0 8px;font-size:12.5px;font-weight:600}
+.pan h4 small{margin-right:auto;font-weight:400;font-size:11.5px;color:rgb(250 250 250/.6)}
+.pan h4 .ib{width:28px;height:28px;margin:-6px -4px -6px 0}
+.cods{display:grid;gap:2px;padding:4px;border-radius:12px;background:rgb(250 250 250/.05)}
+.cod{display:flex;align-items:center;gap:4px;padding:0 4px 0 10px;min-height:36px;font-size:12.5px}
+.cod .mono{flex:1}.cod.used .mono{color:rgb(250 250 250/.55);text-decoration:line-through}
+.cod .ib{width:30px;height:30px}.cod .ib svg{width:14px;height:14px}
+.pan .note{margin:14px 0 0;font-size:12.5px;color:rgb(250 250 250/.65)}
+.pfoot{display:flex;justify-content:space-between;margin-top:auto;padding-top:18px}
 /* O cursor da demonstração: a seta do macOS, que anda até cada botão e clica. */
 .pointer{position:absolute;left:0;top:0;z-index:7;width:22px;height:22px;margin:-3px 0 0 -5px;pointer-events:none;opacity:0;transition:translate .8s cubic-bezier(.5,0,.15,1),opacity .3s,scale .12s;filter:drop-shadow(0 1px 1.5px rgb(0 0 0/.55))}
 .pointer svg{position:absolute;inset:0;width:100%;height:100%;fill:#0D0D0D;stroke:#FAFAFA;stroke-width:1.3;stroke-linejoin:round}
@@ -192,40 +255,45 @@ button.hc{cursor:pointer}button.hc:hover{background:rgb(250 250 250/.09)}
 .tourbtn:hover{color:var(--fg);border-color:color-mix(in srgb,var(--fg) 30%,transparent)}
 .tourbtn svg{width:13px;height:13px}
 .tourbtn[hidden]{display:none}
-.lock{position:absolute;inset:0;z-index:5;display:grid;place-content:center;justify-items:center;gap:6px;background:#0D0D0D;text-align:center;transition:opacity .45s,visibility .45s}
-.lock .kmark{width:34px;height:74px;margin-bottom:14px}
-.lock h3{font-size:30px}
-.lock p{margin:0 0 22px;color:rgb(250 250 250/.55)}
-.lock .btn{background:#FAFAFA;color:#0D0D0D;min-height:40px;padding:0 22px 0 18px}
+.lock{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 24px;background:#0D0D0D;text-align:center;transition:opacity .45s,visibility .45s}
+.lock h3{margin-top:32px;font-size:22px;font-weight:700;letter-spacing:-.01em;line-height:1.2}
+.lock p{margin:5px 0 20px;font-size:17px;line-height:1.35;color:#FAFAFA}
 .lock .lights{position:absolute;top:20px;left:18px}
-.lock .btn svg{width:22px;height:22px}
 .lock[hidden]{display:none}
 .lock.out{opacity:0}
-.lock.out .kmark{translate:0 -10px;scale:.9;transition:.38s}
-.kmark.drop{animation:drop .6s cubic-bezier(.3,1.5,.5,1) both}
-@keyframes drop{from{opacity:0;translate:0 -8px;scale:.8}}
-/* O pedido do Touch ID, no desenho do macOS: o ícone do app, o pedido, a digital e os dois botões. */
-.tid{position:absolute;z-index:8;left:50%;top:50%;width:min(290px,calc(100% - 32px));translate:-50% -46%;display:flex;flex-direction:column;align-items:center;gap:6px;padding:22px 18px 16px;border-radius:24px;background:#2a2a2d;border:1px solid rgb(255 255 255/.13);box-shadow:0 0 0 .5px #000,0 30px 70px -10px rgb(0 0 0/.75);text-align:center;color:#fff;opacity:0;visibility:hidden;scale:1.08;transition:opacity .2s,scale .32s cubic-bezier(.2,.9,.3,1.15),translate .32s,visibility .2s}
-.tid.on{opacity:1;visibility:visible;scale:1;translate:-50% -50%}
-.tid.ok{opacity:0;scale:.94;transition:opacity .25s,scale .25s}
-.app-ic{display:grid;place-items:center;width:58px;height:58px;margin-bottom:6px;border-radius:14px;background:#1A1A1A;box-shadow:inset 0 0 0 1px rgb(255 255 255/.12),0 6px 14px -6px #000}
+.wpill{width:220px;min-height:32px;border:0;border-radius:999px;background:rgb(250 250 250/.1);font-size:13px;cursor:pointer}
+.wpill:hover{background:rgb(250 250 250/.16)}
+.app-ic{display:grid;place-items:center;width:58px;height:58px;border-radius:14px;background:#1A1A1A;box-shadow:inset 0 0 0 1px rgb(255 255 255/.12),0 6px 14px -6px #000}
 .app-ic svg{width:13px;height:28px;color:#FAFAFA}
-.tid b{font-size:14px;font-weight:600;line-height:1.3}
-.tid p{margin:0;font-size:13px;line-height:1.35;color:rgb(255 255 255/.62)}
-.fp{position:relative;width:52px;height:52px;margin:12px 0 14px;color:#ff375f}
-.fp[hidden],.pwd[hidden]{display:none}
-.fp svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+/* The app's icon with the Touch ID mark on its corner: the sensor is already waiting, and here the mark is the finger. */
+.lk{position:relative;width:64px;height:64px;transition:scale .38s,translate .38s}
+.lk .app-ic{width:64px;height:64px;border-radius:15px}.lk .app-ic svg{width:15px;height:33px}
+.lk.drop{animation:drop .6s cubic-bezier(.3,1.5,.5,1) both}
+.lock.out .lk{translate:0 -10px;scale:.9}
+@keyframes drop{from{opacity:0;translate:0 -8px;scale:.8}}
+.fp{position:relative;display:block;width:45px;height:45px;padding:0;border:0;border-radius:50%;background:#fff;color:#ff375f;box-shadow:0 1px 3px rgb(0 0 0/.3);cursor:pointer}
+.lk .fp{position:absolute;left:36px;top:31.5px;transition:scale .15s}
+.lock.read .lk .fp{scale:.92}
+.fp:focus-visible{outline-color:#FAFAFA}
+.fp svg{position:absolute;inset:7px;width:31px;height:31px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .fp .base{transition:opacity .25s}
-.fp .ink path{stroke-dasharray:1;stroke-dashoffset:1}
-.tid.read .fp .base{opacity:.28}
-.tid.read .fp .ink path{animation:ink .7s ease-out forwards}
-.tid.read .fp .ink path:nth-child(even){animation-delay:.08s}
+.fp .ink path{stroke-dasharray:1;stroke-dashoffset:1;opacity:0}
+.read .fp .base{opacity:.25}
+.read .fp .ink path{opacity:1;animation:ink .7s ease-out forwards}
+.read .fp .ink path:nth-child(even){animation-delay:.08s}
 @keyframes ink{to{stroke-dashoffset:0}}
+/* The system's own window, which the app only brings up for the password. */
+.tid{position:absolute;z-index:8;left:50%;top:50%;width:min(290px,calc(100% - 32px));translate:-50% -46%;display:flex;flex-direction:column;align-items:center;gap:6px;padding:22px 18px 16px;border-radius:24px;background:#2a2a2d;border:1px solid rgb(255 255 255/.13);box-shadow:0 0 0 .5px #000,0 30px 70px -10px rgb(0 0 0/.75);text-align:center;color:#fff;opacity:0;visibility:hidden;scale:1.08;transition:opacity .2s,scale .32s cubic-bezier(.2,.9,.3,1.15),translate .32s,visibility .2s}
+.tid.on{opacity:1;visibility:visible;scale:1;translate:-50% -50%;transition:opacity .2s,scale .32s cubic-bezier(.2,.9,.3,1.15),translate .32s}
+.tid.ok{opacity:0;scale:.94;transition:opacity .25s,scale .25s}
+.tid .app-ic{margin-bottom:6px}
+.tid b,.sysq b{font-size:14px;font-weight:600;line-height:1.3}
+.tid p,.sysq p{margin:0;font-size:13px;line-height:1.35;color:rgb(255 255 255/.65)}
 .pwd{display:flex;align-items:center;width:100%;height:36px;margin:12px 0 10px;padding:0 12px;border-radius:9px;background:rgb(255 255 255/.08);box-shadow:inset 0 0 0 2px #0a84ff;font-size:18px;letter-spacing:.1em;text-align:left}
 .pwd span::after{content:"";display:inline-block;width:1.5px;height:17px;margin-left:2px;vertical-align:-3px;background:#fff;animation:caret 1s steps(1) infinite}
 @keyframes caret{50%{opacity:0}}
 .tbtns{display:grid;gap:8px;width:100%;margin-top:2px}
-.tbtns button{min-height:34px;border:0;border-radius:999px;background:rgb(255 255 255/.12);font-size:13px;font-weight:500;cursor:pointer}
+.tbtns button{min-height:36px;border:0;border-radius:999px;background:rgb(255 255 255/.12);font-size:13px;font-weight:500;cursor:pointer}
 .tbtns button:hover{background:rgb(255 255 255/.18)}
 .enter{animation:up .5s cubic-bezier(.2,.8,.2,1) both}
 @keyframes up{from{opacity:0;translate:0 10px}}
@@ -244,7 +312,7 @@ button.hc{cursor:pointer}button.hc:hover{background:rgb(250 250 250/.09)}
  .win{animation:rise 1s .35s cubic-bezier(.2,.8,.2,1) both}
  @keyframes rise{from{opacity:0;translate:0 40px;scale:.97}}
  @supports(animation-timeline:view()){
-  .head,.points li,.figs div,.layer,.ask,.split,.imp,.desk,.cases,.gen,.src,.faq details{animation:up linear both;animation-timeline:view();animation-range:entry 0% entry 55%}
+  .head,.points li,.figs div,.layer,.ask,.split,.imp,.desk,.cases,.gen,.src,.faq details,.soon{animation:up linear both;animation-timeline:view();animation-range:entry 0% entry 55%}
   .points li:nth-child(2),.figs div:nth-child(2),.layer:nth-child(2){animation-range:entry 8% entry 63%}
   .points li:nth-child(3),.figs div:nth-child(3),.layer:nth-child(3){animation-range:entry 16% entry 71%}
   .points li:nth-child(4),.figs div:nth-child(4),.layer:nth-child(4){animation-range:entry 24% entry 79%}
@@ -267,6 +335,7 @@ button.hc{cursor:pointer}button.hc:hover{background:rgb(250 250 250/.09)}
  .tools .add:first-of-type,.find+.add{margin-left:auto}
  .subs{margin-left:0}
  .hgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .fpr{display:none}
  .win .code>div{padding-right:0}
  .tools2{position:static;justify-content:flex-end;margin:-4px -6px 2px}
  .lnk{flex-wrap:wrap}.lnk .field.mono{flex-basis:100%;order:3}
@@ -302,7 +371,7 @@ button.hc{cursor:pointer}button.hc:hover{background:rgb(250 250 250/.09)}
 .node[aria-current=true]{background:color-mix(in srgb,var(--fg) 12%,transparent)}
 .node .tile{width:26px;height:26px;border-radius:7px}
 .node small{margin-left:auto;color:var(--mute);font-size:13px}
-.d1{padding-left:34px}.d2{padding-left:58px}
+.node.d1{padding-left:34px}.node.d2{padding-left:58px}
 .detail{padding:clamp(20px,3vw,32px);display:flex;flex-direction:column;gap:14px}
 .crumb{color:var(--mute);font-size:14px}
 .detail h3{font-size:26px}
@@ -312,6 +381,28 @@ button.hc{cursor:pointer}button.hc:hover{background:rgb(250 250 250/.09)}
 .arch ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .arch li{display:flex;align-items:center;gap:10px;font-size:15px}
 .arch li .btn{margin-left:auto}
+
+/* Acessos: the list on the left, the app's own panel on the right */
+.accs{padding:14px;align-self:start}
+.accs .node{min-height:56px}
+.accs .node .tile{width:34px;height:34px;border-radius:9px;background:var(--surf);color:var(--fg)}.accs .node .tile.pic{background:var(--t);color:#fff}
+.accs .node span:not(.tile){display:grid;line-height:1.35}
+.accs .node b{font-weight:500}
+.accs .node small{margin:0}
+.accs .cap{margin:10px 10px 6px}
+.stage{display:grid;place-items:center;padding:clamp(16px,3vw,36px);border-radius:18px;background:radial-gradient(80% 70% at 75% 110%,#3a3a3f,transparent 70%),#131315}
+.stage .pan{width:min(360px,100%);min-height:540px;box-shadow:inset 0 0 0 1px rgb(250 250 250/.09),0 30px 80px -20px rgb(0 0 0/.8)}
+
+/* Chaves SSH: the command, the question the system asks, and what comes of it */
+.kdemo{display:flex;flex-direction:column;border-radius:18px;overflow:hidden;min-height:500px;background:radial-gradient(80% 70% at 75% 110%,#3a3a3f,transparent 70%),#131315;box-shadow:inset 0 0 0 1px var(--line)}
+.kdemo .term{border-radius:0;background:#0a0a0a}
+.kdemo pre{min-height:132px;white-space:pre-wrap;overflow-wrap:anywhere}
+.kdemo .no{color:#f49a86}.kdemo .yes{color:#86dbbc}
+.sysq{display:flex;flex-direction:column;align-items:center;gap:6px;width:min(300px,calc(100% - 32px));margin:auto;padding:20px 18px 16px;border-radius:24px;background:#2a2a2d;box-shadow:inset 0 0 0 1px rgb(255 255 255/.13),0 30px 70px -10px rgb(0 0 0/.75);text-align:center}
+.sysq .fp{margin:10px 0 12px}
+.kout{display:flex;flex-direction:column;align-items:flex-start;gap:10px;margin:auto;padding:24px;width:min(420px,100%)}
+.kout p{margin:0;color:rgb(250 250 250/.7);font-size:15px}
+.kwrap{display:flex;flex:1;padding-block:20px}
 
 /* Variáveis */
 .imp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
@@ -340,7 +431,8 @@ textarea:focus{border-color:var(--fg)}
 .mbar span.fake{opacity:.65}
 .mpanel{position:absolute;top:38px;right:clamp(12px,8%,120px);width:min(360px,calc(100% - 24px));padding:16px;border-radius:16px;background:#171718;border:1px solid rgb(250 250 250/.1);box-shadow:0 30px 80px -20px rgb(0 0 0/.8);color:#FAFAFA;font-size:14px}
 .mpanel h3{display:flex;align-items:center;gap:10px;font-size:20px;margin-bottom:12px}
-.mpanel h3 svg{width:10px;height:22px}
+.mpanel h3 svg.k{width:10px;height:22px}
+.mpanel h3 .ib{margin:-6px -6px -6px auto}
 .mpanel input{width:100%;height:44px;padding:0 14px;border:0;border-radius:10px;background:rgb(250 250 250/.08);font-size:16px;outline:0}
 .mpanel input:focus{box-shadow:inset 0 0 0 1.5px rgb(250 250 250/.5)}
 .mhead{display:flex;align-items:center;gap:10px;margin-bottom:12px}
@@ -400,6 +492,11 @@ input[type=range]{flex:1;accent-color:var(--fg);height:44px}
 .rr div{flex:1}
 .rr b{display:block;font-weight:600;font-size:15px}
 .rr small{color:var(--mute);font-size:13.5px}
+.rr small.hot,.rchips .hot{color:#F2C66D}
+.rchips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.rr.open{flex-wrap:wrap}
+.rr .nw{flex:1 0 100%;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px;border-radius:12px;background:var(--surf)}
+.rr .nw .mono{flex:1 0 100%;overflow-wrap:anywhere;font-size:14.5px}
 .rr .done{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:500}
 .rr .done svg{width:16px;height:16px}
 
@@ -409,12 +506,16 @@ input[type=range]{flex:1;accent-color:var(--fg);height:44px}
 .term header{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid rgb(250 250 250/.08)}
 .term header .lights{height:auto;padding:0;margin-right:auto}
 .term pre{margin:0;padding:18px 20px 22px;font-size:14px;line-height:1.8}
-.term .c{color:rgb(250 250 250/.4)}
+.term .c{color:rgb(250 250 250/.6)}
 .term .btn{background:rgb(250 250 250/.12);color:#FAFAFA}
 .facts{list-style:none;margin:0;padding:0}
 .facts li{display:flex;justify-content:space-between;gap:16px;padding:14px 0;border-top:1px solid var(--line);font-size:15.5px}
 .facts li span{color:var(--mute)}
 .facts li b{font-weight:600;text-align:right}
+
+/* What is still being built, said once and plainly. */
+.soon{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:8px 32px;margin-top:clamp(32px,4vw,48px);padding:clamp(20px,3vw,28px)}
+.soon p{margin:0;color:var(--mute);font-size:15.5px}
 
 /* Dúvidas */
 .faq{max-width:860px}
@@ -432,8 +533,8 @@ footer.band{padding-block:48px}
 .foot a{margin-left:auto}
 
 @media(max-width:900px){
- .head,.hero-top,.ask,.split,.imp,.cases,.gen,.src{grid-template-columns:minmax(0,1fr)}
- .points,.figs{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 24px}
+ .head,.hero-top,.ask,.split,.imp,.cases,.gen,.src,.soon{grid-template-columns:minmax(0,1fr)}
+ .points,.figs{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
  .layers{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
  .layer,.layer:first-child,.layer:last-child{border-radius:18px;margin-left:0}
  .layer::after{display:none}
@@ -457,6 +558,8 @@ footer.band{padding-block:48px}
 		<nav aria-label="Seções">
 			<a href="#retomar">Retomar</a>
 			<a href="#projetos">Projetos</a>
+			<a href="#acessos">Acessos</a>
+			<a href="#chaves">Chaves SSH</a>
 			<a href="#variaveis">Variáveis</a>
 			<a href="#barra">Barra de menus</a>
 			<a href="#seguranca">Segurança</a>
@@ -478,7 +581,7 @@ footer.band{padding-block:48px}
 					<h1>Tudo para retomar um projeto, num cofre só seu.</h1>
 				</div>
 				<div>
-					<p class="lead">Contexto, variáveis de ambiente, acessos e senhas de cada projeto, cifrados no seu Mac e abertos com Touch ID. Sem conta, sem servidor, sem senha mestra.</p>
+					<p class="lead">Contexto, variáveis de ambiente, acessos, senhas e chaves SSH de cada projeto, cifrados no seu Mac e abertos com Touch ID. Sem conta, sem servidor, sem senha mestra.</p>
 					<div class="row">
 						<a class="btn" href="https://github.com/guimusk/keys" target="_blank" rel="noopener">Ver o código no GitHub</a>
 						<a class="btn q" href="#app">Abrir o cofre de exemplo</a>
@@ -486,7 +589,7 @@ footer.band{padding-block:48px}
 				</div>
 			</div>
 
-			<div class="win" id="app" aria-label="Janela do Keys com um cofre de exemplo">
+			<div class="win" id="app" role="group" aria-label="Janela do Keys com um cofre de exemplo">
 				<aside class="side">
 					<div class="tbar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span class="tb" data-ic="sidebar" aria-hidden="true"></span><span class="tb" data-ic="search" aria-hidden="true"></span></div>
 					<div class="rows" id="side-list"></div>
@@ -497,24 +600,24 @@ footer.band{padding-block:48px}
 					</div>
 					<div class="mob" id="mob-list"></div>
 					<div class="body" id="app-body"></div>
+					<div class="pan" id="app-panel" role="group" aria-label="Acesso aberto" hidden></div>
 				</div>
 				<div class="lock" id="lock">
 					<span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-					<svg class="k kmark drop" aria-hidden="true"><use href="#key"/></svg>
-					<h3>Keys</h3>
-					<p>O cofre está trancado.</p>
-					<button class="btn" type="button" id="unlock"></button>
+					<div class="lk drop"><span class="app-ic" aria-hidden="true"><svg class="k"><use href="#key"/></svg></span><button class="fp" type="button" id="unlock" aria-label="Encostar o dedo no Touch ID" title="Encostar o dedo"><svg class="base" viewBox="0 0 24 24"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg><svg class="ink" viewBox="0 0 24 24"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4" pathLength="1"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88" pathLength="1"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02" pathLength="1"/><path d="M2 12a10 10 0 0 1 18-6" pathLength="1"/><path d="M2 16h.01" pathLength="1"/><path d="M21.8 16c.2-2 .131-5.354 0-6" pathLength="1"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2" pathLength="1"/><path d="M8.65 22c.21-.66.45-1.32.57-2" pathLength="1"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2" pathLength="1"/></svg></button></div>
+					<h3>O app Keys está bloqueado</h3>
+					<p>Use o Touch ID ou digite a senha para continuar.</p>
+					<button class="wpill" type="button" id="tid-pass">Usar Senha…</button>
 				</div>
 				<div class="tid" id="tid" role="dialog" aria-modal="false" aria-labelledby="tid-t">
-					<span class="app-ic"><svg class="k" aria-hidden="true"><use href="#key"/></svg></span>
+					<span class="app-ic" aria-hidden="true"><svg class="k"><use href="#key"/></svg></span>
 					<b id="tid-t">“Keys” está tentando destrancar o cofre.</b>
-					<p id="tid-p">Toque no Touch ID ou digite sua senha para permitir.</p>
-					<span class="fp" id="tid-fp" aria-hidden="true"><svg class="base" viewBox="0 0 24 24"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg><svg class="ink" viewBox="0 0 24 24"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4" pathLength="1"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88" pathLength="1"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02" pathLength="1"/><path d="M2 12a10 10 0 0 1 18-6" pathLength="1"/><path d="M2 16h.01" pathLength="1"/><path d="M21.8 16c.2-2 .131-5.354 0-6" pathLength="1"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2" pathLength="1"/><path d="M8.65 22c.21-.66.45-1.32.57-2" pathLength="1"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2" pathLength="1"/></svg></span>
-					<span class="pwd" id="tid-pwd" hidden><span id="tid-dots"></span></span>
-					<span class="tbtns"><button type="button" id="tid-pass">Usar Senha…</button><button type="button" id="tid-cancel">Cancelar</button></span>
+					<p>Digite sua senha para permitir.</p>
+					<span class="pwd" aria-hidden="true"><span id="tid-dots"></span></span>
+					<span class="tbtns"><button type="button" id="tid-cancel">Cancelar</button></span>
 				</div>
 			</div>
-			<div class="capline"><p class="cap">Cofre de exemplo, o mesmo que vem no app para testes, com projetos e valores inventados. Nada sai desta página.</p><button class="tourbtn" type="button" id="tour-btn" hidden></button></div>
+			<div class="capline"><p class="cap">Cofre de exemplo, com projetos e valores inventados. Toque na digital para destrancar e num acesso para abrir. Nada sai desta página.</p><button class="tourbtn" type="button" id="tour-btn" hidden></button></div>
 		</div>
 	</section>
 
@@ -546,20 +649,64 @@ footer.band{padding-block:48px}
 				<p class="lead">Uma empresa e os produtos dela, um produto e os serviços dele, até onde precisar. O que você não mantém mais vai para os arquivados, sem nada apagado.</p>
 			</div>
 			<div class="split">
-				<div class="card tree" id="tree" role="list"></div>
+				<div class="card tree" id="tree" role="group" aria-label="Projetos de exemplo"></div>
 				<div class="card detail" id="tree-detail"></div>
 			</div>
 			<p class="cap">Projetos de exemplo. Toque num projeto e arquive para ver aonde ele vai.</p>
 			<ul class="points">
-				<li><b>Arquivar não apaga</b><p>O projeto sai da lateral, das buscas e da barra de menus, e volta quando quiser.</p></li>
-				<li><b>Leva os subprojetos junto</b><p>Arquivar, trazer de volta ou apagar vale para o que está dentro.</p></li>
-				<li><b>Na ordem que você quiser</b><p>Arraste os projetos na lateral.</p></li>
-				<li><b>Duplicar e mover</b><p>Um acesso vai para outro projeto pelo menu do botão direito.</p></li>
+				<li><b>Arquivar não apaga</b><p>O projeto sai da lateral, das buscas e da barra de menus, leva os subprojetos junto e volta quando quiser.</p></li>
+				<li><b>Pastas para os acessos</b><p>Muitos acessos num projeto só? Junte em pastas e arraste de uma para outra. Apagar a pasta não apaga o que está nela.</p></li>
+				<li><b>Na ordem que você quiser</b><p>Arraste os projetos na lateral. Um acesso pode ser movido ou duplicado em outro projeto.</p></li>
+				<li><b>Com a cara de cada um</b><p>Um símbolo e uma cor, uma imagem sua ou o ícone de um site.</p></li>
 			</ul>
 		</div>
 	</section>
 
-	<!-- 4. Variáveis de ambiente -->
+	<!-- 4. Um acesso aberto -->
+	<section class="band light" id="acessos">
+		<div class="wrap">
+			<div class="head">
+				<h2>Um clique copia. O resto está ali do lado.</h2>
+				<p class="lead">Um acesso abre para ler: usuário, senha, site, notas e os códigos de recuperação que o serviço deu. Para mudar alguma coisa, aí sim, Editar.</p>
+			</div>
+			<div class="split">
+				<div class="card accs"><div id="accs" role="group" aria-label="Acessos de exemplo"></div><p class="cap">Acessos inventados. Escolha um e toque numa linha para copiar.</p></div>
+				<div class="stage"><div class="pan" id="acc-panel" role="group" aria-label="Acesso aberto"></div></div>
+			</div>
+			<ul class="points">
+				<li><b>O ícone vem do próprio site</b><p>Ao preencher o endereço, o Keys pergunta ao site, nunca a um serviço de ícones, e guarda o ícone no cofre. Se o site apontar para outro servidor, o arquivo vem de lá, como num navegador.</p></li>
+				<li><b>O site mudou de cara?</b><p>Clique no ícone para buscar de novo. Se não gostar, dá para desfazer. Nos Ajustes, atualize todos de uma vez.</p></li>
+				<li><b>Códigos de recuperação</b><p>Cole a lista inteira. Cada um fica escondido, é copiado sozinho e pode ser marcado como usado.</p></li>
+				<li><b>Senha à vista só quando quiser</b><p>Ela aparece com o ponteiro em cima da linha. Quem preferir desliga isso nos Ajustes.</p></li>
+			</ul>
+		</div>
+	</section>
+
+	<!-- 5. Chaves e agente SSH -->
+	<section class="band" id="chaves">
+		<div class="wrap">
+			<div class="head">
+				<h2>Sua chave SSH, atrás do Touch ID.</h2>
+				<p class="lead">O Keys pode ser o agente SSH do seu Mac. O ssh e o git pedem a assinatura, você vê qual chave, para onde e qual programa pediu, e aprova com o Touch ID ou a senha do Mac. A chave privada não precisa mais ficar em ~/.ssh.</p>
+			</div>
+			<div class="ask">
+				<div class="qs" id="ks"></div>
+				<div class="kdemo" id="kdemo">
+					<div class="term"><header><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span></header><pre id="kterm"></pre></div>
+					<div class="kwrap" id="kask" aria-live="polite"></div>
+				</div>
+			</div>
+			<p class="cap">Simulação: servidores, chaves e respostas são inventados, e nada é assinado de verdade.</p>
+			<ul class="points">
+				<li><b>A parte privada, separada</b><p>Selada num chaveiro ao lado do cofre, onde mostrar, copiar ou exportar pede Touch ID. Ou criada no Secure Enclave, de onde nunca sai.</p></li>
+				<li><b>SSH, age, PGP e certificados</b><p>Gere chaves SSH e age no projeto, ou importe as que já tem: OpenSSH, PEM, JWK, age, PGP ou certificado. O arquivo importado continua no disco até você apagar.</p></li>
+				<li><b>Regras por chave</b><p>Só servidores, só commits ou os dois. Qualquer host, ou só os da lista. Dá para lembrar a aprovação por alguns minutos, e pedidos iguais em sequência, como num rebase, usam uma só.</p></li>
+				<li><b>Desligado até você ligar</b><p>Em Ajustes › Agente SSH, com um botão que configura o ssh e desfaz. Funciona com o cofre trancado, porque abre só o chaveiro.</p></li>
+			</ul>
+		</div>
+	</section>
+
+	<!-- 6. Variáveis de ambiente -->
 	<section class="band light" id="variaveis">
 		<div class="wrap">
 			<div class="head">
@@ -583,25 +730,25 @@ LOG_LEVEL=warn</textarea>
 			<ul class="points">
 				<li><b>Segredo marcado na entrada</b><p>Nomes com SECRET, TOKEN, PASSWORD, KEY, AUTH, DSN ou DATABASE_URL.</p></li>
 				<li><b>Copiar o conjunto</b><p>Como .env, ou salvo como arquivo ao lado do código.</p></li>
-				<li><b>Arquivo só seu</b><p>O .env exportado nasce legível só pelo seu usuário do Mac.</p></li>
+				<li><b>Arquivo só seu</b><p>Só o seu usuário do Mac lê o .env exportado, mas ele fica sem criptografia. Deixe fora do Git.</p></li>
 				<li><b>Valores fora da busca</b><p>A busca olha nomes, nunca o valor de um segredo.</p></li>
 			</ul>
 		</div>
 	</section>
 
-	<!-- 5. Barra de menus -->
+	<!-- 7. Barra de menus -->
 	<section class="band" id="barra">
 		<div class="wrap">
 			<div class="head">
 				<h2>Sem abrir a janela.</h2>
-				<p class="lead">O Keys mora na barra de menus. Digite um pedaço do que procura, em qualquer projeto, e um clique copia. A cópia de um segredo some da área de transferência em 30 segundos.</p>
+				<p class="lead">O Keys também fica na barra de menus. Digite um pedaço do que procura, em qualquer projeto, e um clique copia. A cópia de um segredo some da área de transferência em 30 segundos.</p>
 			</div>
 			<div class="desk">
 				<div class="mbar"><span class="fake">Wi-Fi</span><button class="kbtn" type="button" id="mb-btn" aria-expanded="true" aria-label="Abrir o Keys na barra de menus"><svg class="k" aria-hidden="true"><use href="#key"/></svg></button><span>Seg 9:41</span></div>
 				<div class="mpanel" id="mpanel">
-					<h3><svg class="k" aria-hidden="true"><use href="#key"/></svg>Keys</h3>
+					<h3><svg class="k" aria-hidden="true"><use href="#key"/></svg>Keys<button class="ib" type="button" id="mb-lock" aria-label="Trancar o cofre" title="Trancar"></button></h3>
 					<div class="mhead" id="mb-head" hidden></div>
-						<input id="mb-q" type="search" value="aurora prod" placeholder="Buscar acesso ou variável" aria-label="Buscar acesso ou variável" autocomplete="off">
+					<input id="mb-q" type="search" value="aurora prod" placeholder="Buscar acesso ou variável" aria-label="Buscar acesso ou variável" autocomplete="off">
 					<div id="mb-res"></div>
 					<div class="mfoot"><span>Abrir o Keys</span><span>Ajustes</span><span>Sair</span></div>
 				</div>
@@ -609,14 +756,14 @@ LOG_LEVEL=warn</textarea>
 			<p class="cap">Busca de exemplo. Tente “cobrancas staging” ou “vercel”, ou apague e toque num projeto.</p>
 			<ul class="points">
 				<li><b>⌘F na janela</b><p>A busca desce no topo da lateral; ↓ e ↑ andam pelos resultados e Esc fecha.</p></li>
-				<li><b>Cópia escondida</b><p>Segredos vão marcados como ocultos, e gerenciadores de área de transferência pulam.</p></li>
+				<li><b>Cópia escondida</b><p>Segredos vão marcados como ocultos, e os gerenciadores de área de transferência que respeitam essa marca pulam.</p></li>
 				<li><b>Um projeto de cada vez</b><p>Ou toque num projeto e busque só nos acessos e variáveis dele.</p></li>
-				<li><b>Fica na barra</b><p>Fechar a janela mantém o Keys na barra de menus.</p></li>
+				<li><b>Ou sem ícone nenhum</b><p>Fechar a janela não fecha o Keys. Se a barra já está cheia, esconda o ícone nos Ajustes: o app continua no Dock.</p></li>
 			</ul>
 		</div>
 	</section>
 
-	<!-- 6. Segurança -->
+	<!-- 8. Segurança -->
 	<section class="band light" id="seguranca">
 		<div class="wrap">
 			<div class="head">
@@ -624,10 +771,10 @@ LOG_LEVEL=warn</textarea>
 				<p class="lead">O cofre é um arquivo cifrado no seu Mac. A chave que abre esse arquivo nasce dentro do chip de segurança do Mac e nunca sai de lá. Usar essa chave pede Touch ID ou a senha do Mac.</p>
 			</div>
 			<div class="layers">
-				<div class="layer"><span class="ico" data-i="finger"></span><b>Touch ID</b><p>Ou a senha do Mac, sem Touch ID ou com a tampa fechada.</p></div>
+				<div class="layer"><span class="ico" data-i="finger"></span><b>Touch ID</b><p>Ou a senha do Mac, que também abre o cofre.</p></div>
 				<div class="layer"><span class="ico" data-i="chip"></span><b>Chave do aparelho</b><p>Criada no Secure Enclave, que nunca a deixa sair. Inútil em outro Mac.</p></div>
 				<div class="layer"><span class="ico" data-i="keyline"></span><b>Chave do cofre</b><p>Aleatória, de 256 bits, guardada no arquivo e selada para a chave do aparelho.</p></div>
-				<div class="layer"><span class="ico" data-i="doc"></span><b>O cofre</b><p>Um arquivo só, cifrado com ChaCha20-Poly1305. Qualquer byte trocado é recusado.</p></div>
+				<div class="layer"><span class="ico" data-i="doc"></span><b>O cofre</b><p>Um arquivo cifrado com ChaCha20-Poly1305: qualquer byte trocado é recusado. As chaves privadas ficam em outro, ao lado, também cifrado.</p></div>
 			</div>
 			<div class="cases">
 				<div class="qs" id="cases"></div>
@@ -635,19 +782,19 @@ LOG_LEVEL=warn</textarea>
 			</div>
 			<div class="figs">
 				<div><b>2 h</b><p>destrancado depois do Touch ID, por padrão. Dá para escolher de 15 minutos a 8 horas.</p></div>
-				<div><b>30 s</b><p>até a cópia de um segredo sumir da área de transferência.</p></div>
-				<div><b>20</b><p>cópias automáticas do cofre, tiradas antes da primeira mudança de cada sessão.</p></div>
+				<div><b>30 s</b><p>até a cópia de um segredo sumir da área de transferência, por padrão.</p></div>
+				<div><b>20</b><p>cópias automáticas, tiradas antes da primeira mudança de cada sessão. Só abrem neste Mac: não substituem o backup exportado.</p></div>
 				<div><b>1.000.000</b><p>rodadas para derivar a chave de um backup exportado a partir da senha dele.</p></div>
 			</div>
 		</div>
 	</section>
 
-	<!-- 7. Senhas -->
+	<!-- 9. Senhas -->
 	<section class="band" id="senhas">
 		<div class="wrap">
 			<div class="head">
 				<h2>Senhas fortes, e um aviso quando não são.</h2>
-				<p class="lead">O gerador deixa de fora letras que se confundem e símbolos que quebram o terminal e o .env. A revisão aponta senhas fracas, repetidas, antigas e vazadas, e abre o acesso ali mesmo para trocar.</p>
+				<p class="lead">O gerador deixa de fora letras que se confundem e os símbolos que mais atrapalham ao colar, como aspas, crase, cifrão e barra invertida. A revisão, no Início, mostra as senhas vazadas, repetidas, fracas e antigas, e leva ao acesso para trocar.</p>
 			</div>
 			<div class="gen">
 				<div class="card gbox">
@@ -655,24 +802,25 @@ LOG_LEVEL=warn</textarea>
 					<div class="len"><label for="pw-len">Tamanho</label><input type="range" id="pw-len" min="8" max="64" value="24"><output id="pw-len-out" for="pw-len">24</output></div>
 					<div class="opts" id="pw-opts"></div>
 					<div class="row"><button class="btn" type="button" id="pw-new">Gerar outra</button></div>
-					<p class="cap" style="margin:0">Gerada aqui no navegador, com o mesmo conjunto de caracteres do app. Sem 0 e O, sem 1, l e I, sem aspas nem barra invertida.</p>
+					<p class="cap" style="margin:0">Gerada aqui no navegador, com o mesmo conjunto de caracteres do app. Sem 0 e O, sem 1, l e I.</p>
 				</div>
 				<div class="card rev">
 					<h3>Revisão de senhas</h3>
-					<p>Acessos de exemplo. Toque em Trocar.</p>
+					<p>Acessos inventados. No app, Trocar senha abre o acesso para editar.</p>
+					<div class="rchips" id="rchips"></div>
 					<div id="rev"></div>
 				</div>
 			</div>
 			<ul class="points">
-				<li><b>Vazadas, sem mandar a senha</b><p>Só os 5 primeiros caracteres do hash vão ao Have I Been Pwned; a comparação é feita no Mac.</p></li>
-				<li><b>Só duas idas à internet</b><p>Essa checagem e o ícone de cada site, pedido ao próprio site. As duas vêm ligadas e podem ser desligadas nos Ajustes.</p></li>
-				<li><b>Códigos de recuperação</b><p>Os de cada serviço ficam guardados no próprio acesso.</p></li>
-				<li><b>Desfazer</b><p>Cada ação diz o que fez, e o que foi apagado pode voltar.</p></li>
+				<li><b>Vazadas, sem mandar a senha</b><p>Só os 5 primeiros caracteres do hash vão ao Have I Been Pwned; a comparação é feita no Mac. Com o cofre aberto, o Keys confere de novo a cada semana.</p></li>
+				<li><b>Só dois motivos para usar a internet</b><p>Essa checagem e os ícones dos sites. As duas vêm ligadas e podem ser desligadas nos Ajustes.</p></li>
+				<li><b>E o seu e-mail?</b><p>Um atalho abre o Have I Been Pwned no navegador, para ver se um endereço seu apareceu em vazamentos.</p></li>
+				<li><b>Apagou sem querer?</b><p>O aviso traz Desfazer por alguns segundos, para acessos, variáveis, chaves, links e pastas. Projetos e ambientes não têm Desfazer: o app pergunta antes.</p></li>
 			</ul>
 		</div>
 	</section>
 
-	<!-- 8. Código aberto -->
+	<!-- 10. Código aberto -->
 	<section class="band light" id="codigo">
 		<div class="wrap">
 			<div class="head">
@@ -682,7 +830,8 @@ LOG_LEVEL=warn</textarea>
 			<div class="src">
 				<div class="term">
 					<header><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><button class="btn sm" type="button" id="cmd-copy">Copiar</button></header>
-<pre id="cmd"><span class="c"># montar o app a partir do código</span>
+<pre id="cmd"><span class="c"># montar o app a partir do código
+# precisa do Xcode 26 ou mais novo (Swift 6.2)</span>
 git clone https://github.com/guimusk/keys.git
 cd keys
 scripts/create-signing-cert.sh
@@ -701,10 +850,14 @@ open build/Keys.app</pre>
 					<div class="row" style="margin-top:24px"><a class="btn" href="https://github.com/guimusk/keys" target="_blank" rel="noopener">Abrir no GitHub</a></div>
 				</div>
 			</div>
+			<div class="card soon">
+				<h3>O que ainda está em construção</h3>
+				<p>Uma conta para sincronizar o cofre entre aparelhos, um cofre na web e um app para iPhone. Nada disso pode ser usado ainda. Hoje o Keys é o app para Mac, sem conta e sem servidor.</p>
+			</div>
 		</div>
 	</section>
 
-	<!-- 9. Dúvidas -->
+	<!-- 11. Dúvidas -->
 	<section class="band" id="duvidas">
 		<div class="wrap">
 			<div class="head"><h2>Dúvidas</h2></div>
