@@ -23,6 +23,7 @@ enum AgentMain {
             FileHandle.standardError.write(Data("keys agent: \(error.localizedDescription)\n".utf8))
             exit(1)
         }
+        AgentSetup.recordBuild(AgentPeer.ownBuild, in: socketURL.deletingLastPathComponent())
         AgentEnvironment.applyPreference()
 
         // Approvals are forgotten when the vault locks and when the screen locks. Anyone can
@@ -156,7 +157,7 @@ enum AgentEnvironment {
         }
     }
 
-    private static func launchctl(_ arguments: [String]) -> String? {
+    static func launchctl(_ arguments: [String]) -> String? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
         process.arguments = arguments

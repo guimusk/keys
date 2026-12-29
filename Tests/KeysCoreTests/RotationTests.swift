@@ -36,6 +36,21 @@ struct RotationTests {
         #expect(removal(.removedWritesOn) == "rolledBack")
     }
 
+    @Test func theWaysInFromBeforeItLeadNowhere() {
+        // Put back by the server, for a device to go on under the keys the phone knows.
+        #expect(removal(.oldPasskeyEnvelope) == "epoch 1 before it, rolledBack after")
+        #expect(removal(.oldPasswordEnvelope) == "cannotOpen")
+        #expect(removal(.oldKitEnvelope) == "cannotOpen")
+    }
+
+    @Test func aSheetIsPutInForceOnce() {
+        // The phone may have kept the first one, however many changes of keys ago it was.
+        #expect(removal(.sheetBeforeLast) == "oldSheet")
+        #expect(removal(.sheetInForce) == "oldSheet")
+        // Which sheets there were takes all the lists to tell.
+        #expect(removal(.listsNotReadFromTheFirst) == "missingVersions")
+    }
+
     @Test func aRefusedOneIsMadeAgainWithTheSheetAlreadyPrinted() {
         #expect(removal(.madeAgainWithTheSameSheet) == "v5, the same kit, epoch 2")
     }

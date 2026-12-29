@@ -330,7 +330,7 @@ func passkeyEnvelope(prfLength: Int = 32, samePRF: Bool = true, otherCredential:
         let prf = Data(repeating: 0, count: prfLength).isEmpty ? Data() : KeyEnvelope.randomBytes(prfLength)
         var envelope = try KeyEnvelope.passkey(prfOutput: prf, credentialID: Data("credential".utf8), prfSalt: KeyEnvelope.randomBytes(32), sealing: vault, accountID: account)
         if otherCredential, case .passkey(_, let salt) = envelope.method { envelope.method = .passkey(credentialID: Data("other".utf8), prfSalt: salt) }
-        let opened = try envelope.open(prfOutput: samePRF ? prf : KeyEnvelope.randomBytes(32), accountID: account, currentEpoch: 1)
+        let opened = try envelope.open(prfOutput: samePRF ? prf : KeyEnvelope.randomBytes(32), accountID: account, list: list([PairedDevice()]))
         return opened.rawRepresentation == vault.rawRepresentation ? "same key" : "other key"
     }
 }

@@ -1,3 +1,4 @@
+import KeysCore
 import Testing
 @testable import Keys
 
@@ -106,6 +107,33 @@ struct AgentTests {
         #expect(allowed.bind(production, session: allowedSession))
         #expect(allowed.login(key, session: allowedSession) != nil)
         #expect(bench.authority.reasons.first?.contains("prod.example.com") == true)
+    }
+
+    @Test func aHostBoundByCertificateIsAskedAboutByItsListedName() throws {
+        let bench = try AgentBench()
+        defer { bench.dispose() }
+        let authority = BenchHost(name: "ca")
+        let staging = BenchHost(name: "staging.example.com")
+        let production = BenchHost(name: "prod.example.com")
+        let key = try bench.addKey("Deploy")
+        bench.limit(key, to: "staging.example.com", certifiedBy: authority)
+        let session = newSession()
+        let connection = try bench.connect()
+        #expect(connection.bind(staging, session: session, certifiedBy: authority))
+        #expect(connection.login(key, session: session) != nil)
+        #expect(bench.authority.reasons.last?.hasPrefix(Prompt.question(Prompt.login("staging.example.com"), key: "Deploy")) == true)
+        // Another host of the same authority isn't the one listed.
+        let otherSession = newSession()
+        let other = try bench.connect()
+        #expect(other.bind(production, session: otherSession, certifiedBy: authority))
+        #expect(other.list() == [])
+        #expect(other.login(key, session: otherSession) == nil)
+        #expect(bench.records.last?.refusal == "hostNotAllowed")
+        #expect(bench.authority.reasons.count == 1)
+        // With a pattern listed, the window names the host the certificate does.
+        bench.limit(key, to: "*.example.com", certifiedBy: authority)
+        #expect(other.login(key, session: otherSession) != nil)
+        #expect(bench.authority.reasons.last?.hasPrefix(Prompt.question(Prompt.login("prod.example.com"), key: "Deploy")) == true)
     }
 
     @Test func aForwardedAgentIsRefusedByDefault() throws {
@@ -298,6 +326,38 @@ struct AgentTests {
         #expect(bench.authority.reasons.count == 4)
     }
 
+    @Test func changingAKeysRulesAsksAgain() throws {
+        let bench = try AgentBench()
+        defer { bench.dispose() }
+        let github = BenchHost(name: "github.com")
+        let key = try bench.addKey("GitHub pessoal", rememberMinutes: 15)
+        func login() throws -> Bool {
+            let session = newSession()
+            let connection = try bench.connect()
+            _ = connection.bind(github, session: session)
+            return connection.login(key, session: session) != nil
+        }
+        #expect(try login())
+        bench.clock.advance(30)
+        #expect(try login())
+        #expect(bench.authority.reasons.count == 1)
+        // 15 minutes were approved; 1 is what the key allows now.
+        bench.changeRules(of: key) { $0.rememberMinutes = 1 }
+        bench.clock.advance(120)
+        #expect(try login())
+        #expect(bench.authority.reasons.count == 2)
+        // "Every time" ends it, though the choice is put back before the next login.
+        bench.changeRules(of: key) { $0.rememberMinutes = 5 }
+        bench.clock.advance(30)
+        #expect(try login())
+        #expect(bench.authority.reasons.count == 3)
+        bench.changeRules(of: key) { $0.rememberMinutes = 0 }
+        bench.changeRules(of: key) { $0.rememberMinutes = 5 }
+        bench.clock.advance(30)
+        #expect(try login())
+        #expect(bench.authority.reasons.count == 4)
+    }
+
     @Test func nothingIsRememberedWithoutNotificationsOrAConfirmedHost() throws {
         let bench = try AgentBench()
         defer { bench.dispose() }
@@ -349,8 +409,101 @@ struct AgentTests {
     }
 }
 
+@Suite("SSH agent record")
+struct AgentRecordTests {
+    @Test func everyRefusalIsSaidInWords() {
+        let codes = AgentRefusal.allCases.map { "\($0)" }
+        let reasons = AgentRefusal.allCases.map(\.text)
+        #expect(Set(reasons).count == codes.count)
+        #expect(Set(reasons).isDisjoint(with: codes))
+        for (code, reason) in zip(codes, reasons) {
+            #expect(logRecord("refused", refusal: code).decisionText == localized("recusado: \(reason)"))
+        }
+        #expect(logRecord("refused").decisionText != "refused")
+    }
+
+    @Test func aSilentSignatureIsToldFromAnApprovedOne() {
+        let codes = ["signed", "signed-remembered", "signed-burst"]
+        let texts = codes.map { logRecord($0).decisionText }
+        #expect(Set(texts).count == 3)
+        #expect(Set(texts).isDisjoint(with: codes))
+    }
+
+    @Test func purposesSayWhereALoginWent() {
+        let host = "github.com"
+        let login = logRecord("signed", purpose: "login", hosts: ["SHA256:abc"])
+        #expect(login.purposeText()?.contains("SHA256:abc") == true)
+        #expect(login.purposeText(naming: ["SHA256:abc": host]) == localized("entrar em \(host)"))
+        let forwarded = logRecord("signed", purpose: "forwarded", hosts: ["SHA256:jump", "SHA256:abc"])
+            .purposeText(naming: ["SHA256:abc": "github.com"])
+        #expect(forwarded?.contains("SHA256:jump") == true && forwarded?.contains("github.com") == true)
+        #expect(logRecord("signed", purpose: "file:git").purposeText() == Prompt.signing("git"))
+        let unconfirmed = logRecord("signed", purpose: "login-unconfirmed").purposeText()
+        #expect(unconfirmed != nil && unconfirmed != "login-unconfirmed")
+    }
+
+    @Test func codesFromANewerVersionAreShownAsTheyAre() {
+        #expect(logRecord("signed-later").decisionText == "signed-later")
+        #expect(logRecord("refused", refusal: "tooLate").decisionText.contains("tooLate"))
+        #expect(logRecord("signed", purpose: "tunnel").purposeText() == "tunnel")
+    }
+
+    @Test func theSampleNeverShowsTheRealLog() throws {
+        let bench = try AgentBench()
+        defer { bench.dispose() }
+        var real = logRecord("signed", purpose: "login")
+        real.key = "Chave de verdade"
+        bench.log.append(real)
+        #expect(AgentLog.Record.recent(20, isSample: false, from: bench.log.url).map(\.key) == ["Chave de verdade"])
+        let shown = AgentLog.Record.recent(20, isSample: true, from: bench.log.url)
+        #expect(!shown.isEmpty && !shown.contains { $0.key == "Chave de verdade" })
+    }
+}
+
 @Suite("SSH agent setup")
 struct AgentSetupTests {
+    @Test func anAgentFromAnotherBuildIsRestarted() {
+        func restarts(_ status: AgentSetup.Status = .on, recorded: String?, own: String? = "new", isRunning: Bool = true) -> Bool {
+            AgentSetup.shouldRestart(status: status, recorded: recorded, own: own, isRunning: isRunning)
+        }
+        #expect(restarts(recorded: "old"))
+        #expect(!restarts(recorded: "new"))
+        // An agent from before builds were recorded answers without one; none is one starting.
+        #expect(restarts(recorded: nil))
+        #expect(!restarts(recorded: nil, isRunning: false))
+        #expect(!restarts(.off, recorded: "old"))
+        #expect(!restarts(.needsApproval, recorded: "old"))
+        #expect(!restarts(.unavailable, recorded: "old"))
+        #expect(!restarts(recorded: "old", own: nil))
+    }
+
+    @Test func theAgentRecordsItsBuildNextToItsSocket() throws {
+        let folder = try temporarySSHFolder()
+        defer { removeFolder(folder) }
+        #expect(AgentSetup.recordedBuild(in: folder) == nil)
+        AgentSetup.recordBuild("one", in: folder)
+        AgentSetup.recordBuild("two", in: folder)
+        #expect(AgentSetup.recordedBuild(in: folder) == "two")
+        AgentSetup.recordBuild(nil, in: folder)
+        #expect(AgentSetup.recordedBuild(in: folder) == nil)
+    }
+
+    @Test(arguments: ["Include keys.conf\nHost work\n    User me\n", "Host work\n    User me\n"])
+    func aKeysConfOfThePersonsOwnIsNeverTouched(config: String) throws {
+        let folder = try temporarySSHFolder()
+        defer { removeFolder(folder) }
+        let setup = SSHConfigSetup(folder: folder)
+        let own = "Host prod\n    HostName 10.0.0.1\n"
+        try write(own, to: setup.confURL)
+        try write(config, to: setup.configURL)
+        #expect(setup.state == .notSet)
+        #expect(!setup.hasConf)
+        #expect(throws: SSHConfigSetup.SetupError.self) { try setup.apply() }
+        try setup.remove()
+        #expect(try text(of: setup.confURL) == own)
+        #expect(try text(of: setup.configURL) == config)
+    }
+
     @Test func pointsSSHAtTheAgentAndTakesItBack() throws {
         let folder = try temporarySSHFolder()
         defer { removeFolder(folder) }

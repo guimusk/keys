@@ -102,14 +102,14 @@ func writeVectors() throws {
 
     let sheet = RecoverySheet(), last = #"{"projects":[{"name":"Loja – produção"},{"name":"Blog"}]}"#
     let held = AccountState(accountID: accountID, vaultKey: vaultKey, secretKey: secretKey, list: s3, vault: v2.head)
-    let removed = try KeyRotation.make(removing: [new.id], from: held, vault: Data(last.utf8), password: password, serverSalt: serverSalt, iterations: iterations, sheet: sheet, device: mac.signer, at: date.addingTimeInterval(120))
+    let removed = try KeyRotation.make(removing: [new.id], from: held, lists: [s1, s2, s3], vault: Data(last.utf8), password: password, serverSalt: serverSalt, iterations: iterations, sheet: sheet, device: mac.signer, at: date.addingTimeInterval(120))
 
     let stolen = try forgedList(DeviceListContents(devices: [record(mac, "Mac de casa")], retiredKeys: removed.held.list.contents.retiredKeys), with: removed.held.vaultKey, accountID: accountID, after: removed.held.list, vault: removed.held.vault, signer: mac.signer)
     let found = try AccountReading.read(lists: [l1, l2, l3, removed.rotation.list, stolen], versions: [v2.link, removed.rotation.blob.link], with: removed.held.vaultKey, accountID: accountID)
     let newest = PairedDevice(), nextSheet = RecoverySheet(), after = #"{"projects":[{"name":"Blog"}]}"#
     let adding = try DeviceList.adding(record(newest, "Mac de volta"), with: sheet.recovery, vaultKey: removed.held.vaultKey, accountID: accountID, after: found.lists[3], vault: found.vault)
     let back = AccountState(accountID: accountID, vaultKey: removed.held.vaultKey, secretKey: sheet.secretKey, list: try adding.open(with: removed.held.vaultKey, accountID: accountID, after: found.lists[3]), vault: found.vault)
-    let around = try KeyRotation.make(removing: [mac.id, other.id], adding: adding, from: back, vault: Data(after.utf8), password: password, serverSalt: serverSalt, iterations: iterations, sheet: nextSheet, device: newest.signer, at: date.addingTimeInterval(180))
+    let around = try KeyRotation.make(removing: [mac.id, other.id], adding: adding, from: back, lists: found.lists + [back.list], vault: Data(after.utf8), password: password, serverSalt: serverSalt, iterations: iterations, sheet: nextSheet, device: newest.signer, at: date.addingTimeInterval(180))
 
     let payload = KeyDelivery.Payload(secretKey: secretKey, vaultKey: vaultKey)
     let loginSecret = try MasterPassword.derive(password, secretKey: secretKey, accountID: accountID, serverSalt: serverSalt, iterations: iterations).loginSecret
@@ -163,18 +163,18 @@ func vectorMismatches() -> [String] {
             try MasterPassword.derive(all.account.password, secretKey: secretKey, accountID: id, serverSalt: all.account.serverSalt, iterations: all.account.iterations).loginSecret == all.account.loginSecret
         }
         check("login proof") { all.account.login.isValid(accountID: id) }
+        let lists = try DeviceList.walk(all.deviceLists.map(\.list), from: nil, with: vaultKey, accountID: id)
         for envelope in all.envelopes {
             check("envelope \(envelope.method)") {
                 let opened = switch envelope.method {
                 case .password: try envelope.open(password: all.account.password, secretKey: secretKey, accountID: id, currentEpoch: 1)
                 case .recoveryKey: try envelope.open(recoveryKey: recovery, accountID: id, currentEpoch: 1)
-                case .passkey: try envelope.open(prfOutput: all.keys.prfOutput, accountID: id, currentEpoch: 1)
+                case .passkey: try envelope.open(prfOutput: all.keys.prfOutput, accountID: id, list: lists[2])
                 }
                 return opened.rawRepresentation == vaultKey.rawRepresentation
             }
         }
 
-        let lists = try DeviceList.walk(all.deviceLists.map(\.list), from: nil, with: vaultKey, accountID: id)
         for (state, item) in zip(lists, all.deviceLists) {
             check("list v\(item.list.version)") { state.contents == item.contents && state.head.hash == item.hash }
         }

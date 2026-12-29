@@ -21,6 +21,11 @@ struct BackupTests {
         #expect(openBackup(sealedWith: "correct horse battery", openedWith: "correct horse battery", after: .newerVersion) == "newerVersion")
     }
 
+    @Test func aFileThatCannotBeReadIsNotTakenForAnotherKindOfFile() {
+        #expect(readingBackup(missing: true) == "not read")
+        #expect(readingBackup(missing: false) == "notABackup")
+    }
+
     @Test func aShortPasswordIsRefused() {
         #expect(openBackup(sealedWith: "curta", openedWith: "curta") == "weakPassword")
     }
@@ -42,6 +47,24 @@ struct BackupTests {
         #expect(result.added == 1)
         #expect(result.updated == 1)
         #expect(result.result == ["Loja@50", "API@30", "Site@1", "Novo@5"])
+    }
+
+    @Test(arguments: [false, true])
+    func mergingLosesNothingFromEitherCopy(reversed: Bool) throws {
+        let result = try mergingTwoCopies(reversed: reversed)
+        // The newer copy names the project; the shared access keeps the password changed last.
+        #expect(result.name == "Loja nova")
+        #expect(result.accesses == ["Here=h", "Painel=newest", "There=t"])
+        #expect(result.variables == ["BOTH=there", "HERE=1", "THERE=1"])
+        #expect(result.others == ["env development", "env staging", "folder Prod", "key Deploy", "link Docs"])
+        #expect(result.repeatUpdates == 0)
+    }
+
+    @Test(arguments: [false, true])
+    func aVariableMadeOnBothMacsKeepsTheNewerValueInTheFile(reversed: Bool) {
+        // Loaders take the last one.
+        #expect(mergingAVariableMadeTwice("old", "new", reversed: reversed) == ["old", "new"])
+        #expect(mergingAVariableMadeTwice("same", "same", reversed: reversed) == ["same"])
     }
 
     @Test func theSuggestedNameCarriesTheDate() {

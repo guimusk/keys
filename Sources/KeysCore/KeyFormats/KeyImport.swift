@@ -69,7 +69,7 @@ public struct ImportedKey: Sendable {
         if PEMKey.matchesPublic(text) {
             return sshPublic(try PEMKey.readPublic(text), comment: "", format: .pem)
         }
-        if text.contains("-----BEGIN CERTIFICATE-----") {
+        if hasCertificate(text) {
             return try certificate(text)
         }
         if AgeKey.matchesSecret(text) {
@@ -96,6 +96,24 @@ public struct ImportedKey: Sendable {
     /// Whether `text` is an OpenSSH key file that needs a passphrase, to ask before reading it.
     public static func needsPassphrase(_ text: String) -> Bool {
         OpenSSHKeyFile.matches(text) && ((try? OpenSSHKeyFile.isEncrypted(text)) ?? false)
+    }
+
+    /// How many private keys `text` has, in any of the formats. `read` takes only one, so with
+    /// more than one the others would be left behind.
+    public static func privateKeyCount(in text: String) -> Int {
+        let lines = text.split(whereSeparator: \.isNewline).filter { line in
+            let line = line.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("-----BEGIN ") {
+                return line.hasSuffix("PRIVATE KEY-----") || line == "-----BEGIN \(PGPKeyInfo.secretLabel)-----"
+            }
+            return line.uppercased().hasPrefix("AGE-SECRET-KEY-")
+        }
+        return lines.count + JWK.privateKeyCount(in: text)
+    }
+
+    /// Whether `text` has an X.509 certificate, which isn't kept when it comes along with a key.
+    public static func hasCertificate(_ text: String) -> Bool {
+        text.contains("-----BEGIN CERTIFICATE-----")
     }
 
     // MARK: Making keys

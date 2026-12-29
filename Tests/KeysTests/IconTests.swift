@@ -44,6 +44,7 @@ struct SiteIconTests {
         ("HTTPS://Vercel.COM.", "vercel.com"), ("http://vercel.com/a", "vercel.com"), ("  vercel.com/login ", "vercel.com"),
         ("https://vercel.com\\@evil.com/", "vercel.com"), ("https://painel.site.com:8443/x", "painel.site.com:8443"),
         ("https://café.com.br", "xn--caf-dma.com.br"), ("https://vercel.com:443", "vercel.com"),
+        ("painel.site.com/login?next=https://painel.site.com/x", "painel.site.com"), ("vercel.com/?u=http://a.com", "vercel.com"),
     ])
     func onlyTheSiteIsKeptFromAnAddress(address: String, name: String) {
         #expect(siteName(address) == name)
@@ -54,6 +55,7 @@ struct SiteIconTests {
         "https://localhost", "https://localhost:3000", "https://mac.local", "https://router.lan", "https://api.internal", "https://x.home.arpa",
         "https://127.0.0.1", "https://127.1", "https://2130706433", "https://0x7f.0.0.0x1", "https://192.168.0.1", "https://8.8.8.8", "https://[::1]",
         "https://site.com:22", "http://site.com:8080", "https://a..com", "https:///x", "javascript:alert(1)",
+        "192.168.0.1/?u=https://a.com", "ana@site.com/?u=https://a.com",
     ])
     func whatIsNotASiteOnTheInternetIsNeverAsked(address: String) {
         #expect(siteName(address) == nil)
@@ -382,7 +384,55 @@ struct VaultIconTests {
         #expect(vault.iconRefresh == .idle)
     }
 
-    // MARK: A project's
+    // MARK: Asked for in an icon's popover
+
+    @Test func anAccessTakesTheIconAskedForInItsPopover() async throws {
+        let vault = Vault.holding([Credential(title: "x", url: "https://a.com/login"), Credential(title: "y")], sites: .plain(["a.com"]))
+        let id = vault.projects[0].credentials[0].id
+        try await vault.downloadIcon(ofAccess: id, from: #require(SiteIcon.site(of: "a.com")))
+        #expect(vault.iconSites == ["a.com", "-"])
+        #expect(!vault.projectsStayUnstamped)
+        #expect(vault.loadingIcons.isEmpty)
+    }
+
+    @Test func anAccessKeepsItsLookWithoutAnAnswer() async throws {
+        let vault = Vault.holding([Credential(title: "x", url: "https://a.com")], sites: FakeSites(["https://a.com/": FakeSites.offline]))
+        let old = vault.projects
+        await #expect(throws: SiteIcon.Failure.unreachable("a.com")) {
+            try await vault.downloadIcon(ofAccess: old[0].credentials[0].id, from: #require(SiteIcon.site(of: "a.com")))
+        }
+        #expect(vault.projects == old)
+        #expect(vault.loadingIcons.isEmpty)
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: ["locked", "cancelled", "symbol", "image", "address"])
+    func anAccessesIconThatArrivesLateChangesNothing(after: String) async throws {
+        let sites = FakeSites.plain(["a.com"], holding: true)
+        let vault = Vault.holding([Credential(title: "x", url: "https://a.com")], sites: sites)
+        let id = vault.projects[0].credentials[0].id
+        let site = try #require(SiteIcon.site(of: "a.com"))
+        let download = Task { try await vault.downloadIcon(ofAccess: id, from: site) }
+        while !sites.isHolding { await Task.yield() }
+        #expect(vault.loadingIcons == [id])
+        switch after {
+        case "locked": vault.forgetIcons()
+        case "cancelled": vault.stopIcon(of: id)
+        case "symbol": vault.projects[0].credentials[0].symbol = "star"
+        case "image": vault.projects[0].credentials[0].image = icon()
+        default: vault.projects[0].credentials[0].url = "https://b.com"
+        }
+        let dropped = after == "locked" || after == "cancelled"
+        #expect(vault.loadingIcons.isEmpty == dropped)
+        let chosen = vault.projects
+        let ended = Task { await download.result }
+        while !vault.loadingIcons.isEmpty { sites.release(); await Task.yield() }
+        for _ in 0..<200 { sites.release(); try await Task.sleep(for: .milliseconds(2)) }
+        switch await ended.value {
+        case .success: #expect(!dropped)
+        case .failure(let error): #expect(dropped && error is CancellationError)
+        }
+        #expect(vault.projects == chosen)
+    }
 
     @Test func aProjectTakesTheIconOfTheSiteTyped() async throws {
         let vault = Vault.holding([], sites: .plain(["a.com"]))

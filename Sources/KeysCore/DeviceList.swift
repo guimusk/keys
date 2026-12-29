@@ -157,7 +157,8 @@ public struct DeviceListContents: Codable, Equatable, Sendable {
 /// `open`, one at a time, under the key it holds), so where it ends up is always a list sealed under its own key: as long as that key is the current
 /// one, someone holding only an earlier key (a removed device) can't make it stop at a list of its
 /// own. A key that came from the newest kit is always the current one, and so is one a password
-/// envelope opened with the newest secret key: both change with it (`KeyRotation`).
+/// envelope opened with the newest secret key: both change with it (`KeyRotation`). What a passkey
+/// gives never changes, so its envelope opens only for a device that already holds a list.
 public struct DeviceList: Codable, Equatable, Sendable {
     public static let format = CloudFormat(.devices)
     /// The most a list may name and weigh sealed: far more than anyone needs, far below what would

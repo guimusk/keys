@@ -35,11 +35,13 @@ struct VaultLossTests {
         vault.lock()
         #expect(vault.hasUnsavedEdits)
         #expect(!vault.prepareToQuit())
+        #expect(vault.saveStatus == .failed)
 
         try mac.setWritable(true)
         #expect(vault.prepareToQuit())
         #expect(!vault.hasUnsavedEdits)
         #expect(vault.problem == nil)
+        #expect(vault.saveStatus == .saved)
         let again = mac.launch()
         await again.unlock()
         #expect(again.projects.count == 1)

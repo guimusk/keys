@@ -133,6 +133,9 @@ actor AgentService {
         let approval: AgentApproval
         let until: Date
         let at: Moment
+        /// The keyring's MAC as it was approved. Every write changes it, so a rule changed since
+        /// (a shorter time, "every time", even one changed back) asks again.
+        let keyring: Data
     }
 
     private struct Burst {
@@ -203,7 +206,7 @@ actor AgentService {
             record.fingerprint = key.fingerprint
             let rules = entry.agentRules
             let ask = try AgentPolicy.check(data, flags: flags, key: key, rules: rules, on: connection)
-            let place = describe(ask, rules: rules, client: client)
+            let place = describe(ask, rules: rules, connection: connection, client: client)
             record.purpose = place.purpose
             record.hosts = place.hosts
             let reason = localized("\(place.text) com a chave \(PromptText.clean(entry.name)), a pedido de \(client.displayName)")
@@ -226,7 +229,7 @@ actor AgentService {
 
             var decision = "signed"
             var approval: AgentApproval?
-            if remembers, let rememberKey, let kept = takeRemembered(rememberKey) {
+            if remembers, let rememberKey, let kept = takeRemembered(rememberKey, keyring: file.mac) {
                 approval = kept
                 decision = "signed-remembered"
             } else if shares, let burst = takeBurst(requestKey) {
@@ -257,7 +260,7 @@ actor AgentService {
                 if remembers, let rememberKey, await authority.canNotify(), era == eraAsked {
                     let at = now()
                     remembered[rememberKey] = Remembered(
-                        approval: fresh, until: at.date.addingTimeInterval(TimeInterval(rules.rememberMinutes * 60)), at: at
+                        approval: fresh, until: at.date.addingTimeInterval(TimeInterval(rules.rememberMinutes * 60)), at: at, keyring: file.mac
                     )
                 }
             }
@@ -326,12 +329,12 @@ actor AgentService {
         return max(wall, up)
     }
 
-    private func takeRemembered(_ key: RememberKey) -> AgentApproval? {
+    private func takeRemembered(_ key: RememberKey, keyring: Data) -> AgentApproval? {
         guard let kept = remembered[key] else { return nil }
         let now = now()
         // A Mac that slept since forgets: the wall clock moved further than the uptime did.
         let slept = abs(now.date.timeIntervalSince(kept.at.date) - (now.uptime - kept.at.uptime)) > 5
-        guard now.date < kept.until, now.date >= kept.at.date, !slept else {
+        guard now.date < kept.until, now.date >= kept.at.date, !slept, kept.keyring == keyring else {
             remembered[key] = nil
             return nil
         }
@@ -376,18 +379,18 @@ actor AgentService {
         let hosts: [String]
     }
 
-    private func describe(_ ask: AgentPolicy.Ask, rules: AgentKeyRules, client: AgentClient) -> Place {
+    private func describe(_ ask: AgentPolicy.Ask, rules: AgentKeyRules, connection: AgentConnection, client: AgentClient) -> Place {
         switch ask.purpose {
         case .fileSignature(let namespace):
             return Place(text: localized("assinar para \(namespace)"), purpose: "file:\(namespace)", user: nil, hosts: [])
         case .login(let login):
             switch ask.destination {
             case .host(let host)?:
-                let name = hostName(host, rules: rules, client: client)
+                let name = hostName(host, rules: rules, connection: connection, client: client)
                 return Place(text: localized("entrar em \(name) como \(login.user)"), purpose: "login", user: login.user, hosts: [host.fingerprint])
             case .forwarded(let through, let host)?:
-                let names = through.map { hostName($0, rules: rules, client: client) }.joined(separator: ", ")
-                let name = hostName(host, rules: rules, client: client)
+                let names = through.map { hostName($0, rules: rules, connection: connection, client: client) }.joined(separator: ", ")
+                let name = hostName(host, rules: rules, connection: connection, client: client)
                 return Place(
                     text: localized("agente encaminhado através de \(names): entrar em \(name) como \(login.user)"),
                     purpose: "forwarded", user: login.user, hosts: (through + [host]).map(\.fingerprint)
@@ -398,9 +401,9 @@ actor AgentService {
         }
     }
 
-    private func hostName(_ host: SSHPublicKey, rules: AgentKeyRules, client: AgentClient) -> String {
+    private func hostName(_ host: SSHPublicKey, rules: AgentKeyRules, connection: AgentConnection, client: AgentClient) -> String {
         // The rules' own name first: known_hosts can be written by any program of the user's.
-        if let listed = rules.host(with: host) { return PromptText.clean(listed.name) }
+        if let listed = connection.host(host, in: rules) { return PromptText.clean(listed.name) }
         if let known = KnownHosts.names(for: host, in: source.knownHosts(), hints: client.hints).first { return PromptText.clean(known) }
         return localized("host desconhecido (\(host.fingerprint))")
     }

@@ -12,11 +12,27 @@ enum PasswordReview {
 
         var label: String {
             switch self {
-            case .breached(let times): localized("Apareceu em \(times) vazamentos")
+            case .breached(1): localized("Apareceu 1 vez em vazamentos")
+            case .breached(let times): localized("Apareceu \(times.formatted(.number.locale(Interface.locale))) vezes em vazamentos")
             case .reused: localized("Repetida em outro acesso")
             case .weak: localized("Senha fraca")
             case .old: localized("Sem troca há mais de 2 anos")
             }
+        }
+
+        private var rank: Int {
+            switch self {
+            case .breached: 0
+            case .reused: 1
+            case .weak: 2
+            case .old: 3
+            }
+        }
+
+        /// Among breached passwords, the one seen the most is tried first by attackers.
+        static func < (a: Concern, b: Concern) -> Bool {
+            if case .breached(let times) = a, case .breached(let others) = b { return times > others }
+            return a.rank < b.rank
         }
     }
 
@@ -62,6 +78,14 @@ enum PasswordReview {
             }
         }
         return findings.sorted { ($0.concerns.first ?? .old, $0.credential.displayTitle) < ($1.concerns.first ?? .old, $1.credential.displayTitle) }
+    }
+
+    /// Whether a password in use was never checked for breaches, with the checks on (no network, or
+    /// the check is still to come): without a finding, that isn't the same as all in order.
+    static func awaitsBreachCheck(_ projects: [Project], breaches: Bool = Preferences.checkBreaches) -> Bool {
+        breaches && projects.contains { project in
+            !project.isArchived && project.credentials.contains { !$0.password.isEmpty && $0.breachCheckedAt == nil }
+        }
     }
 
     static func counts(_ findings: [Finding]) -> Counts {

@@ -62,13 +62,16 @@ public struct PGPKeyInfo: Equatable, Sendable {
     // MARK: Armor
 
     static func dearmor(_ text: String) throws -> Data {
+        // Empty lines are kept, since one ends the headers, and a CRLF counts as one line break.
+        let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        // With both blocks in the text, the private one is read: it has the public part too.
+        let label = lines.contains("-----BEGIN \(secretLabel)-----") ? secretLabel : publicLabel
         var inside = false
         var inHeaders = false
         var base64 = ""
-        for rawLine in text.components(separatedBy: .newlines) {
-            let line = rawLine.trimmingCharacters(in: .whitespaces)
+        for line in lines {
             if !inside {
-                if line == "-----BEGIN \(secretLabel)-----" || line == "-----BEGIN \(publicLabel)-----" {
+                if line == "-----BEGIN \(label)-----" {
                     inside = true
                     inHeaders = true
                 }

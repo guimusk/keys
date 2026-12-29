@@ -2,7 +2,8 @@ import CryptoKit
 import Foundation
 
 /// JSON Web Keys (RFC 7517, 7518, 8037) for the kinds of key SSH also uses: Ed25519, ECDSA on
-/// P-256/384/521, and RSA. A key set is read by its first key.
+/// P-256/384/521, and RSA. A key set is read by its first private key or,
+/// without one, its first key.
 public enum JWK {
     /// Whether `text` looks like a JWK or a key set.
     public static func matches(_ text: String) -> Bool {
@@ -15,7 +16,7 @@ public enum JWK {
         guard let json = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { throw KeyFormatError.malformed }
         var object = json
         if let keys = json["keys"] as? [[String: Any]] {
-            guard let first = keys.first else { throw KeyFormatError.malformed }
+            guard let first = keys.first(where: { $0["d"] != nil }) ?? keys.first else { throw KeyFormatError.malformed }
             object = first
         }
         func member(_ name: String) throws -> Data? {
@@ -63,6 +64,12 @@ public enum JWK {
         default:
             throw KeyFormatError.unsupported("JWK")
         }
+    }
+
+    /// How many private keys `text` has, when it is a JWK or a key set.
+    static func privateKeyCount(in text: String) -> Int {
+        guard matches(text), let json = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { return 0 }
+        return (json["keys"] as? [[String: Any]] ?? [json]).filter { $0["d"] != nil }.count
     }
 
     /// The members that make up the public key, as JWK writes them.

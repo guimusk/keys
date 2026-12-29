@@ -3,22 +3,24 @@ import Foundation
 /// An OpenSSH host certificate (PROTOCOL.certkeys), as a server using `HostCertificate` presents
 /// its host key: the host's own key, signed by a certificate authority. The agent checks a
 /// session-bind with the host's key and lets a key's rules name the authority instead of each
-/// host. Validity dates and principals are `ssh`'s to check: it already did, against
-/// `known_hosts`, before it sent the bind.
+/// host, for the hosts the certificate names. Validity dates are `ssh`'s to check: it already
+/// did, against `known_hosts`, before it sent the bind.
 public struct HostCertificate: Equatable, Sendable {
     public let key: SSHPublicKey
     public let authority: SSHPublicKey
+    /// The names the certificate is good for, as the authority wrote them (a pattern, at times).
+    public let principals: [String]
 
     static let suffix = "-cert-v01@openssh.com"
     static let hostType: UInt32 = 2
 
     /// A host key blob as `ssh` sends it: a plain key, or a host certificate whose authority's
     /// signature is checked.
-    public static func hostKey(blob: Data) throws -> (key: SSHPublicKey, authority: SSHPublicKey?) {
+    public static func hostKey(blob: Data) throws -> (key: SSHPublicKey, authority: SSHPublicKey?, principals: [String]) {
         var reader = WireReader(blob)
-        guard try reader.text().hasSuffix(suffix) else { return (try SSHPublicKey(blob: blob), nil) }
+        guard try reader.text().hasSuffix(suffix) else { return (try SSHPublicKey(blob: blob), nil, []) }
         let certificate = try HostCertificate(blob: blob)
-        return (certificate.key, certificate.authority)
+        return (certificate.key, certificate.authority, certificate.principals)
     }
 
     public init(blob: Data) throws {
@@ -45,7 +47,10 @@ public struct HostCertificate: Equatable, Sendable {
         _ = try reader.take(8) // serial
         guard try reader.uint32() == Self.hostType else { throw KeyFormatError.malformed }
         _ = try reader.string() // key id
-        _ = try reader.string() // principals
+        var list = WireReader(try reader.string())
+        var names: [String] = []
+        while !list.isAtEnd { names.append(String(decoding: try list.string(), as: UTF8.self)) }
+        principals = names
         _ = try reader.take(16) // valid after, valid before
         _ = try reader.string() // critical options
         _ = try reader.string() // extensions

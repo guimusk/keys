@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { type Context, holdAccount, parse, Refusal, requireSession, type Session } from "../app.js";
+import { type Context, holdAccount, parse, Refusal, requireSession, type Session, signedIn } from "../app.js";
 import { bytes, type Db } from "../db.js";
 import { canonicalBase64, sha256 } from "../crypto.js";
 import { type Blob, blobSchema, type ChainHead, type DeviceList, deviceListSchema, deviceListSignedBytes, MiB, type RecoveryKit, type VaultLink, vaultLinkSignedBytes } from "../formats.js";
@@ -86,7 +86,7 @@ export async function chainRoutes(app: FastifyInstance, ctx: Context): Promise<v
   });
 
   for (const chain of [vaultChain, listChain]) {
-    app.post(chain.path, { bodyLimit: chain.bodyLimit }, async (request) => {
+    app.post(chain.path, { bodyLimit: chain.bodyLimit, preParsing: signedIn }, async (request) => {
       const session = requireSession(request);
       const item = parse(z.object({ [chain.field]: chain.schema }), request.body)[chain.field]!;
       return ctx.db.transaction(async (db) => {
@@ -122,8 +122,8 @@ export async function readLists(db: Db, accountID: string, { after, limit }: z.i
  * list's epoch for the vault; and be signed by the device whose session sends it with the key it
  * proved at sign-in. A list may be signed by the account's recovery kit instead (a new device,
  * signed in, getting itself trusted). It keeps the epoch and the kit, or, as a rotation's own and
- * only there (`rotating`), has the next epoch and another kit, which the kit can't sign. (A
- * rotation may bring a list before its own: `adding`.)
+ * only there (`rotating`), has the next epoch and a kit never used before, which the kit can't sign.
+ * (A rotation may bring a list before its own: `adding`.)
  */
 export async function append(db: Db, ctx: Context, session: Session, chain: Chain, item: Blob | DeviceList, part?: "adding" | "rotating"): Promise<ChainHead> {
   const rotating = part === "rotating";
@@ -141,7 +141,7 @@ export async function append(db: Db, ctx: Context, session: Session, chain: Chai
   if (kit && link.kit) {
     if (link.epoch !== head.epoch + (rotating ? 1 : 0)) throw new Refusal(400, "wrongEpoch");
     const kept = link.kit.kitID.toLowerCase() === kit.kitID.toLowerCase() && link.kit.signingKey === kit.signingKey;
-    if (!(rotating ? !byKit && link.kit.signingKey !== kit.signingKey : kept)) throw new Refusal(400, "wrongKit");
+    if (!(rotating ? !byKit && !(await kitKeys(db, session.accountID)).includes(link.kit.signingKey) : kept)) throw new Refusal(400, "wrongKit");
   }
   const hash = sha256(link.signedBytes), stored = chain.stored(item as never, session);
   const row = {
@@ -189,6 +189,19 @@ export async function headOf(db: Db, table: Table, accountID: string): Promise<C
 export async function kitOf(db: Db, accountID: string): Promise<RecoveryKit | undefined> {
   const [row] = await db.query<{ body: string }>("SELECT body FROM device_lists WHERE account_id = $1 ORDER BY version DESC LIMIT 1", [accountID]);
   return row && (JSON.parse(row.body) as DeviceList).kit;
+}
+
+/**
+ * The signing key of every recovery kit the account ever had: a device removed may know any of them.
+ * One list of each epoch says it, since the kit changes with the keys and only then.
+ */
+async function kitKeys(db: Db, accountID: string): Promise<string[]> {
+  const rows = await db.query<{ key: string }>(
+    `SELECT body::json -> 'kit' ->> 'signingKey' AS key FROM device_lists
+     JOIN (SELECT min(version) AS version FROM device_lists WHERE account_id = $1 GROUP BY key_epoch) firsts USING (version) WHERE account_id = $1`,
+    [accountID],
+  );
+  return rows.map((row) => row.key);
 }
 
 /**

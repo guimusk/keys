@@ -77,6 +77,9 @@ the receipts, or from there being none.
   or whoever found an old kit, may know the old one. It opens nothing that comes after and signs
   nothing that counts. In turn, the kit in hand opens the newest key or none, so a server can't
   hand someone recovering the account as it was before the last change of key.
+- **A sheet is in force once.** The app that changes the keys refuses one that any earlier list
+  named, and so does the server. Put in force again, it would give back a removed device the
+  recovery key and the secret key it knew.
 - **The list names the kit in the clear** (an id and a public key), so the server can take what it
   signs. That tells the server only that a kit exists.
 - **A list says who added each device, and when, once**: whoever signs it in. Nobody can say later
@@ -139,6 +142,11 @@ all:
   is left in by an oversight.
 - A new vault key is taken in no other way.
 - A browser is sent the vault key alone, never the account secret key.
+- **A passkey is no way in for a new device.** The password and the kit open the newest key or none,
+  because the secret key and the recovery key change with it. What a passkey gives never changes, so
+  its envelope from before the removal still opens, and a new device holds nothing to tell it by: a
+  server on the removed device's side could start it on that device's branch. So a passkey opens the
+  vault only on a device that already holds the account's lists.
 - **A device that hasn't read the removal still trusts the device removed.** A server on that
   device's side could keep it there, going on with what the device writes. The honest devices then
   part from it for good, and the receipts give that away.

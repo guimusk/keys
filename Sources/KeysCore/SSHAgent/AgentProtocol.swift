@@ -102,6 +102,8 @@ public struct SessionBind: Equatable, Sendable {
     public let hostKey: SSHPublicKey
     /// The certificate authority that signed `hostKey`, when the host presented a certificate.
     public let authority: SSHPublicKey?
+    /// The names that certificate is good for; none for a plain key.
+    public let principals: [String]
     /// The host key as sent: the plain key, or the certificate.
     let hostKeyBlob: Data
     public let sessionID: Data
@@ -111,6 +113,7 @@ public struct SessionBind: Equatable, Sendable {
     public init(hostKey: SSHPublicKey, sessionID: Data, signature: Data, isForwarding: Bool) {
         self.hostKey = hostKey
         authority = nil
+        principals = []
         hostKeyBlob = hostKey.blob
         self.sessionID = sessionID
         self.signature = signature
@@ -119,7 +122,7 @@ public struct SessionBind: Equatable, Sendable {
 
     /// A bind whose host key is sent as `hostKeyBlob`: a plain key or a host certificate.
     public init(hostKeyBlob: Data, sessionID: Data, signature: Data, isForwarding: Bool) throws {
-        (hostKey, authority) = try HostCertificate.hostKey(blob: hostKeyBlob)
+        (hostKey, authority, principals) = try HostCertificate.hostKey(blob: hostKeyBlob)
         self.hostKeyBlob = hostKeyBlob
         self.sessionID = sessionID
         self.signature = signature

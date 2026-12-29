@@ -12,7 +12,7 @@ func kitWordForARemoval() -> String {
         let held = AccountState(accountID: account, vaultKey: key, secretKey: AccountSecretKey(), list: try list.open(with: key, accountID: account, after: nil), vault: .start)
         func remove() throws -> (rotation: KeyRotation, sheet: RecoverySheet) {
             let sheet = RecoverySheet()
-            let made = try KeyRotation.make(removing: [phone.id], from: held, vault: vaultSaying("v1"), password: "açaí com granola", serverSalt: accountSalt, iterations: MasterPassword.iterationRange.lowerBound, sheet: sheet, device: mac.signer)
+            let made = try KeyRotation.make(removing: [phone.id], from: held, lists: [held.list], vault: vaultSaying("v1"), password: "açaí com granola", serverSalt: accountSalt, iterations: MasterPassword.iterationRange.lowerBound, sheet: sheet, device: mac.signer)
             return (made.rotation, sheet)
         }
         let this = try remove(), another = try remove()

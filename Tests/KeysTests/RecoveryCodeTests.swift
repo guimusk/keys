@@ -25,6 +25,13 @@ struct RecoveryCodeTests {
         #expect(RecoveryCode.parse("12345678\n87654321") == ["12345678", "87654321"])
     }
 
+    @Test func aCodeWithASpaceInsideStaysWhole() {
+        #expect(RecoveryCode.parse("1. 1234 5678\n2. 1234 9012\n3. 8765 4321") == ["1234 5678", "1234 9012", "8765 4321"])
+        #expect(RecoveryCode.parse("1234 5678") == ["1234 5678"])
+        // In two columns.
+        #expect(RecoveryCode.parse("1. 1234 5678    6. 1111 2222") == ["1234 5678", "1111 2222"])
+    }
+
     @Test func nothingToReadIsNoCodes() {
         #expect(RecoveryCode.parse("  \n\n ").isEmpty)
     }

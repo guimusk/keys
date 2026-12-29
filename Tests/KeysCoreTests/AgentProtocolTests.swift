@@ -237,8 +237,10 @@ private func signRequest(key: Data, data: Data, flags: UInt32 = 0) -> Data {
     @Test func theUserNameIsPlain() throws {
         let key = try SSHPrivateKey.generate(.ed25519).publicKey
         let session = sessionID()
-        _ = try SignPurpose.classify(loginData(session: session, key: key, user: "first.last+ci@corp-1_x"), for: key)
-        for user in ["", "git\n\n\n\nroot", "admin\u{202E}tset", String(repeating: "a", count: 65), "café"] {
+        for user in ["first.last+ci@corp-1_x", "CORP\\ana", "root%web01", "deploy:web"] {
+            _ = try SignPurpose.classify(loginData(session: session, key: key, user: user), for: key)
+        }
+        for user in ["", "a b", "a\u{7F}", "git\n\n\n\nroot", "admin\u{202E}tset", String(repeating: "a", count: 65), "café"] {
             #expect(throws: AgentRefusal.unrecognizedData) { try SignPurpose.classify(loginData(session: session, key: key, user: user), for: key) }
         }
     }
@@ -274,9 +276,9 @@ private func signRequest(key: Data, data: Data, flags: UInt32 = 0) -> Data {
         let bind = try SessionBind(hostKeyBlob: certificate, sessionID: session, signature: plain.signature, isForwarding: false)
         #expect(bind.isValid && bind.hostKey == host.publicKey && bind.authority == authority)
         guard case .sessionBind(let read) = try AgentRequest.parse(Data(bind.message)) else { Issue.record("not read"); return }
-        #expect(read == bind)
+        #expect(read == bind && read.principals == ["git.example.com"])
 
-        // A rule naming the authority lets the key log in to the hosts it certified.
+        // A rule naming the authority lets the key log in to the hosts it certified for it.
         var connection = AgentConnection()
         let bound = connection.bind(bind)
         #expect(bound)
@@ -284,6 +286,18 @@ private func signRequest(key: Data, data: Data, flags: UInt32 = 0) -> Data {
         let byAuthority = AgentKeyRules(hosts: [AllowedHost(name: "*.example.com", hostKeys: [authority.blob])])
         #expect(AgentPolicy.lists(byAuthority, on: connection))
         _ = try AgentPolicy.check(loginData(session: session, key: key, hostKey: host.publicKey), flags: 0, key: key, rules: byAuthority, on: connection)
+        #expect(connection.host(host.publicKey, in: byAuthority)?.name == "git.example.com")
+        for name in ["git.example.com", "Git.Example.com:2222", "[git.example.com]:22"] {
+            let listed = AgentKeyRules(hosts: [AllowedHost(name: name, hostKeys: [authority.blob])])
+            #expect(AgentPolicy.lists(listed, on: connection), "\(name)")
+            #expect(connection.host(host.publicKey, in: listed)?.name == name)
+        }
+        // Another host of the same authority, though its key is the one listed.
+        let another = AgentKeyRules(hosts: [AllowedHost(name: "staging.example.com", hostKeys: [authority.blob])])
+        #expect(!AgentPolicy.lists(another, on: connection))
+        #expect(throws: AgentRefusal.hostNotAllowed) {
+            try AgentPolicy.check(loginData(session: session, key: key), flags: 0, key: key, rules: another, on: connection)
+        }
         let elsewhere = AgentKeyRules(hosts: [AllowedHost(name: "github.com", hostKeys: [Host().publicKey.blob])])
         #expect(throws: AgentRefusal.hostNotAllowed) {
             try AgentPolicy.check(loginData(session: session, key: key), flags: 0, key: key, rules: elsewhere, on: connection)
@@ -346,6 +360,24 @@ private func signRequest(key: Data, data: Data, flags: UInt32 = 0) -> Data {
         // Port 22 has no plain entry; the authority for *.example.com certifies it.
         #expect(KnownHosts.keys(for: "git.example.com", in: text) == [github])
         #expect(KnownHosts.keys(for: "elsewhere.org", in: text).isEmpty)
+    }
+
+    @Test func namesFingerprintsWrittenInTheClear() {
+        let text = """
+        \(hashed("hidden.example.com")) \(github.line())
+        *.wild,github.com \(github.line())
+        @cert-authority *.example.com,git.example.com \(other.line())
+        """
+        #expect(KnownHosts.names(forFingerprints: [github.fingerprint, other.fingerprint], in: text) == [github.fingerprint: "github.com"])
+        #expect(KnownHosts.names(forFingerprints: [], in: text).isEmpty)
+    }
+
+    @Test func aCertificateCoversTheHostsItNames() {
+        #expect(KnownHosts.certificate(for: "*.corp.example", covers: "git.corp.example:2222"))
+        #expect(KnownHosts.certificate(for: "GIT.corp.example", covers: "*.corp.example"))
+        #expect(!KnownHosts.certificate(for: "prod.corp.example", covers: "git.corp.example"))
+        #expect(!KnownHosts.certificate(for: "", covers: "*"))
+        #expect(!KnownHosts.certificate(for: String(repeating: "a", count: 300), covers: "*"))
     }
 
     @Test func hashedNamesNeedAHintThatHashesToThem() {

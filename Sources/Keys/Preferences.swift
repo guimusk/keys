@@ -71,6 +71,15 @@ enum Preferences {
         ])
     }
 
+    /// Turns off macOS's curly quotes, long dashes and automatic full stops in the text editors: a
+    /// value typed in a .env has to stay as typed. Set before the first editor exists, and set
+    /// rather than registered, so it wins over the Mac's own keyboard settings.
+    static func keepTextAsTyped() {
+        for key in ["NSAutomaticQuoteSubstitutionEnabled", "NSAutomaticDashSubstitutionEnabled", "NSAutomaticPeriodSubstitutionEnabled"] {
+            UserDefaults.standard.set(false, forKey: key)
+        }
+    }
+
     /// Minutes a Touch ID unlock lasts: after that the vault locks and asks again.
     static var unlockMinutes: Int { UserDefaults.standard.integer(forKey: unlockMinutesKey) }
     /// Minutes without using the Mac before the vault locks itself sooner; 0 never does.

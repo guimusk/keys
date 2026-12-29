@@ -40,7 +40,13 @@ struct ArchiveTests {
     }
 
     @Test func deletingForGoodTakesTheSubprojectsAlong() {
-        #expect(remainingAfterDeletingForGood("Loja") == ["API", "Grupo", "Site"])
-        #expect(remainingAfterDeletingForGood("Grupo") == ["Site"])
+        #expect(remainingAfterDeletingForGood("Loja") == ["API<Grupo", "Grupo<-", "Site<-"])
+        #expect(remainingAfterDeletingForGood("Grupo") == ["Site<-"])
+    }
+
+    @Test func deletingForGoodKeepsASubprojectInUse() {
+        // Loja stays with Checkout, which is archived inside it, and both leave the group.
+        #expect(remainingAfterDeletingForGood("Grupo", inUse: ["Loja"]) == ["Checkout<Loja", "Loja<-", "Site<-"])
+        #expect(remainingAfterDeletingForGood("Loja", inUse: ["Checkout"]) == ["API<Grupo", "Checkout<Grupo", "Grupo<-", "Site<-"])
     }
 }

@@ -39,7 +39,7 @@ struct LockScreen: View {
     private let features: [(symbol: String, title: String, text: String)] = [
         ("text.page", localized("O contexto de cada projeto"), localized("Como rodar, como publicar, onde está cada coisa e por que foi feito assim, para retomar meses depois.")),
         ("curlybraces", localized("Variáveis e acessos juntos"), localized("Os .env de cada ambiente, os painéis, os bancos e as chaves de API, a um clique de copiar.")),
-        ("lock.laptopcomputer", localized("Só neste Mac"), localized("A chave fica no Secure Enclave e só abre com Touch ID ou a senha do Mac. Nada vai para a internet.")),
+        ("lock.laptopcomputer", localized("Só neste Mac"), localized("A chave fica no Secure Enclave e só abre com Touch ID ou a senha do Mac. Suas senhas nunca saem dele: só a busca por vazamentos e os ícones dos sites usam a internet, e dá para desligar os dois.")),
     ]
 
     var body: some View {

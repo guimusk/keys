@@ -243,6 +243,52 @@ struct PEMAndJWKTests {
         #expect(try ImportedKey.read(sec1).fingerprint == ImportedKey.read(pkcs8).fingerprint)
     }
 
+    @Test(arguments: [("prime256v1", "ECDSA P-256"), ("secp384r1", "ECDSA P-384"), ("secp521r1", "ECDSA P-521")])
+    func aCompressedPublicPointOpens(curve: String, algorithm: String) throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let path = folder.appendingPathComponent("key.pem").path
+        _ = try run(openssl, ["ecparam", "-name", curve, "-genkey", "-noout", "-out", path])
+        let original = try ImportedKey.read(try String(contentsOfFile: path, encoding: .utf8))
+        #expect(original.algorithm == algorithm)
+
+        let privatePEM = try run(openssl, ["ec", "-in", path, "-conv_form", "compressed"])
+        let publicPEM = try run(openssl, ["ec", "-in", path, "-pubout", "-conv_form", "compressed"])
+        let privateKey = try ImportedKey.read(privatePEM)
+        #expect(privateKey.hasPrivateKey)
+        #expect(privateKey.fingerprint == original.fingerprint)
+        #expect(try ImportedKey.read(publicPEM).fingerprint == original.fingerprint)
+    }
+
+    @Test func aCompressedPointOfAnotherKeyIsRefused() throws {
+        let key = try SSHPrivateKey.generate(.ecdsaP256)
+        func sec1(_ point: Data) -> String {
+            let compressed = Data([point.last! & 1 == 0 ? 2 : 3]) + point.dropFirst().prefix(32)
+            let body = DER.sequence([DER.integer(1), DER.octetString(key.scalar), DER.explicit(0, DER.objectIdentifier(OID.p256)), DER.explicit(1, DER.bitString(compressed))])
+            return PEMBlock(label: "EC PRIVATE KEY", headers: [], body: body).armored()
+        }
+        #expect(try ImportedKey.read(sec1(key.publicKey.point)).fingerprint == key.publicKey.fingerprint)
+        let other = try SSHPrivateKey.generate(.ecdsaP256).publicKey.point
+        #expect(throws: KeyFormatError.mismatchedPair) { try ImportedKey.read(sec1(other)) }
+    }
+
+    /// The way out the app suggests for a password-protected Ed25519 PEM, which the tools that
+    /// come with macOS don't open.
+    @Test(.enabled(if: FileManager.default.isExecutableFile(atPath: "/opt/homebrew/bin/openssl")))
+    func anEncryptedEd25519PEMConvertedAsAdvisedOpens() throws {
+        let homebrewOpenSSL = "/opt/homebrew/bin/openssl"
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let path = folder.appendingPathComponent("key.pem").path
+        let converted = folder.appendingPathComponent("nova.pem").path
+        _ = try run(homebrewOpenSSL, ["genpkey", "-algorithm", "ed25519", "-aes-256-cbc", "-pass", "pass:a passphrase", "-out", path])
+        #expect(throws: KeyFormatError.unsupported("encrypted PEM")) { try ImportedKey.read(try String(contentsOfFile: path, encoding: .utf8)) }
+        _ = try run(homebrewOpenSSL, ["pkcs8", "-in", path, "-out", converted, "-passin", "pass:a passphrase"])
+        let key = try ImportedKey.read(try String(contentsOfFile: converted, encoding: .utf8))
+        #expect(key.algorithm == "Ed25519")
+        #expect(key.hasPrivateKey)
+    }
+
     @Test func encryptedPEMIsRefusedWithAName() {
         let text = "-----BEGIN ENCRYPTED PRIVATE KEY-----\nAAAA\n-----END ENCRYPTED PRIVATE KEY-----\n"
         #expect(throws: KeyFormatError.unsupported("encrypted PEM")) { try ImportedKey.read(text) }
@@ -302,6 +348,68 @@ struct PEMAndJWKTests {
     }
 }
 
+@Suite("Key formats: several keys in one text")
+struct SeveralKeysTests {
+    private func jwk(_ algorithm: SSHAlgorithm) throws -> (privateText: String, publicText: String) {
+        let key = try SSHPrivateKey.generate(algorithm)
+        return (JWK.writePrivate(key), JWK.writePublic(key.publicKey))
+    }
+
+    @Test(arguments: [AgeKey.Variant.postQuantum, .x25519])
+    func ageIdentitiesAreCounted(variant: AgeKey.Variant) throws {
+        func file() throws -> String {
+            try KeySecret(kind: .age, sealedForm: try ImportedKey.generateAge(variant).secret!).export(.age, comment: "")
+        }
+        let one = try file()
+        #expect(ImportedKey.privateKeyCount(in: one) == 1)
+        #expect(try ImportedKey.privateKeyCount(in: one + file()) == 2)
+        #expect(try ImportedKey.privateKeyCount(in: ImportedKey.generateAge(variant).publicText) == 0)
+    }
+
+    @Test func sshAndPEMKeysAreCounted() throws {
+        let one = try SSHPrivateKey.generate(.ed25519)
+        let other = try SSHPrivateKey.generate(.ecdsaP256)
+        let openSSH = try OpenSSHKeyFile.write(one, comment: "one")
+        #expect(ImportedKey.privateKeyCount(in: openSSH) == 1)
+        #expect(try ImportedKey.privateKeyCount(in: openSSH + OpenSSHKeyFile.write(other, comment: "other")) == 2)
+        #expect(ImportedKey.privateKeyCount(in: PEMKey.writePrivate(one) + PEMKey.writePrivate(other)) == 2)
+        #expect(ImportedKey.privateKeyCount(in: openSSH + PEMKey.writePrivate(other)) == 2)
+        #expect(ImportedKey.privateKeyCount(in: PEMKey.writePublic(one.publicKey) + PEMKey.writePrivate(one)) == 1)
+        #expect(ImportedKey.privateKeyCount(in: one.publicKey.line(comment: "one")) == 0)
+    }
+
+    /// What comes along with a single key: its curve's parameters, or its certificate.
+    @Test func whatIsNotAPrivateKeyIsNotCounted() throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let withParameters = try run(openssl, ["ecparam", "-name", "prime256v1", "-genkey"])
+        #expect(withParameters.contains("BEGIN EC PARAMETERS"))
+        #expect(ImportedKey.privateKeyCount(in: withParameters) == 1)
+        #expect(!ImportedKey.hasCertificate(withParameters))
+
+        let keyPath = folder.appendingPathComponent("k.pem").path
+        let certificate = try run(openssl, ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", keyPath, "-subj", "/CN=keys.test", "-days", "2"])
+        let both = certificate + (try String(contentsOfFile: keyPath, encoding: .utf8))
+        #expect(ImportedKey.privateKeyCount(in: both) == 1)
+        #expect(ImportedKey.hasCertificate(both))
+        #expect(try ImportedKey.read(both).hasPrivateKey)
+    }
+
+    @Test func aKeySetIsCountedAndReadByItsPrivateKey() throws {
+        let one = try jwk(.ed25519)
+        let other = try jwk(.ecdsaP256)
+        #expect(ImportedKey.privateKeyCount(in: one.privateText) == 1)
+        #expect(ImportedKey.privateKeyCount(in: one.publicText) == 0)
+        #expect(ImportedKey.privateKeyCount(in: #"{"keys":[\#(one.privateText),\#(other.privateText)]}"#) == 2)
+
+        let mixed = #"{"keys":[\#(one.publicText),\#(other.privateText)]}"#
+        #expect(ImportedKey.privateKeyCount(in: mixed) == 1)
+        let key = try ImportedKey.read(mixed)
+        #expect(key.hasPrivateKey)
+        #expect(try key.fingerprint == ImportedKey.read(other.privateText).fingerprint)
+    }
+}
+
 @Suite("Key formats: age, PGP and certificates")
 struct OtherKeyTests {
     @Test(arguments: [AgeKey.Variant.postQuantum, .x25519])
@@ -353,6 +461,22 @@ struct OtherKeyTests {
         #expect(!publicKey.hasPrivateKey)
         #expect(publicKey.fingerprint == key.fingerprint)
         #expect(!key.publicText.contains(String(decoding: Data(repeating: 0x22, count: 4).base64EncodedData(), as: UTF8.self)))
+
+        // The same block as older tools write it: with headers, and with Windows line endings.
+        let begin = "-----BEGIN \(PGPKeyInfo.secretLabel)-----\n"
+        let withHeaders = armored.replacingOccurrences(of: begin, with: begin + "Version: GnuPG v2\nComment: made on Windows\n")
+        for text in [withHeaders, withHeaders.replacingOccurrences(of: "\n", with: "\r\n")] {
+            let read = try ImportedKey.read(text)
+            #expect(read.fingerprint == key.fingerprint)
+            #expect(read.hasPrivateKey)
+        }
+
+        // The public block first, then the private one: the private key isn't left behind.
+        let both = key.publicText + "\n" + armored
+        #expect(ImportedKey.privateKeyCount(in: both) == 1)
+        #expect(ImportedKey.privateKeyCount(in: key.publicText) == 0)
+        #expect(try ImportedKey.read(both).hasPrivateKey)
+        #expect(try ImportedKey.read(both).fingerprint == key.fingerprint)
     }
 
     @Test func aCertificateIsPublicOnly() throws {

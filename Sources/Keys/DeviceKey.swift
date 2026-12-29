@@ -47,7 +47,7 @@ struct DeviceKey {
     private let keychain: Keychain
     private let items: KeychainItems
     let enclave: KeyEnclave
-    private let isDefaultFolder: Bool
+    let isDefaultFolder: Bool
     let role: Role
 
     /// The keys of the vault in `directory`. The Keychain and the Secure Enclave have no default

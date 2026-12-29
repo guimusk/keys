@@ -13,8 +13,9 @@ struct IconPictureSection: View {
     /// Gets the icon of the site typed here (see `Vault.downloadIcon(ofProject:from:)`). Without it,
     /// there is only a button for `sites`.
     var getTyped: ((SiteIcon.Site) async throws -> Void)?
+    /// Gets the icon of one of `sites`, from that button (see `Vault.downloadIcon(ofAccess:from:)`).
+    var getFromSite: ((SiteIcon.Site) async throws -> Void)?
     let set: (IconImage?) -> Void
-    @EnvironmentObject private var vault: Vault
     @State private var asking: SiteIcon.Site?
     @State private var problem: String?
     @State private var targeted = false
@@ -158,11 +159,7 @@ struct IconPictureSection: View {
         Task {
             defer { asking = nil }
             do {
-                if let getTyped {
-                    try await getTyped(site)
-                } else {
-                    set(try await SiteIcon.icon(of: site, using: vault.iconFetcher))
-                }
+                try await (getTyped ?? getFromSite)?(site)
             } catch is CancellationError {
                 // The vault locked, or another choice took its place.
             } catch {

@@ -160,7 +160,7 @@
 "Variáveis e acessos juntos" = "Variables and accesses together";
 "Os .env de cada ambiente, os painéis, os bancos e as chaves de API, a um clique de copiar." = "Each environment's .env, the dashboards, databases and API keys, one click away from your clipboard.";
 "Só neste Mac" = "Only on this Mac";
-"A chave fica no Secure Enclave e só abre com Touch ID ou a senha do Mac. Nada vai para a internet." = "The key lives in the Secure Enclave and only opens with Touch ID or the Mac's password. Nothing goes to the internet.";
+"A chave fica no Secure Enclave e só abre com Touch ID ou a senha do Mac. Suas senhas nunca saem dele: só a busca por vazamentos e os ícones dos sites usam a internet, e dá para desligar os dois." = "The key lives in the Secure Enclave and only opens with Touch ID or the Mac's password. Your passwords never leave the Mac: only the breach check and the sites' icons use the internet, and you can turn both off.";
 "O cofre não abre aqui" = "The vault doesn't open here";
 "Crie um ambiente, como development ou production, para guardar as variáveis dele." = "Create an environment, such as development or production, to keep its variables.";
 "Ajustes do Keys" = "Keys Settings";
@@ -213,7 +213,7 @@
 "Exportar…" = "Export…";
 "Importar backup" = "Import backup";
 "Abrindo o backup…" = "Opening the backup…";
-"Os projetos do backup entram no cofre. Um projeto que já existe fica com a versão alterada por último; nada é apagado." = "The backup's projects come into the vault. A project that's already here keeps whichever version was changed last; nothing is deleted.";
+"Os projetos do backup entram no cofre. Num projeto que já existe, o que só um dos dois tem fica, e cada acesso e cada chave fica na versão mais nova. O resto, como o valor das variáveis, vem da cópia do projeto alterada por último. Nada é apagado; o que você apagou só aqui volta, se estiver no backup." = "The backup's projects come into the vault. In a project that's already here, what only one of the two has stays, and each access and key keeps its newest version. The rest, such as the variables' values, comes from the copy of the project changed last. Nothing is deleted; what you deleted only here comes back, if it's in the backup.";
 "O backup vira o cofre deste Mac. O cofre que não abre aqui não é apagado: ele é renomeado e fica na mesma pasta." = "The backup becomes this Mac's vault. The vault that doesn't open here isn't deleted: it's renamed and stays in the same folder.";
 "O backup vira o cofre deste Mac, que passa a abrir com o Touch ID daqui." = "The backup becomes this Mac's vault, which then opens with this Mac's Touch ID.";
 "Projetos novos: %lld · atualizados: %lld" = "New projects: %lld · updated: %lld";
@@ -321,8 +321,8 @@
 "# Vazio. Use o lápis para escrever as variáveis." = "# Empty. Use the pencil to write the variables.";
 "Editar como texto (mostra os valores secretos)" = "Edit as text (shows secret values)";
 "Uma variável por linha, como CHAVE=valor. Linhas com # são ignoradas." = "One variable per line, as KEY=value. Lines starting with # are ignored.";
-"A linha %lld não é CHAVE=valor." = "Line %lld isn't KEY=value.";
-"As linhas %@ não são CHAVE=valor." = "Lines %@ aren't KEY=value.";
+"A linha %lld não é CHAVE=valor ou tem uma aspa sem par." = "Line %lld isn't KEY=value or has an unmatched quote.";
+"As linhas %@ não são CHAVE=valor ou têm uma aspa sem par." = "Lines %@ aren't KEY=value or have an unmatched quote.";
 "%lld novas, %lld atualizadas, %lld removidas" = "%lld new, %lld updated, %lld removed";
 "Com conteúdo" = "Has content";
 "Preenchido" = "Filled";
@@ -440,8 +440,8 @@
 
 /* Breached passwords */
 "Verificar se as senhas apareceram em vazamentos" = "Check whether passwords appeared in breaches";
-"Apareceu em %lld vazamentos" = "Seen in %lld breaches";
-"Esta senha apareceu em %lld vazamentos públicos. Troque assim que puder." = "This password appeared in %lld public breaches. Change it as soon as you can.";
+"Apareceu %@ vezes em vazamentos" = "Seen %@ times in breaches";
+"Esta senha apareceu %@ vezes em vazamentos públicos. Troque assim que puder." = "This password was seen %@ times in public breaches. Change it as soon as you can.";
 
 /* Password review, in place */
 "1 vazada" = "1 breached";
@@ -495,7 +495,7 @@
 "Copiar a impressão digital" = "Copy the fingerprint";
 "Escolha o arquivo da chave" = "Choose the key file";
 "Escolher arquivo…" = "Choose file…";
-"Esta chave PEM está protegida por senha num formato que o Keys não abre. Converta-a com: ssh-keygen -p -f arquivo" = "This PEM key is password-protected in a format Keys can't open. Convert it with: ssh-keygen -p -f file";
+"Esta chave PEM está protegida por senha num formato que o Keys não abre. Converta-a com: ssh-keygen -p -f arquivo. Se for Ed25519, o ssh-keygen do macOS diz que a senha está errada mesmo quando está certa: use o OpenSSL do Homebrew, openssl pkcs8 -in arquivo -out nova.pem, importe nova.pem e apague-a." = "This PEM key is password-protected in a format Keys can't open. Convert it with: ssh-keygen -p -f file. If it's Ed25519, the ssh-keygen that comes with macOS says the password is wrong even when it's right: use Homebrew's OpenSSL, openssl pkcs8 -in file -out new.pem, import new.pem and delete it.";
 "Esta chave está protegida por uma frase-senha." = "This key is protected by a passphrase.";
 "Esta chave já está no cofre, em %@, como %@." = "This key is already in the vault, in %@, as %@.";
 "Esta chave não está mais no projeto." = "This key is no longer in the project.";
@@ -674,7 +674,7 @@
 "Depois desse tempo, o Keys pede o Touch ID de novo." = "After that, Keys asks for Touch ID again.";
 "O cofre também tranca quando você encerra o Keys." = "The vault also locks when you quit Keys.";
 "Senhas" = "Passwords";
-"O que você copia não entra no histórico de gerenciadores de área de transferência." = "What you copy stays out of clipboard managers' history.";
+"As senhas e os valores secretos copiados pelos botões do Keys não entram no histórico de gerenciadores de área de transferência." = "Passwords and secret values copied with Keys' buttons stay out of clipboard managers' history.";
 "Envia ao Have I Been Pwned só os 5 primeiros caracteres do hash. A senha nunca sai do Mac." = "Sends Have I Been Pwned only the first 5 characters of the hash. The password never leaves your Mac.";
 "Neste Mac" = "On this Mac";
 "O arquivo e as cópias são criptografados e só abrem neste Mac, com a chave do Secure Enclave." = "The file and the copies are encrypted and open only on this Mac, with the Secure Enclave key.";
@@ -683,7 +683,7 @@
 "Abrir pasta" = "Open folder";
 "Outro Mac" = "Another Mac";
 "Leva o cofre a outro Mac ou guarda uma cópia fora deste. É protegido por uma senha que você escolhe e que não fica guardada." = "Takes the vault to another Mac, or keeps a copy outside this one. It's protected by a password you choose, which isn't stored.";
-"Os projetos do arquivo entram no cofre. Um que já existe fica com a versão alterada por último; nada é apagado." = "The file's projects join the vault. One that already exists keeps the version changed last; nothing is deleted.";
+"Os projetos do arquivo entram no cofre. Num que já existe, o que só um dos dois tem fica, e cada acesso e cada chave fica na versão mais nova. O resto, como o valor das variáveis, vem da cópia do projeto alterada por último. Nada é apagado." = "The file's projects join the vault. In one that already exists, what only one of the two has stays, and each access and key keeps its newest version. The rest, such as the variables' values, comes from the copy of the project changed last. Nothing is deleted.";
 "Importar…" = "Import…";
 "O pedido vai direto ao site, por HTTPS e sem cookies. Nunca leva o resto do endereço, o usuário ou a senha." = "The request goes straight to the site, over HTTPS and without cookies. It never carries the rest of the address, the username or the password.";
 "O Keys pede o ícone a cada site e guarda no cofre." = "Keys asks each site for its icon and keeps it in the vault.";
@@ -723,3 +723,44 @@
 "Sites dos links do projeto" = "Sites the project links to";
 "Pede o ícone direto ao site, sem enviar o resto do endereço" = "Asks the site itself for the icon, without sending the rest of the address";
 "Este não é o endereço de um site. Use um como vercel.com." = "This isn't a site's address. Use one like vercel.com.";
+
+/* Agent records, exports and notices */
+"O cofre está trancado, e nenhum arquivo foi gravado. Destranque-o e exporte de novo." = "The vault is locked, and no file was written. Unlock it and export again.";
+"O cofre mudou no disco depois de aberto aqui, então a chave privada não foi guardada. Tranque e destranque o cofre, e tente de novo." = "The vault changed on disk after it was opened here, so the private key wasn't saved. Lock and unlock the vault, and try again.";
+"Este backup não tem as chaves privadas destes itens, que não puderam ser lidas no chaveiro deste Mac: %@." = "This backup doesn't have the private keys of these items, which couldn't be read from this Mac's keyring: %@.";
+"As chaves do Secure Enclave só funcionam neste Mac, então ficam fora de qualquer backup." = "Secure Enclave keys only work on this Mac, so they stay out of any backup.";
+"aprovado" = "approved";
+"sem perguntar (aprovação lembrada)" = "without asking (remembered approval)";
+"com a aprovação do pedido anterior" = "with the previous request's approval";
+"recusado" = "refused";
+"recusado: %@" = "refused: %@";
+"entrar em %@" = "log in to %@";
+"entrar num host não confirmado" = "log in to an unconfirmed host";
+"agente encaminhado através de %@: entrar em %@" = "forwarded agent through %@: log in to %@";
+"o pedido não é uma entrada em servidor nem uma assinatura de arquivo" = "the request is neither a server login nor a file signature";
+"a entrada é com outra chave" = "the login is with another key";
+"a chave não está no agente ou não é para esse uso" = "the key isn't in the agent or isn't for this use";
+"a entrada é de outra sessão do ssh" = "the login is from another ssh session";
+"o host não está na lista da chave ou não foi confirmado" = "the host isn't in the key's list or wasn't confirmed";
+"a chave não permite o agente encaminhado" = "the key doesn't allow the forwarded agent";
+"o ssh não conseguiu confirmar o host da conexão" = "ssh couldn't confirm the connection's host";
+"o programa pediu RSA com SHA-1, que não é seguro" = "the program asked for RSA with SHA-1, which isn't secure";
+"você não aprovou ou a confirmação falhou" = "you didn't approve it or the confirmation failed";
+"o pedido se repetiu logo depois de não ser aprovado" = "the request came again right after it wasn't approved";
+"o programa não pôde ser identificado ou mudou" = "the program couldn't be identified or has changed";
+"o programa é de outra sessão deste Mac" = "the program is from another session on this Mac";
+"o chaveiro não pôde ser aberto ou foi alterado" = "the keyring couldn't be opened or was changed";
+"o chaveiro no disco é uma cópia antiga" = "the keyring on disk is an older copy";
+"Já existe um ~/.ssh/keys.conf que não é do Keys, e ele não foi alterado. Mude o nome dele e tente de novo." = "There is already a ~/.ssh/keys.conf that isn't from Keys, and it wasn't changed. Rename it and try again.";
+"Este cofre é só para testes. Os ajustes do agente valem para o app de verdade, então aqui eles ficam bloqueados." = "This vault is only for testing. The agent's settings apply to the real app, so they are locked here.";
+"Há %lld chaves privadas neste texto; importe uma de cada vez." = "There are %lld private keys in this text; import them one at a time.";
+"O texto também tem um certificado, que não é guardado com a chave. Para guardá-lo, importe só o certificado." = "The text also has a certificate, which isn't saved with the key. To keep it, import the certificate by itself.";
+"Apareceu 1 vez em vazamentos" = "Seen once in breaches";
+"Esta senha apareceu 1 vez em vazamentos públicos. Troque assim que puder." = "This password was seen once in public breaches. Change it as soon as you can.";
+"Vazamentos ainda não verificados" = "Breaches not checked yet";
+"Falta verificar se as senhas apareceram em vazamentos, o que precisa de internet." = "Passwords are still to be checked for breaches, which needs the internet.";
+"As variáveis mudaram desde que você abriu este texto. Juntar traz o que você escreveu, sem remover nada." = "The variables changed since you opened this text. Merge brings in what you wrote without removing anything.";
+"O texto não guarda nomes repetidos ou inválidos: %@. Corrija na lista antes de salvar." = "The text can't keep repeated or invalid names: %@. Fix them in the list before saving.";
+"Rascunho ainda não salvo. Só entra no ambiente com Salvar." = "Draft not saved yet. It only goes into the environment when you click Save.";
+"Descartar rascunho" = "Discard Draft";
+"Juntar" = "Merge";

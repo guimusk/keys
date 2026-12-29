@@ -321,6 +321,176 @@ struct KeyringTests {
         vault.projects[vault.projects.firstIndex { $0.id == project }!].keys.removeAll()
         vault.lock()
         #expect(try mac.keyringFile().entries.map(\.id) == [key.id])
+
+        // Nor does opening the edits kept aside take it out: the vault beside them still has it.
+        try mac.useAsVault(try #require(mac.files().first { $0.hasPrefix("vault-unsaved-") }))
+        let aside = mac.launch()
+        await aside.unlock()
+        #expect(aside.allKeys.isEmpty)
+        aside.lock()
+        #expect(try mac.keyringFile().entries.map(\.id) == [key.id])
+    }
+
+    @Test func aRemovedKeyLeavesTheKeyringEvenIfTheLockNeverCame() async throws {
+        let mac = FakeMac()
+        defer { mac.dispose() }
+        let (vault, project) = mac.vaultWithProject()
+        let kept = try importKey(try sshKeyFile().text, into: vault, project: project, name: "kept")
+        let gone = try importKey(try sshKeyFile().text, into: vault, project: project, name: "gone")
+        vault.deleteKey(gone.id, from: project)
+        #expect(vault.saveNow())
+        // Still there for undo; then the app ends without locking.
+        #expect(try mac.keyringFile().entries.count == 2)
+        let again = mac.launch()
+        await again.unlock()
+        #expect(try mac.keyringFile().entries.map(\.id) == [kept.id])
+        again.lock()
+    }
+
+    @Test func aRemovedKeyLeavesTheKeyringWhenTheSaveOnlyWorkedLater() async throws {
+        let mac = FakeMac()
+        defer { mac.dispose() }
+        let (vault, project) = mac.vaultWithProject()
+        let key = try importKey(try sshKeyFile().text, into: vault, project: project)
+        #expect(vault.saveNow())
+        vault.deleteKey(key.id, from: project)
+        try mac.setWritable(false)
+        vault.lock()
+        try mac.setWritable(true)
+        #expect(vault.saveUnsaved())
+        #expect(try mac.keyringFile().entries.count == 1)
+        await vault.unlock()
+        #expect(try mac.keyringFile().entries.isEmpty)
+        vault.lock()
+    }
+
+    @Test func aKeyWhoseVaultWasNeverSavedStaysInTheKeyring() async throws {
+        let mac = FakeMac()
+        defer { mac.dispose() }
+        let (vault, project) = mac.vaultWithProject()
+        _ = try importKey(try sshKeyFile().text, into: vault, project: project)
+        #expect(vault.saveNow())
+        let unsaved = try importKey(try sshKeyFile().text, into: vault, project: project)
+        // The app ends before the vault is saved: the keyring has the only copy of this one.
+        let again = mac.launch()
+        await again.unlock()
+        #expect(again.allKeys.count == 1)
+        again.lock()
+        #expect(try mac.keyringFile().entries.contains { $0.id == unsaved.id })
+    }
+
+    @Test func startingOverSetsTheOldKeyringAside() async throws {
+        let mac = FakeMac()
+        defer { mac.dispose() }
+        let (vault, project) = mac.vaultWithProject()
+        _ = try importKey(try sshKeyFile().text, into: vault, project: project)
+        vault.lock()
+        try mac.damageVault()
+        let fresh = mac.launch()
+        await fresh.unlock()
+        fresh.setAsideUnreadable()
+        fresh.create()
+        #expect(fresh.state == .unlocked)
+        #expect(!mac.files().contains("keyring.keys"))
+        #expect(mac.unclaimedKeyrings.count == 1)
+        fresh.lock()
+    }
+
+    @Test func aSecondCopysFirstKeyDoesNotReplaceTheFirstCopysKeyring() async throws {
+        let mac = FakeMac()
+        defer { mac.dispose() }
+        let (first, project) = mac.vaultWithProject()
+        first.lock()
+        let a = mac.launch(), b = mac.launch()
+        await a.unlock()
+        await b.unlock()
+        _ = try importKey(try sshKeyFile().text, into: a, project: project)
+        #expect(a.saveNow())
+        let keyring = try mac.keyringFile()
+        #expect(throws: VaultError.changedMeanwhile) { try importKey(try sshKeyFile().text, into: b, project: project) }
+        #expect(try mac.keyringFile() == keyring)
+        #expect(mac.unclaimedKeyrings.isEmpty)
+        a.lock()
+        b.lock()
+    }
+
+    @Test func importingANewerCopyKeepsAKeyOnlyThisMacHas() async throws {
+        let mac = FakeMac()
+        defer { mac.dispose() }
+        let (vault, project) = mac.vaultWithProject()
+        let file = try sshKeyFile()
+        let key = try importKey(file.text, into: vault, project: project)
+        try await mac.importNewerCopyWithoutKeys(into: vault)
+        #expect(vault.projects[0].name == "Changed there")
+        vault.lock()
+        #expect(try mac.keyringFile().entries.map(\.id) == [key.id])
+        await vault.unlock()
+        #expect(await revealedFingerprint(vault.projects[0].keys[0], in: vault) == file.fingerprint)
+        vault.lock()
+    }
+
+    @Test func aValueAnImportReplacesStaysInBackups() async throws {
+        let mac = FakeMac()
+        defer { mac.dispose() }
+        let (vault, _) = mac.vaultWithProject()
+        vault.projects[0].name = "Typed here"
+        try await mac.importNewerCopyWithoutKeys(into: vault)
+        #expect(vault.projects[0].name == "Changed there")
+        vault.lock()
+        var names: [String] = []
+        for copy in mac.copies() where copy.hasPrefix("vault-") {
+            try mac.useCopyAsVault(copy)
+            let restored = mac.launch()
+            await restored.unlock()
+            names += restored.projects.map(\.name)
+            restored.lock()
+        }
+        #expect(names.contains("Typed here"))
+    }
+
+    @Test func aKeyAnotherCopyBringsBackStaysInTheKeyring() async throws {
+        let mac = FakeMac()
+        defer { mac.dispose() }
+        let (vault, project) = mac.vaultWithProject()
+        let key = try importKey(try sshKeyFile().text, into: vault, project: project)
+        let backup = try await mac.backUp(vault).url
+        vault.projects[0].keys.removeAll()
+        vault.lock()
+        #expect(try mac.keyringFile().entries.isEmpty)
+
+        let a = mac.launch(), b = mac.launch()
+        await a.unlock()
+        await b.unlock()
+        _ = try await b.importBackup(from: backup, password: "correct horse battery")
+        #expect(b.saveNow())
+        #expect(try mac.keyringFile().entries.map(\.id) == [key.id])
+        _ = try importKey(try sshKeyFile().text, into: a, project: project, name: "other")
+        #expect(try mac.keyringFile().entries.map(\.id).contains(key.id))
+        b.lock()
+        a.lock()
+    }
+
+    @Test func aNewKeyGivenUpOnIsNotAdded() async throws {
+        let mac = FakeMac()
+        defer { mac.dispose() }
+        let (vault, project) = mac.vaultWithProject()
+        let making = Task { try await vault.generateKey(.ed25519, name: "new", comment: "", to: project) }
+        making.cancel()
+        await #expect(throws: CancellationError.self) { try await making.value }
+        #expect(vault.allKeys.isEmpty)
+        #expect(!mac.files().contains("keyring.keys"))
+        vault.lock()
+    }
+
+    @Test func undoEndsWhenTheVaultLocks() async throws {
+        let mac = FakeMac()
+        defer { mac.dispose() }
+        let (vault, project) = mac.vaultWithProject()
+        let key = try importKey(try sshKeyFile().text, into: vault, project: project)
+        vault.deleteKey(key.id, from: project)
+        #expect(Toaster.shared.current != nil)
+        vault.lock()
+        #expect(Toaster.shared.current == nil)
     }
 
     @Test func importingOverADamagedVaultKeepsItsKeyring() async throws {

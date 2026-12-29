@@ -8,6 +8,7 @@ struct KeysApp: App {
 
     init() {
         Preferences.register()
+        Preferences.keepTextAsTyped()
     }
 
     var body: some Scene {
@@ -81,6 +82,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let folder = URL(fileURLWithPath: CommandLine.arguments[flag + 1])
             Task { await Snapshot.run(into: folder) }
         }
+        // An agent started before the app was updated still runs the old code.
+        if !Vault.shared.isSample { AgentSetup.restartIfOutdated() }
+    }
+
+    /// Not in `applicationShouldTerminate`: quitting can still be cancelled there.
+    func applicationWillTerminate(_ notification: Notification) {
+        Clipboard.clearPendingSecret()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

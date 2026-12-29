@@ -238,13 +238,15 @@ func projectItemTitles(_ projectName: String, query: String) -> [String] {
 
 /// Whether the vault locks `minutesSinceUnlock` after Touch ID, with an unlock that lasts
 /// `unlockMinutes`, the Mac idle for `idleMinutes` and the idle lock set to `idleLock` minutes.
-func locks(minutesSinceUnlock: Double, unlockMinutes: Int, idleMinutes: Double = 0, idleLock: Int = 0) -> Bool {
+/// `typing` is whether an editor on screen holds text not saved yet.
+func locks(minutesSinceUnlock: Double, unlockMinutes: Int, idleMinutes: Double = 0, idleLock: Int = 0, typing: Bool = false) -> Bool {
     let unlockedAt = Date(timeIntervalSinceReferenceDate: 0)
     return AutoLock.shouldLock(
         now: unlockedAt.addingTimeInterval(minutesSinceUnlock * 60),
         locksAt: unlockedAt.addingTimeInterval(TimeInterval(unlockMinutes * 60)),
         idleSeconds: idleMinutes * 60,
-        idleMinutes: idleLock
+        idleMinutes: idleLock,
+        typing: typing
     )
 }
 
@@ -282,9 +284,13 @@ func childrenNames(of name: String, loop: Bool = false) -> [String] {
     return names(ProjectTree.children(of: name.isEmpty ? nil : parent, in: projects))
 }
 
-/// The path shown above `name`, and the places it could be moved to.
-func treeFacts(_ name: String) -> (path: String, parents: [String]) {
-    let projects = tree()
+/// The path shown above `name`, and the places it could be moved to, with `archived` out of use.
+func treeFacts(_ name: String, archived: [String] = []) -> (path: String, parents: [String]) {
+    let projects = tree().map { project in
+        var project = project
+        if archived.contains(project.name) { project.archivedAt = Date() }
+        return project
+    }
     let project = projects.first { $0.name == name }!
     return (ProjectTree.path(of: project, in: projects), names(ProjectTree.possibleParents(for: project.id, in: projects)))
 }
@@ -481,7 +487,7 @@ func merge(backup: [(String, Int)], into current: [(String, Int)]) -> (added: In
     func project(_ entry: (String, Int)) -> Project {
         let id = ids[entry.0] ?? UUID()
         ids[entry.0] = id
-        return Project(id: id, name: entry.0, updatedAt: Date(timeIntervalSinceReferenceDate: Double(entry.1) * 60))
+        return Project(id: id, name: entry.0, environments: [], updatedAt: Date(timeIntervalSinceReferenceDate: Double(entry.1) * 60))
     }
     let mine = VaultContents(projects: current.map(project))
     let theirs = VaultContents(projects: backup.map(project))
@@ -594,11 +600,15 @@ func credentialIcon(kind: Credential.Kind, picked: String?, fromOldVault: Bool =
     return (try? Vault.decode(data))?.projects.first?.credentials.first?.displaySymbol ?? "failed"
 }
 
-/// The names left after deleting `name`, and everything inside it, for good.
-func remainingAfterDeletingForGood(_ name: String) -> [String] {
-    let projects = treeForArchiving()
+/// What is left after archiving `name`, bringing `inUse` back and deleting `name` for good: each
+/// project with the name of its parent ("-" at the top).
+func remainingAfterDeletingForGood(_ name: String, inUse: [String] = []) -> [String] {
+    var projects = treeForArchiving()
     let id = projects.first { $0.name == name }!.id
-    return ProjectTree.removingWithSubprojects(id, from: projects).map(\.name).sorted()
+    projects = ProjectTree.settingArchived(id, at: Date(), in: projects)
+    for index in projects.indices where inUse.contains(projects[index].name) { projects[index].archivedAt = nil }
+    let remaining = ProjectTree.removingWithSubprojects(id, from: projects)
+    return remaining.map { project in "\(project.name)<\(remaining.first { $0.id == project.parentID }?.name ?? "-")" }.sorted()
 }
 
 // MARK: The project's list

@@ -49,6 +49,9 @@ export function requireSession(request: FastifyRequest): Session {
   return request.session;
 }
 
+/** `preParsing` for a route that takes a large body: who isn't signed in is refused before it is read. */
+export const signedIn = async (request: FastifyRequest): Promise<void> => { requireSession(request); };
+
 /**
  * Holds the account until the transaction ends, for a session still good by then: one that ended
  * while its request was on its way (its device removed, say) writes nothing.
@@ -90,7 +93,12 @@ export async function buildApp(context: Omit<Context, "totpBox"> & { logger?: bo
       reply.header("Access-Control-Max-Age", "600");
     }
     if (request.method === "OPTIONS") return reply.code(204).send();
+  });
 
+  // After the rate limits (each route's last `onRequest`), so a request they refuse costs no query,
+  // and before the body is read. A guard that needs the session (`signedIn`) goes here too.
+  app.addHook("preParsing", async (request) => {
+    if (request.is404) return;
     const authorization = request.headers.authorization;
     if (authorization?.startsWith("Bearer ")) {
       const token = authorization.slice(7).trim();

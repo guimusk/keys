@@ -12,21 +12,27 @@ struct EnvironmentSection: View {
     @State private var confirmingDelete = false
     @State private var notice: String?
     /// Shown as a `.env` file instead of as rows to edit; the choice is kept for every environment.
-    @AppStorage("variablesAsDotEnv") private var asDotEnv = false
+    @AppStorage(EnvironmentSection.asDotEnvKey) private var asDotEnv = false
+    nonisolated static let asDotEnvKey = "variablesAsDotEnv"
 
     var body: some View {
         if let environment {
             let searching = !Search.words(query).isEmpty
             let visible = environment.variables.filter { $0.matches(query) }
+            let typing = asDotEnv && !searching && draft.wrappedValue?.isChanged == true
             VStack(alignment: .leading, spacing: 8) {
-                header(environment)
+                header(environment, typing: typing)
                 if asDotEnv && (!visible.isEmpty || !searching) {
-                    DotEnvView(variables: visible, dotEnv: environment.dotEnv, canEdit: !searching) { text in
+                    DotEnvView(variables: visible, dotEnv: environment.dotEnv, draft: draft, canEdit: !searching) { draft in
                         var result = (added: 0, updated: 0, removed: 0)
-                        update { result = $0.replaceVariables(with: DotEnv.parse(text)) }
+                        update { result = (try? $0.save(draft)) ?? result }
                         if result != (0, 0, 0) {
                             show(localized("\(result.added) novas, \(result.updated) atualizadas, \(result.removed) removidas"))
                         }
+                    } bringIn: { draft in
+                        var result = (added: 0, updated: 0)
+                        update { result = $0.merge(draft.changes) }
+                        show(localized("\(result.added) novas, \(result.updated) atualizadas"))
                     }
                 } else if !visible.isEmpty {
                     Card {
@@ -56,6 +62,9 @@ struct EnvironmentSection: View {
                     .buttonStyle(.plain)
                 }
             }
+            // The time limit waits a little rather than lock over what is being typed.
+            .onChange(of: typing, initial: true) { vault.setUnsavedText(typing, for: environmentID) }
+            .onDisappear { vault.setUnsavedText(false, for: environmentID) }
             .alert(localized("Nome do ambiente"), isPresented: $renaming) {
                 TextField("production", text: $newName)
                 Button(localized("Salvar")) {
@@ -77,7 +86,12 @@ struct EnvironmentSection: View {
         project.environments.first { $0.id == environmentID }
     }
 
-    private func header(_ environment: EnvironmentSet) -> some View {
+    /// The text being typed in the `.env` editor, kept by the vault: it outlives this view.
+    private var draft: Binding<EnvironmentDraft?> {
+        Binding(get: { vault.drafts[environmentID] }, set: { vault.drafts[environmentID] = $0 })
+    }
+
+    private func header(_ environment: EnvironmentSet, typing: Bool) -> some View {
         HStack(spacing: 8) {
             Text(environment.name.isEmpty ? localized("Sem nome") : environment.name)
                 .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
@@ -93,8 +107,12 @@ struct EnvironmentSection: View {
             }
             ViewModePicker(asDotEnv: $asDotEnv)
             Menu {
-                Button(localized("Importar de um arquivo .env…"), action: importFile)
-                Button(localized("Colar da área de transferência"), action: importClipboard)
+                Group {
+                    Button(localized("Importar de um arquivo .env…"), action: importFile)
+                    Button(localized("Colar da área de transferência"), action: importClipboard)
+                }
+                // They would change the variables under the text being typed.
+                .disabled(typing)
                 Divider()
                 Button(localized("Copiar como .env")) {
                     Clipboard.copy(environment.dotEnv, secret: true)
@@ -176,7 +194,13 @@ struct EnvironmentSection: View {
         }
         var result = (added: 0, updated: 0)
         update { result = $0.merge(entries) }
-        show(localized("\(result.added) novas, \(result.updated) atualizadas"))
+        let counts = localized("\(result.added) novas, \(result.updated) atualizadas")
+        let invalid = DotEnv.invalidLines(text)
+        if invalid.isEmpty {
+            show(counts)
+        } else {
+            show(counts + ". " + invalidLinesMessage(invalid), seconds: 12)
+        }
     }
 
     private func importFile() {
@@ -200,6 +224,7 @@ struct EnvironmentSection: View {
     /// Writes the set to a file the person picks. The file is plain text, as tools expect it to be.
     private func exportFile() {
         guard let environment else { return }
+        let projectID = project.id
         let panel = NSSavePanel()
         panel.nameFieldStringValue = environment.name == "development" ? ".env" : ".env.\(environment.name)"
         panel.showsHiddenFiles = true
@@ -207,7 +232,8 @@ struct EnvironmentSection: View {
         if let folder = projectFolder { panel.directoryURL = folder }
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            try DotEnv.write(environment.dotEnv, to: url)
+            // The vault may have locked, or the variables changed, while the panel was open.
+            try vault.exportEnvironment(environmentID, of: projectID, to: url)
             show(localized("Salvo em \(url.lastPathComponent)"))
         } catch {
             show(error.localizedDescription)
@@ -219,10 +245,10 @@ struct EnvironmentSection: View {
         return path.isEmpty ? nil : URL(fileURLWithPath: path)
     }
 
-    private func show(_ text: String) {
+    private func show(_ text: String, seconds: Double = 3) {
         withAnimation { notice = text }
         Task {
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: .seconds(seconds))
             withAnimation { if notice == text { notice = nil } }
         }
     }
@@ -260,22 +286,32 @@ struct ViewModePicker: View {
 /// An environment as its `.env` file reads: numbered lines, keys, values and the "=" between
 /// them in their own colors, as a code editor shows it. Secret values stay masked until asked;
 /// copying takes the real file. The pencil turns it into the file's text to edit, real values and
-/// all; saving makes the environment what the text says.
+/// all; saving makes the environment what the text says. The text being typed is a draft kept
+/// outside this view, so it opens again as it was left.
 struct DotEnvView: View {
     let variables: [Variable]
     /// The whole environment as a file, for copying and as the text to edit.
     let dotEnv: String
+    /// The text being typed; nil while only reading.
+    var draft: Binding<EnvironmentDraft?> = .constant(nil)
     /// Off while searching: the lines shown are then only some of the environment.
     var canEdit = true
     /// Opens on the text, for the screenshots `--snapshot` takes.
     var startsEditing = false
-    let save: (String) -> Void
+    let save: (EnvironmentDraft) -> Void
+    /// Adds what the draft changed to an environment that isn't the one it started from.
+    var bringIn: (EnvironmentDraft) -> Void = { _ in }
     @State private var revealed = false
     @State private var copied = false
-    @State private var editing = false
-    @State private var draft = ""
-    @State private var problem: String?
+    @State private var problem: EnvironmentDraft.Problem?
     @FocusState private var editorFocused: Bool
+
+    private var editing: Bool { canEdit && (startsEditing || draft.wrappedValue != nil) }
+
+    /// The draft's text. Writing to it does nothing once the draft is gone.
+    private var text: Binding<String> {
+        Binding(get: { draft.wrappedValue?.text ?? dotEnv }, set: { draft.wrappedValue?.text = $0 })
+    }
 
     private var hasSecrets: Bool {
         variables.contains { $0.isSecret && !$0.value.isEmpty }
@@ -292,16 +328,28 @@ struct DotEnvView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.paper.opacity(0.035), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(editing ? Theme.paper.opacity(0.22) : Theme.hairline))
-        .onAppear {
-            if startsEditing {
-                draft = dotEnv
-                editing = true
+        .onChange(of: dotEnv) {
+            problem = nil
+            // Nothing typed yet: the text follows the variables.
+            if let current = draft.wrappedValue, !current.isChanged {
+                draft.wrappedValue = EnvironmentDraft(base: dotEnv, text: dotEnv)
             }
+        }
+        // Left without typing anything, it opens on reading again, with the secrets masked.
+        .onDisappear {
+            if draft.wrappedValue?.isChanged == false { draft.wrappedValue = nil }
         }
     }
 
     private var reader: some View {
         let lines = DotEnv.displayLines(variables, revealing: revealed)
+        let showsSecrets = revealed && hasSecrets
+        let values = VStack(alignment: .leading, spacing: 3) {
+            ForEach(lines.indices, id: \.self) { index in
+                Text(Self.highlighted(lines[index]))
+                    .fixedSize()
+            }
+        }
         return HStack(alignment: .top, spacing: 0) {
             if lines.isEmpty {
                 Text(localized("# Vazio. Use o lápis para escrever as variáveis."))
@@ -316,13 +364,8 @@ struct DotEnvView: View {
                 .padding(.trailing, 14)
                 .accessibilityHidden(true)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        ForEach(lines.indices, id: \.self) { index in
-                            Text(Self.highlighted(lines[index]))
-                                .fixedSize()
-                        }
-                    }
-                    .textSelection(.enabled)
+                    // ⌘C on selected text would copy a secret unmarked, and nothing would clear it.
+                    if showsSecrets { values } else { values.textSelection(.enabled) }
                 }
             }
             Spacer(minLength: 0)
@@ -351,9 +394,8 @@ struct DotEnvView: View {
                 }
                 if canEdit {
                     IconButton(symbol: "pencil", help: localized("Editar como texto (mostra os valores secretos)")) {
-                        draft = dotEnv
+                        draft.wrappedValue = EnvironmentDraft(base: dotEnv, text: dotEnv)
                         problem = nil
-                        editing = true
                         editorFocused = true
                     }
                 }
@@ -364,50 +406,77 @@ struct DotEnvView: View {
 
     private var editor: some View {
         VStack(alignment: .leading, spacing: 10) {
-            TextEditor(text: $draft)
+            TextEditor(text: text)
                 .font(.system(size: 12.5, design: .monospaced))
                 .lineSpacing(2)
                 .scrollContentBackground(.hidden)
                 .autocorrectionDisabled()
                 .focused($editorFocused)
                 // About as tall as the lines, with room to add a few, up to a screenful.
-                .frame(height: min(max(CGFloat(draft.split(separator: "\n", omittingEmptySubsequences: false).count + 2) * 19, 120), 420))
-                .onChange(of: draft) { problem = nil }
+                .frame(height: min(max(CGFloat(text.wrappedValue.split(separator: "\n", omittingEmptySubsequences: false).count + 2) * 19, 120), 420))
+                .onChange(of: text.wrappedValue) { problem = nil }
             HStack(spacing: 8) {
                 if let problem {
-                    Label(problem, systemImage: "exclamationmark.triangle")
+                    Label(message(for: problem), systemImage: "exclamationmark.triangle")
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.color(.amber))
+                } else if draft.wrappedValue?.isChanged == true {
+                    Text(localized("Rascunho ainda não salvo. Só entra no ambiente com Salvar."))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.muted)
                 } else {
                     Text(localized("Uma variável por linha, como CHAVE=valor. Linhas com # são ignoradas."))
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.muted)
                 }
                 Spacer(minLength: 8)
-                Button(localized("Cancelar")) { editing = false }
-                    .buttonStyle(PillButtonStyle(prominent: false))
-                    .keyboardShortcut(.cancelAction)
-                Button(localized("Salvar"), action: commit)
-                    .buttonStyle(PillButtonStyle())
-                    .keyboardShortcut("s", modifiers: .command)
+                if problem == .outdated {
+                    Button(localized("Descartar rascunho"), action: close)
+                        .buttonStyle(PillButtonStyle(prominent: false))
+                    Button(localized("Juntar"), action: join)
+                        .buttonStyle(PillButtonStyle())
+                } else {
+                    Button(localized("Cancelar"), action: close)
+                        .buttonStyle(PillButtonStyle(prominent: false))
+                        .keyboardShortcut(.cancelAction)
+                    Button(localized("Salvar"), action: commit)
+                        .buttonStyle(PillButtonStyle())
+                        .keyboardShortcut("s", modifiers: .command)
+                }
             }
         }
         .padding(10)
     }
 
-    /// Saves the text unless a line isn't a variable: that would be dropped, so it's pointed out instead.
+    /// Saves the text unless something would be lost by it, which is pointed out instead.
     private func commit() {
-        let invalid = DotEnv.invalidLines(draft)
-        if invalid.count == 1, let line = invalid.first {
-            problem = localized("A linha \(line) não é CHAVE=valor.")
-            return
+        guard let current = draft.wrappedValue else { return }
+        problem = current.problem(in: EnvironmentSet(name: "", variables: variables))
+        guard problem == nil else { return }
+        if current.isChanged { save(current) }
+        close()
+    }
+
+    /// Adds what was typed to the variables as they are now, removing none.
+    private func join() {
+        guard let current = draft.wrappedValue else { return }
+        bringIn(current)
+        close()
+    }
+
+    private func close() {
+        problem = nil
+        draft.wrappedValue = nil
+    }
+
+    private func message(for problem: EnvironmentDraft.Problem) -> String {
+        switch problem {
+        case .lines(let lines): invalidLinesMessage(lines)
+        case .outdated:
+            localized("As variáveis mudaram desde que você abriu este texto. Juntar traz o que você escreveu, sem remover nada.")
+        case .names(let names):
+            localized("O texto não guarda nomes repetidos ou inválidos: \(names.joined(separator: ", ")). Corrija na lista antes de salvar.")
         }
-        if !invalid.isEmpty {
-            problem = localized("As linhas \(invalid.map(String.init).joined(separator: ", ")) não são CHAVE=valor.")
-            return
-        }
-        save(draft)
-        editing = false
     }
 
     /// A line in an editor's colors: the key, a quiet "=", and the value, quoted ones in the
@@ -464,4 +533,11 @@ struct VariableRow: View {
         }
         .padding(.vertical, 6)
     }
+}
+
+/// Which lines of a .env can't be read, for its text editor and for an import.
+private func invalidLinesMessage(_ lines: [Int]) -> String {
+    lines.count == 1
+        ? localized("A linha \(lines[0]) não é CHAVE=valor ou tem uma aspa sem par.")
+        : localized("As linhas \(lines.map(String.init).joined(separator: ", ")) não são CHAVE=valor ou têm uma aspa sem par.")
 }

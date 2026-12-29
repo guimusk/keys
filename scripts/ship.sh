@@ -107,7 +107,9 @@ case "$command" in
   pr)
     require_feature_branch
     body_file="${1:-}"
-    first="$(git log --reverse --format=%H main..HEAD | head -1)"
+    # GitHub's main, not the local one: when that is behind, the first commit is one already merged.
+    git fetch -q origin main
+    first="$(git log --reverse --format=%H origin/main..HEAD | head -1)"
     [ -n "$first" ] || fail "this branch has no commits ahead of main"
     title="$(git log -1 --format=%s "$first")"
     if [ -n "$body_file" ]; then

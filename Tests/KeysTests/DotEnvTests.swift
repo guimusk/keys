@@ -52,6 +52,30 @@ struct DotEnvTests {
         #expect(pairs("A=\"oops\nB=2") == ["A=\"oops", "B=2"])
     }
 
+    @Test func aQuoteInTheWrongPlaceKeepsTheWholeValue() {
+        #expect(pairs("PASS='it's fine'") == ["PASS=it's fine"])
+        #expect(pairs("PASS='ab';cd'") == ["PASS=ab';cd"])
+        #expect(pairs(#"CFG="{"a":1}""#) == [#"CFG={"a":1}"#])
+        #expect(pairs("PASS='it's' # comment") == ["PASS=it's"])
+        #expect(pairs("PASS='it's # fine'") == ["PASS=it's # fine"])
+        #expect(pairs("A='x' y # comment") == ["A='x' y"])
+    }
+
+    @Test func aStrayQuoteDoesNotSwallowTheNextVariables() {
+        let text = "APP_NAME='My app\nTOKEN=abc123\nDB_URL='postgres://localhost/app'"
+        #expect(pairs(text) == ["APP_NAME='My app", "TOKEN=abc123", "DB_URL=postgres://localhost/app"])
+        // The editor points it out, and nothing is removed.
+        #expect(DotEnv.invalidLines(text) == [1])
+        var environment = EnvironmentSet(name: "production")
+        environment.merge(DotEnv.parse("APP_NAME=x\nTOKEN=abc123\nDB_URL=postgres://localhost/app"))
+        #expect(environment.replaceVariables(with: DotEnv.parse(text)).removed == 0)
+    }
+
+    @Test func aCommentRightAfterTheEqualsSignIsNotTheValue() {
+        #expect(pairs("KEY=   # get it here\nNEXT=1") == ["KEY=", "NEXT=1"])
+        #expect(DotEnv.invalidLines("KEY=   # get it here").isEmpty)
+    }
+
     @Test func windowsLineEndings() {
         #expect(pairs("A=1\r\nB=2\r\n") == ["A=1", "B=2"])
     }
@@ -174,6 +198,12 @@ struct DotEnvTests {
         #expect(DotEnv.invalidLines(text) == [6])
     }
 
+    @Test func findsQuotesThatNothingCloses() {
+        #expect(DotEnv.invalidLines("A=1\nB=\"oops\nC='x' y\nD='it's fine'") == [2, 3])
+        // After a value of several lines, the numbers are still the text's.
+        #expect(DotEnv.invalidLines("KEY='a\nb'\n\nwords\nB='c") == [4, 5])
+    }
+
     @Test func editingKeepsEachVariableAndWhetherItIsSecret() {
         var environment = EnvironmentSet(name: "production")
         environment.variables = [
@@ -207,5 +237,98 @@ struct DotEnvTests {
         #expect(DotEnv.invalidLines(text).isEmpty)
         let result = environment.replaceVariables(with: DotEnv.parse(text))
         #expect(result.added == 0 && result.updated == 0 && result.removed == 0)
+    }
+
+    // MARK: Drafts
+
+    private func environment(_ text: String) -> EnvironmentSet {
+        var environment = EnvironmentSet(name: "production")
+        environment.merge(DotEnv.parse(text))
+        return environment
+    }
+
+    @Test func savingADraftMakesTheVariablesWhatItSays() throws {
+        var set = environment("A=1\nB=2")
+        let result = try set.save(EnvironmentDraft(base: set.dotEnv, text: "A=1\nC=3\n"))
+        #expect(result.added == 1 && result.updated == 0 && result.removed == 1)
+        #expect(set.dotEnv == "A=1\nC=3\n")
+    }
+
+    @Test func savingUnchangedTextChangesNothing() throws {
+        var set = EnvironmentSet(name: "production", variables: [
+            Variable(key: "DATABASE_URL", value: "first"),
+            Variable(key: "DATABASE_URL", value: "second"),
+            Variable(key: "#OLD_KEY", value: "keep me"),
+        ])
+        let before = set.variables
+        try set.save(EnvironmentDraft(base: set.dotEnv, text: set.dotEnv))
+        #expect(set.variables == before)
+    }
+
+    @Test func refusesToSaveOverNamesTheTextCannotCarry() {
+        var set = EnvironmentSet(name: "production", variables: [
+            Variable(key: "DATABASE_URL", value: "first"),
+            Variable(key: "DATABASE_URL", value: "second"),
+            Variable(key: "#OLD_KEY", value: "keep me"),
+            Variable(key: "", value: "unnamed"),
+            Variable(key: "PORT", value: "80"),
+        ])
+        let before = set.variables
+        #expect(set.namesTextCannotCarry == ["DATABASE_URL", "#OLD_KEY"])
+        let base = set.dotEnv
+        // The line of the name that isn't a key reads as a comment, so the text itself is fine.
+        #expect(throws: EnvironmentDraft.Problem.names(["DATABASE_URL", "#OLD_KEY"])) {
+            try set.save(EnvironmentDraft(base: base, text: base + "NEW=1\n"))
+        }
+        #expect(set.variables == before)
+    }
+
+    @Test func refusesToSaveOverVariablesThatArrivedMeanwhile() {
+        var set = environment("A=1\nB=2")
+        let draft = EnvironmentDraft(base: set.dotEnv, text: "A=1\nC=3\n")
+        set.merge(DotEnv.parse("A=changed\nD=4"))
+        #expect(throws: EnvironmentDraft.Problem.outdated) { try set.save(draft) }
+        #expect(set.dotEnv == "A=changed\nB=2\nD=4\n")
+        // Joined instead, it brings only what was typed and removes nothing.
+        set.merge(draft.changes)
+        #expect(set.dotEnv == "A=changed\nB=2\nD=4\nC=3\n")
+    }
+
+    @Test func theLastOfARepeatedKeyIsWhatADraftChanged() {
+        #expect(EnvironmentDraft(base: "A=1\n", text: "A=2\nB=3\nA=1\nB=4\n").changes == [DotEnv.Entry(key: "B", value: "4")])
+    }
+
+    @Test func refusesADraftWithALineThatWouldBeLost() {
+        var set = environment("A=1")
+        let draft = EnvironmentDraft(base: set.dotEnv, text: "A=1\nwords\n")
+        #expect(throws: EnvironmentDraft.Problem.lines([2])) { try set.save(draft) }
+    }
+
+    // MARK: Adding one
+
+    @Test func aNewVariableShowsAsARowAndIsNotAddedTwice() {
+        let result = addingBlankVariableTwice()
+        #expect(result.rows == 1)
+        #expect(!result.asDotEnv)
+    }
+
+    // MARK: Selecting
+
+    @Test func secretsOnScreenCannotBeSelected() {
+        // ⌘C on a selection copies past `Clipboard`, which marks and clears secrets.
+        #expect(selectableText(in: "CredentialsTab.swift") == ["Text(credential.notes)"])
+        #expect(selectableText(in: "VariablesTab.swift") == ["if showsSecrets { values } else { values.textSelection(.enabled) }"])
+    }
+
+    @Test func aLineMadeForTheShellMayEndWithASemicolon() {
+        let text = "export AWS=\"abc\";\nKEY=\"a\nb==\nc\"; # note\nN=1"
+        #expect(pairs(text) == ["AWS=abc", "KEY=a\nb==\nc", "N=1"])
+        #expect(DotEnv.invalidLines(text).isEmpty)
+    }
+
+    @Test func ofARepeatedNameTheOneThatCountsIsUpdated() {
+        let result = merge("X=3", into: [("X", "1"), ("X", "2")])
+        #expect(result.updated == 1)
+        #expect(result.lines == ["X=1", "X=3"])
     }
 }

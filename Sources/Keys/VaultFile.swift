@@ -21,9 +21,10 @@ extension SecureEnclave.P256.KeyAgreement.PrivateKey: AgreementKey {}
 /// swapped from another vault.
 struct VaultFile: Codable, Equatable {
     static let formatName = "keys-vault"
-    /// Version 2 is written only for vaults with keys, which version 1 apps would lose (see
-    /// `VaultContents.needsVersion2`); they refuse it instead. Version 1 is otherwise unchanged.
-    static let currentVersion = 2
+    /// The format is the same in all of them. A higher version is written only for contents an
+    /// earlier app would lose without a word (see `VaultContents.requiredVersion`): it refuses the
+    /// file instead.
+    static let currentVersion = 3
 
     var format = VaultFile.formatName
     var version = VaultFile.currentVersion
@@ -213,6 +214,7 @@ enum VaultError: LocalizedError, Equatable {
     case unusableDeviceKey
     case noSecureEnclave
     case vaultExists
+    case changedMeanwhile
 
     var errorDescription: String? {
         switch self {
@@ -232,6 +234,8 @@ enum VaultError: LocalizedError, Equatable {
             localized("Este Mac não tem Secure Enclave, que o Keys usa para guardar a chave do cofre.")
         case .vaultExists:
             localized("Já existe um cofre nesta pasta, e nada foi sobrescrito. Destranque-o para continuar.")
+        case .changedMeanwhile:
+            localized("O cofre mudou no disco depois de aberto aqui, então a chave privada não foi guardada. Tranque e destranque o cofre, e tente de novo.")
         }
     }
 }

@@ -42,17 +42,24 @@ public struct AgentKeyRules: Codable, Equatable, Sendable {
         allowForwarding = try container.decodeIfPresent(Bool.self, forKey: .allowForwarding) ?? false
     }
 
-    /// Whether `hostKey` is one of the allowed hosts', or was certified by an authority listed as
-    /// one; any host when there is no list.
-    public func allows(_ hostKey: SSHPublicKey, authority: SSHPublicKey? = nil) -> Bool {
-        hosts == nil || host(with: hostKey, authority: authority) != nil
+    /// Whether `hostKey` is one of the allowed hosts', or was certified for one of them by an
+    /// authority listed with it; any host when there is no list.
+    public func allows(_ hostKey: SSHPublicKey, authority: SSHPublicKey? = nil, principals: [String] = []) -> Bool {
+        hosts == nil || host(with: hostKey, authority: authority, principals: principals) != nil
     }
 
-    /// The listed host with this host key (or its certificate's authority), for its name.
-    public func host(with hostKey: SSHPublicKey, authority: SSHPublicKey? = nil) -> AllowedHost? {
-        hosts?.first { $0.hostKeys.contains(hostKey.blob) } ?? authority.flatMap { authority in
-            hosts?.first { $0.hostKeys.contains(authority.blob) }
+    /// The listed host with this host key, for its name. Or the one listed with the authority of
+    /// the key's certificate, when the certificate is for that host: an authority certifies many,
+    /// and the list may name only one.
+    public func host(with hostKey: SSHPublicKey, authority: SSHPublicKey? = nil, principals: [String] = []) -> AllowedHost? {
+        if let listed = hosts?.first(where: { $0.hostKeys.contains(hostKey.blob) }) { return listed }
+        guard let authority else { return nil }
+        for listed in hosts ?? [] where listed.hostKeys.contains(authority.blob) {
+            guard let principal = principals.first(where: { KnownHosts.certificate(for: $0, covers: listed.name) }) else { continue }
+            // A pattern listed names no host; the certificate does.
+            return KnownHosts.isPattern(listed.name) ? AllowedHost(name: principal, hostKeys: listed.hostKeys) : listed
         }
+        return nil
     }
 }
 
@@ -93,14 +100,16 @@ public struct AgentConnection: Sendable {
         return true
     }
 
-    /// The authority that certified `hostKey` on this connection, when it came as a certificate.
-    public func authority(of hostKey: SSHPublicKey) -> SSHPublicKey? {
-        binds.last { $0.hostKey == hostKey }?.authority
+    /// The host in `rules` that `hostKey` is, as bound on this connection: with its certificate,
+    /// when it came as one.
+    public func host(_ hostKey: SSHPublicKey, in rules: AgentKeyRules) -> AllowedHost? {
+        let bind = binds.last { $0.hostKey == hostKey }
+        return rules.host(with: hostKey, authority: bind?.authority, principals: bind?.principals ?? [])
     }
 
     /// Whether `rules` let a login reach `hostKey`, as bound on this connection.
     func allows(_ hostKey: SSHPublicKey, by rules: AgentKeyRules) -> Bool {
-        rules.allows(hostKey, authority: authority(of: hostKey))
+        rules.hosts == nil || host(hostKey, in: rules) != nil
     }
 
     /// Whether `ssh -A` forwarded this connection: its first bind says so.
@@ -146,10 +155,10 @@ public enum AgentPolicy {
     public static func lists(_ rules: AgentKeyRules, on connection: AgentConnection) -> Bool {
         guard rules.enabled, !connection.bindFailed else { return false }
         if connection.isForwarded {
-            return rules.allowForwarding && rules.hosts != nil && connection.binds.allSatisfy { rules.allows($0.hostKey, authority: $0.authority) }
+            return rules.allowForwarding && rules.hosts != nil && connection.binds.allSatisfy { rules.allows($0.hostKey, authority: $0.authority, principals: $0.principals) }
         }
         if let last = connection.binds.last {
-            return rules.usage.logins && rules.allows(last.hostKey, authority: last.authority)
+            return rules.usage.logins && rules.allows(last.hostKey, authority: last.authority, principals: last.principals)
         }
         // `ssh-keygen -Y sign` looks for the key in the list before it asks for a signature.
         return rules.usage.files || (rules.usage.logins && rules.hosts == nil)

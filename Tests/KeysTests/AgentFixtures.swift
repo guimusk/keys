@@ -100,6 +100,24 @@ struct BenchHost {
         }
         return SessionBind(hostKey: publicKey, sessionID: session, signature: signature, isForwarding: forwarding)
     }
+
+    /// The same, with the host key in a certificate for `name` signed by `authority`.
+    func bind(_ session: Data, certifiedBy authority: BenchHost) -> SessionBind {
+        func field(_ bytes: Data) -> Data {
+            var length = UInt32(bytes.count).bigEndian
+            return Data(bytes: &length, count: 4) + bytes
+        }
+        let algorithm = Data("ssh-ed25519".utf8)
+        var certificate = field(Data("ssh-ed25519-cert-v01@openssh.com".utf8)) + field(Data(repeating: 7, count: 32))
+        certificate += field(key.publicKey.rawRepresentation)
+        certificate += Data(count: 8) + Data([0, 0, 0, 2]) // serial, a host's
+        certificate += field(Data("bench".utf8)) + field(field(Data(name.utf8)))
+        certificate += Data(count: 8) + Data(repeating: 0xff, count: 8) // valid from, until
+        certificate += field(Data()) + field(Data()) + field(Data()) // options, extensions, reserved
+        certificate += field(authority.publicKey.blob)
+        certificate += field(field(algorithm) + field(try! authority.key.signature(for: certificate)))
+        return try! SessionBind(hostKeyBlob: certificate, sessionID: session, signature: bind(session).signature, isForwarding: false)
+    }
 }
 
 /// A key the bench put in its keyring.
@@ -174,6 +192,20 @@ final class AgentBench: @unchecked Sendable {
         keyring.setAgentRules(AgentKeyRules(enabled: enabled, usage: usage, rememberMinutes: rememberMinutes, hosts: allowed, allowForwarding: forwarding), for: item.id)
         source.file = keyring.file
         return BenchKey(id: item.id, name: name, publicKey: imported.sshPublicKey!)
+    }
+
+    /// Limits a key to `name`, with the host key of the authority that certifies it.
+    func limit(_ key: BenchKey, to name: String, certifiedBy authority: BenchHost) {
+        changeRules(of: key) { $0.hosts = [AllowedHost(name: name, hostKeys: [authority.publicKey.blob])] }
+    }
+
+    /// Changes a key's rules as the app does, whose every write makes the keyring newer.
+    func changeRules(of key: BenchKey, _ change: (inout AgentKeyRules) -> Void) {
+        var rules = keyring.entries.first { $0.id == key.id }!.agentRules
+        change(&rules)
+        keyring.setAgentRules(rules, for: key.id)
+        keyring.advanceGeneration(past: 0)
+        source.file = keyring.file
     }
 
     /// Renames a key in the file without its MAC, as a program that can write the file would.
@@ -285,6 +317,10 @@ final class BenchConnection {
         send(host.bind(session, forwarding: forwarding).message) == Data([6])
     }
 
+    func bind(_ host: BenchHost, session: Data, certifiedBy authority: BenchHost) -> Bool {
+        send(host.bind(session, certifiedBy: authority).message) == Data([6])
+    }
+
     /// Asks for a signature over `data`; the signature blob, or nil for a failure.
     func sign(_ key: BenchKey, _ data: Data, flags: UInt32 = 0) -> Data? {
         var body = Data([13])
@@ -352,6 +388,16 @@ enum SessionBindForgery {
 func logHasNoKeyMaterial(_ bench: AgentBench) throws -> Bool {
     let text = try String(contentsOf: bench.log.url, encoding: .utf8)
     return text.range(of: "[A-Za-z0-9+/]{60,}", options: .regularExpression) == nil
+}
+
+/// A record as the agent writes it, for a request from `ssh`.
+func logRecord(_ decision: String, refusal: String? = nil, purpose: String? = nil, hosts: [String] = []) -> AgentLog.Record {
+    var record = AgentLog.Record(client: AgentClient(pid: 1, path: "/usr/bin/ssh", name: "ssh", isApple: true, parent: "-"))
+    record.decision = decision
+    record.refusal = refusal
+    record.purpose = purpose
+    record.hosts = hosts
+    return record
 }
 
 func temporarySSHFolder() throws -> URL {

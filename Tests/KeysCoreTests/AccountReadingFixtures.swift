@@ -209,7 +209,7 @@ func goingAround(_ scenario: AroundScenario) -> String {
             let reading = try home.read([bad])
             guard case .device(let writer) = reading.refused?.writer, let list = reading.lists.last else { return "nobody to remove" }
             let held = AccountState(accountID: account, vaultKey: home.key, secretKey: home.secretKey, list: list, vault: reading.vault)
-            let made = try KeyRotation.make(removing: [writer], from: held, vault: vaultSaying("v3"), password: password, serverSalt: accountSalt, iterations: rounds, sheet: sheet, device: home.pad.signer)
+            let made = try KeyRotation.make(removing: [writer], from: held, lists: reading.lists, vault: vaultSaying("v3"), password: password, serverSalt: accountSalt, iterations: rounds, sheet: sheet, device: home.pad.signer)
             let rotation = made.rotation
             switch scenario {
             case .newMacFollows:
@@ -251,7 +251,7 @@ func goingAround(_ scenario: AroundScenario) -> String {
         let staying: Set = scenario == .onlyTheKitLeftOthersFollow ? [new.id, home.mac.id, home.pad.id] : [new.id]
         let gone = Set(held.list.contents.devices.map(\.deviceID)).subtracting(staying)
         let claimed = scenario == .anotherAdding ? try DeviceList.adding(new.record(), with: home.printed, vaultKey: home.key, accountID: account, after: base, vault: reading.vault) : adding
-        let rotation = try KeyRotation.make(removing: gone, adding: claimed, from: held, vault: vaultSaying("v3"), password: password, serverSalt: accountSalt, iterations: rounds, sheet: sheet, device: new.signer).rotation
+        let rotation = try KeyRotation.make(removing: gone, adding: claimed, from: held, lists: reading.lists + [held.list], vault: vaultSaying("v3"), password: password, serverSalt: accountSalt, iterations: rounds, sheet: sheet, device: new.signer).rotation
         guard let sent = rotation.adding else { return "the kit's list is missing" }
         if scenario == .onlyTheKitLeftOthersFollow {
             guard let delivery = rotation.deliveries.first(where: { $0.recipientID == home.mac.id }) else { return "nothing sent" }

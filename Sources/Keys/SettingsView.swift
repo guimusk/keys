@@ -169,7 +169,7 @@ private struct SecuritySettings: View {
         SettingsGroup(localized("Senhas")) {
             SettingsMenu(
                 localized("Limpar senhas copiadas após"),
-                detail: localized("O que você copia não entra no histórico de gerenciadores de área de transferência."),
+                detail: localized("As senhas e os valores secretos copiados pelos botões do Keys não entram no histórico de gerenciadores de área de transferência."),
                 selection: $clipboardSeconds, choices: Preferences.clipboardSecondChoices
             ) { $0 == 0 ? localized("Nunca") : localized("\($0) s") }
             SettingsSwitch(
@@ -182,7 +182,7 @@ private struct SecuritySettings: View {
                 detail: localized("Envia ao Have I Been Pwned só os 5 primeiros caracteres do hash. A senha nunca sai do Mac."),
                 isOn: $checkBreaches
             )
-            .onChange(of: checkBreaches) { _, on in if on { vault.scheduleBreachCheck(after: 0) } }
+            .onChange(of: checkBreaches) { _, on in if on { vault.scheduleBreachCheck(after: 0) } else { vault.stopBreachCheck() } }
         }
     }
 }
@@ -331,7 +331,7 @@ private struct ArchivedSettings: View {
                 if let deleting { vault.deleteWithSubprojects(deleting) }
             }
         } message: {
-            let inside = deleting.map { ProjectTree.descendantIDs(of: $0, in: vault.projects).count } ?? 0
+            let inside = deleting.map { ProjectTree.deletedForGood(with: $0, in: vault.projects).count - 1 } ?? 0
             if inside > 0 {
                 Text(localized("O contexto, as variáveis e os acessos saem do cofre, junto com os subprojetos arquivados com ele (\(inside)). A cópia de segurança de antes desta sessão continua em Backups."))
             } else {
@@ -352,7 +352,7 @@ private struct ArchivedRow: View {
     @EnvironmentObject private var vault: Vault
 
     var body: some View {
-        let inside = ProjectTree.descendantIDs(of: project.id, in: vault.projects).count
+        let inside = ProjectTree.deletedForGood(with: project.id, in: vault.projects).count - 1
         let parent = ProjectTree.ancestors(of: project, in: vault.projects).last
         HStack(spacing: 10) {
             ProjectBadge(project: project, size: 30)

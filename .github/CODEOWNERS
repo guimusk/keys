@@ -1,2 +1,3 @@
-# Every change needs a review from the maintainer.
+# GitHub asks the maintainer to review every change. Main's rule doesn't require the review to merge
+# (.github/rulesets/main.json).
 * @guimusk

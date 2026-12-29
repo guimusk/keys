@@ -38,7 +38,7 @@ public enum KnownHosts {
             for pattern in entry.patterns where !pattern.hasPrefix("!") {
                 if pattern.hasPrefix("|1|") {
                     names += hints.filter { matches(hashed: pattern, name: $0) }
-                } else if !pattern.contains("*"), !pattern.contains("?") {
+                } else if !isPattern(pattern) {
                     names.append(pattern)
                 }
             }
@@ -46,6 +46,33 @@ public enum KnownHosts {
         var seen = Set<String>()
         return names.map(displayName).filter { seen.insert($0).inserted }
     }
+
+    /// The name known for each of these host keys' fingerprints (as the agent's log keeps them),
+    /// where the file has it in the clear.
+    public static func names(forFingerprints fingerprints: Set<String>, in text: String) -> [String: String] {
+        var names: [String: String] = [:]
+        guard !fingerprints.isEmpty else { return names }
+        for entry in entries(in: text) where !entry.isAuthority {
+            let fingerprint = entry.key.fingerprint
+            guard fingerprints.contains(fingerprint), names[fingerprint] == nil else { continue }
+            names[fingerprint] = entry.patterns.first { !$0.hasPrefix("!") && !$0.hasPrefix("|1|") && !isPattern($0) }.map(displayName)
+        }
+        return names
+    }
+
+    /// Whether a certificate for `principal` is one for the listed host `name`, whose port it
+    /// never says. Either may be a pattern.
+    static func certificate(for principal: String, covers name: String) -> Bool {
+        // Longer than a host name can be: not one, and slow to match.
+        guard !principal.isEmpty, principal.utf8.count <= 253 else { return false }
+        var host = lookupName(name)
+        if host.hasPrefix("["), let close = host.firstIndex(of: "]") {
+            host = String(host[host.index(after: host.startIndex) ..< close])
+        }
+        return matches(pattern: host, name: principal.lowercased()) || matches(pattern: principal, name: host)
+    }
+
+    static func isPattern(_ name: String) -> Bool { name.contains("*") || name.contains("?") }
 
     /// The keys known for `host` (a name, `host:port` or `[host]:port`), and the authorities
     /// trusted to certify it.

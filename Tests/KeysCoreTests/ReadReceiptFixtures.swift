@@ -24,7 +24,7 @@ func receipts(_ scenario: ReceiptScenario) -> String {
         let v1 = try CloudBlob.seal(vaultSaying("v1"), with: key, accountID: account, under: s1, after: .start, device: mac.signer).head
         let before = AccountState(accountID: account, vaultKey: key, secretKey: AccountSecretKey(), list: s1, vault: v1)
         func change(removing gone: Set<UUID>, from held: AccountState, by writer: PairedDevice) throws -> AccountState {
-            try KeyRotation.make(removing: gone, from: held, vault: vaultSaying("v2"), password: "açaí com granola", serverSalt: accountSalt, iterations: rounds, sheet: RecoverySheet(), device: writer.signer).held
+            try KeyRotation.make(removing: gone, from: held, lists: held.list == s1 ? [s1] : [s1, held.list], vault: vaultSaying("v2"), password: "açaí com granola", serverSalt: accountSalt, iterations: rounds, sheet: RecoverySheet(), device: writer.signer).held
         }
         let removed = try change(removing: [phone.id], from: before, by: mac)
         /// `held` once its device read one more version of the vault, or one more list (with a new Mac in it).

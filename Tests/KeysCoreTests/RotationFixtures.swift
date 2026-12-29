@@ -6,6 +6,8 @@ import Foundation
 enum RemovalScenario {
     case newestStays, farBehindStays, writerNeverHeardBack, browserStays, nobodyLeaves
     case newMacWithThePassword, newMacWithTheKit
+    case oldPasskeyEnvelope, oldPasswordEnvelope, oldKitEnvelope
+    case sheetBeforeLast, sheetInForce, listsNotReadFromTheFirst
     case whoGetsTheKeys, oldSecretKey, oldKit, oldLoginSecret, removedOpensTheVault, removedTakesAnothersKeys, removedWritesOn
     case madeAgainWithTheSameSheet
     case removesAStranger, removesItself, byABrowser, sameSecretKey, behindOnTheVault, behindOnTheLists, lastEpoch, wrongPassword
@@ -45,12 +47,12 @@ func removal(_ scenario: RemovalScenario) -> String {
         case .lastEpoch: held.vaultKey = VaultKey(epoch: .max)
         case .madeAgainWithTheSameSheet:
             // Another device wrote v4 first: refused, read, and made again.
-            _ = try KeyRotation.make(removing: gone, from: held, vault: vaultSaying("v4"), password: password, serverSalt: accountSalt, iterations: rounds, sheet: sheet, device: writer)
+            _ = try KeyRotation.make(removing: gone, from: held, lists: [s1, s2], vault: vaultSaying("v4"), password: password, serverSalt: accountSalt, iterations: rounds, sheet: sheet, device: writer)
             held.vault = try CloudBlob.seal(vaultSaying("other"), with: key, accountID: account, under: s2, after: v3.head, device: pad.signer).head
         default: break
         }
         let typed = scenario == .wrongPassword ? "acai com granola" : password
-        let made = try KeyRotation.make(removing: gone, from: held, vault: vaultSaying("v4"), password: typed, serverSalt: accountSalt, iterations: rounds, sheet: sheet, device: writer)
+        let made = try KeyRotation.make(removing: gone, from: held, lists: [s1, s2], vault: vaultSaying("v4"), password: typed, serverSalt: accountSalt, iterations: rounds, sheet: sheet, device: writer)
         let rotation = made.rotation, all3 = [l1, l2, rotation.list]
 
         /// What a device that stays reads, from the lists and the version it stopped at.
@@ -86,6 +88,24 @@ func removal(_ scenario: RemovalScenario) -> String {
             return "epoch \(try rotation.envelopes[0].open(password: password, secretKey: secretKey, accountID: account, currentEpoch: 0).epoch)"
         case .oldKit:
             return "epoch \(try rotation.envelopes[1].open(recoveryKey: printed, accountID: account, currentEpoch: 0).epoch)"
+        case .oldPasskeyEnvelope:
+            // A passkey gives the same key as before: what the device holds is all that stops it.
+            let prf = KeyEnvelope.randomBytes(32)
+            let envelope = try KeyEnvelope.passkey(prfOutput: prf, credentialID: Data("credential".utf8), prfSalt: KeyEnvelope.randomBytes(32), sealing: key, accountID: account)
+            func opened(holding list: DeviceList.State) -> String { describe { "epoch \(try envelope.open(prfOutput: prf, accountID: account, list: list).epoch)" } }
+            return "\(opened(holding: s2)) before it, \(opened(holding: made.held.list)) after"
+        case .oldPasswordEnvelope:
+            // On a new Mac, which holds no list to tell it by.
+            let envelope = try KeyEnvelope.password(password, secretKey: secretKey, sealing: key, accountID: account, serverSalt: accountSalt, iterations: rounds)
+            return "epoch \(try envelope.open(password: password, secretKey: sheet.secretKey, accountID: account, currentEpoch: 0).epoch)"
+        case .oldKitEnvelope:
+            let envelope = try KeyEnvelope.recoveryKey(printed, sealing: key, accountID: account)
+            return "epoch \(try envelope.open(recoveryKey: sheet.recovery, accountID: account, currentEpoch: 0).epoch)"
+        case .sheetBeforeLast, .sheetInForce, .listsNotReadFromTheFirst:
+            // The keys changed again, with a sheet the person already had.
+            let first = RecoverySheet(recovery: printed, secretKey: secretKey), read = scenario == .listsNotReadFromTheFirst ? [made.held.list] : [s1, s2, made.held.list]
+            let again = try KeyRotation.make(from: made.held, lists: read, vault: vaultSaying("v5"), password: password, serverSalt: accountSalt, iterations: rounds, sheet: scenario == .sheetInForce ? sheet : first, device: mac.signer)
+            return "made, epoch \(again.held.vaultKey.epoch)"
         case .oldLoginSecret, .wrongPassword:
             // What the server checks against: the account's real password.
             let old = try MasterPassword.derive(password, secretKey: secretKey, accountID: account, serverSalt: accountSalt, iterations: rounds).loginSecret

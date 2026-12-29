@@ -101,7 +101,7 @@ extension KeyFormatError: LocalizedError {
         case let .unsupported(what):
             switch what {
             case "encrypted PEM":
-                localized("Esta chave PEM está protegida por senha num formato que o Keys não abre. Converta-a com: ssh-keygen -p -f arquivo")
+                localized("Esta chave PEM está protegida por senha num formato que o Keys não abre. Converta-a com: ssh-keygen -p -f arquivo. Se for Ed25519, o ssh-keygen do macOS diz que a senha está errada mesmo quando está certa: use o OpenSSL do Homebrew, openssl pkcs8 -in arquivo -out nova.pem, importe nova.pem e apague-a.")
             case "chacha20-poly1305@openssh.com":
                 localized("Esta chave usa a cifra chacha20-poly1305, que o Keys não abre. Troque a frase-senha com: ssh-keygen -p -Z aes256-ctr -f arquivo")
             case "PuTTY":
