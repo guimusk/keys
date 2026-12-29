@@ -34,6 +34,7 @@ describe("signing up", () => {
 
   async function finish(change: (payload: Record<string, unknown>, start: { accountID: string; serverSalt: string; totp: { uri: string } }, device: TestDevice) => void) {
     const start = (await post("/v1/signup/start", { email: "a@b.co" })).json();
+    expect(start.format).toBe(2);
     const device = new TestDevice();
     const payload: Record<string, unknown> = {
       accountID: upper(start.accountID), email: "a@b.co", loginSecret: b64(32), totpCode: codeFor(start.totp.uri, h.clock.now),
@@ -96,8 +97,9 @@ describe("signing in", () => {
   it("gives the salt to derive with, and the same made-up one for an email without an account", async () => {
     const account = await signUp(h);
     const real = (await post("/v1/login/start", { email: "PESSOA@example.com" })).json();
-    expect(real).toEqual({ accountID: account.accountID, serverSalt: account.serverSalt, iterations: 650_000 });
+    expect(real).toEqual({ format: 2, accountID: account.accountID, serverSalt: account.serverSalt, iterations: 650_000 });
     const unknown = (await post("/v1/login/start", { email: "ninguem@example.com" })).json();
+    expect(unknown.format).toBe(2);
     expect(unknown.accountID).toMatch(/^[0-9a-f-]{36}$/);
     expect(Buffer.from(unknown.serverSalt, "base64")).toHaveLength(32);
     expect((await post("/v1/login/start", { email: "ninguem@example.com" })).json()).toEqual(unknown);

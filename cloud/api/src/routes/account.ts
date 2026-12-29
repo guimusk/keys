@@ -4,7 +4,7 @@ import { z } from "zod";
 import { type Context, holdAccount, type Session, parse, Refusal, requireSession } from "../app.js";
 import { bytes, type Db } from "../db.js";
 import { canonicalBase64, hashLoginSecret, hmac, newID, newToken, random, sameBytes, sha256, uuidFrom } from "../crypto.js";
-import { deviceListHash, deviceListSchema, deviceListSignedBytes, email, type Envelope, envelopeMethod, envelopesSchema, type KitProof, type LoginProof, loginProofSchema, loginSecret, uuidString } from "../formats.js";
+import { deviceListHash, deviceListSchema, deviceListSignedBytes, email, type Envelope, envelopeMethod, envelopesSchema, formatNumber, type KitProof, type LoginProof, loginProofSchema, loginSecret, uuidString } from "../formats.js";
 import { loginStatement, Purpose, verifySigned } from "../signatures.js";
 import { totpURI, verifyTOTP } from "../totp.js";
 import { kitOf } from "./chains.js";
@@ -37,7 +37,7 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
     await ctx.db.query("INSERT INTO signups (account_id, email, server_salt, totp_secret, expires_at) VALUES ($1, $2, $3, $4, $5)", [
       accountID, body.email, serverSalt, ctx.totpBox.seal(seed, accountID), new Date(ctx.now().getTime() + 30 * 60_000),
     ]);
-    return { accountID, serverSalt: serverSalt.toString("base64"), iterations, totp: { uri: totpURI(seed, body.email) } };
+    return { format: formatNumber, accountID, serverSalt: serverSalt.toString("base64"), iterations, totp: { uri: totpURI(seed, body.email) } };
   });
 
   /**
@@ -89,15 +89,16 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
   });
 
   /**
-   * What a device needs to derive the login secret: the account's id, salt and rounds. For an email
+   * What a device needs to derive the login secret: the account's id, salt and rounds, and the
+   * number of its formats, so an app too old for them says so, not that the password is wrong. For an email
    * without an account, made-up values that stay the same for that email, so the answer doesn't
    * say whether an account exists.
    */
   app.post("/login/start", authLimit, async (request) => {
     const body = parse(z.object({ email }), request.body);
     const [account] = await ctx.db.query<{ id: string; server_salt: unknown; iterations: number }>("SELECT id, server_salt, iterations FROM accounts WHERE email = $1", [body.email]);
-    if (account) return { accountID: account.id, serverSalt: bytes(account.server_salt).toString("base64"), iterations: Number(account.iterations) };
-    return { accountID: uuidFrom(hmac(fakeKey, `account|${body.email}`)), serverSalt: hmac(fakeKey, `salt|${body.email}`).toString("base64"), iterations };
+    if (account) return { format: formatNumber, accountID: account.id, serverSalt: bytes(account.server_salt).toString("base64"), iterations: Number(account.iterations) };
+    return { format: formatNumber, accountID: uuidFrom(hmac(fakeKey, `account|${body.email}`)), serverSalt: hmac(fakeKey, `salt|${body.email}`).toString("base64"), iterations };
   });
 
   /**

@@ -151,8 +151,8 @@ export function delivery(accountID: string, sender: TestDevice, recipientID: str
 }
 
 /** `ReadReceipt`: `device`'s word that it read as far as `list` and `vault`. */
-export function receipt(account: Pick<Account, "accountID">, device: TestDevice, list: ChainHead, vault: ChainHead, createdAtMillis = 1, purpose: string = Purpose.receipt) {
-  const item = { format: "keys-cloud-receipt/2", accountID: upper(account.accountID), deviceID: upper(device.id), list, vault, createdAtMillis, signature: "" };
+export function receipt(account: Pick<Account, "accountID">, device: TestDevice, list: ChainHead, vault: ChainHead, createdAtMillis = 1, purpose: string = Purpose.receipt, reads = 2) {
+  const item = { format: "keys-cloud-receipt/2", accountID: upper(account.accountID), deviceID: upper(device.id), list, vault, reads, createdAtMillis, signature: "" };
   item.signature = device.sign(purpose, receiptSignedBytes(item as never));
   return item;
 }

@@ -15,7 +15,7 @@ data nobody but its owner can open.
 
 The formats change once, now, and are called `/2`. They stay a draft while the table below is
 being built and until someone outside the project reviews them. Then they are frozen: any later
-change is a `/3`, with a way to read `/2`.
+change is a `/3`, whose apps also read and write `/2`.
 
 | Change | Why | State |
 |---|---|---|
@@ -30,10 +30,11 @@ change is a `/3`, with a way to read `/2`.
 | The recovery kit can confirm a removal, and set a new authenticator | The phone that was lost often had the authenticator | In |
 | What is sealed can be written only one way | Swift and JavaScript read a name given twice differently, so one list could say one thing to the app and another to the web vault | To do |
 | A receipt signed by each device after a rotation | "Removed" is shown on the devices' word, not the server's | In |
-| A lowest format accepted, which only goes up | A hostile server can't serve an older, weaker format | To do |
+| An account's format only goes up, and an app too old for it says so | Nobody can make a device take an older, weaker format again | In |
 
 A label inside a derivation or a signature (`keys-cloud/password-wrap/2`) has a number of its own,
-which goes up only when what it names changes. So some still say `/1`.
+which goes up only when what it names changes. So some still say `/1`. The formats themselves share
+one number: they change together (see "When the formats change again").
 
 ## How the two chains fit together
 
@@ -247,6 +248,59 @@ rest, in the same write.
   kept for it. A thief could otherwise fill the account and shut its owner out.
 - **It signs nobody out.** A phone lost with the authenticator in it is still to be removed.
 
+## When the formats change again
+
+A `/3` comes when something in `/2` turns out weak, or can't say what is needed. By then there are
+accounts in `/2`, and apps that read nothing else. A server on an attacker's side would rather have
+everyone stay where the weakness is, so what `/2` has to get right now is how it is left.
+
+- **One number for everything, and the device list in force says which.** Whatever is written under a
+  list is in that list's format and no other. It needs no field of its own: the number is already in
+  what is signed, and every device has to read every list anyway, so an app that can't read the
+  newest one can't go on with the rest either.
+- **The next list keeps the number or goes up, and never goes down.** A device remembers the one it
+  reached. An app put back to an older version can't read what the device kept, and says why, instead
+  of going on from it or starting over.
+- **It goes up only with a change of keys.** Everything left in the old format (an envelope, a
+  delivery, an old recovery sheet) was made for keys that no longer open or sign anything new. So
+  the rule that an old key opens nothing new covers the old formats too, with nothing to keep track
+  of. And like any change of keys, it is not gone around.
+- **An app that meets a later format says it needs updating,** and writes nothing until then. It
+  reads the format before anything else. It never takes a later one for something damaged, or for a
+  device's doing, which would end in removing whoever updated first.
+- **Each app says the newest format it reads,** in its receipt. So the account goes up once every app
+  in it is ready, and the person is told which one isn't. The server can hold a receipt back, and so
+  put that off. Then the person sees a device that is up to date and doesn't show as such, and can go
+  ahead without waiting for it.
+- **A new device hears the account's format first of all when it is paired,** and if its app is too
+  old it stops there, before it is in any list.
+- **The server says the account's format before the password is used** (`/login/start`), so that an
+  old app asks for an update instead of saying that the password is wrong. It is only the server's
+  word, and a device that remembers a later one goes by that. A new device told an earlier one would
+  derive what signs in the old way. What the server gets from that is no use for guessing the
+  password, as long as the account secret key goes into it and what turned out weak isn't that very
+  step. The first list then tells the app the truth.
+- **A new account starts in the newest format its app has.** An app offered an earlier one by the
+  server doesn't sign up: there would be no earlier list to give that away.
+
+Going up protects what comes after. What the server already has in the old format it can keep, and
+the same vault is in it.
+
+**What no later format may change,** because it is how a `/2` app knows one: the field `format`,
+written `keys-cloud-<kind>/<number>`, on the kinds of things there are now and where it is now (a
+version's is in its `link`, the lists are in `lists`).
+
+**What is left for whoever writes `/3`:**
+
+- Its app also writes `/2`, in every account that hasn't gone up. Whatever it writes there, receipts
+  and envelopes included, is in the account's format and not in the app's newest. One receipt in
+  `/3` would have every `/2` app of the account asking for an update.
+- The server holds everything it takes to the format of the account's newest list, by the same rules
+  as the devices. It goes on taking receipts that say `reads` is 2: those are the ones that say who
+  isn't ready.
+- An app reads a delivery and an envelope only in the format of the list they come with.
+- The account goes up only when the person's apps are ready.
+
 ## What was weighed
 
 - **Keeping ChaCha20-Poly1305** with a JavaScript library in the browser. It works, but adds a
@@ -296,6 +350,11 @@ rest, in the same write.
   under. It proves as much, but a device that only reads writes none, and may never.
 - **Holding back "removed" until every device confirms.** One in a drawer would hold it for months,
   and the keys have changed for good either way. The app says who hasn't, instead.
+- **A field in the list with the lowest format accepted,** as the plan first said. It would allow a
+  time with both formats in use. But an app that can't read the new one can't read the list that says
+  so, so there is no such time, and the field could only disagree with the list's own number.
+- **A number for each format.** A list in `/3` with versions in `/2` would be one more combination to
+  check for each pair, and the weakest one allowed is what counts.
 - **The kit as one more device in the list.** Each rule about devices would need its exception for
   the kit, and one forgotten would let a sheet of paper write the vault.
 

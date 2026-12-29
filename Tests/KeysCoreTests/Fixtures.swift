@@ -20,7 +20,7 @@ func pbkdf2Hex(_ password: String, salt: String, iterations: Int) -> String {
 /// A device list as accepted, trusting `devices`, without the sealing: what versions are checked
 /// against.
 func list(_ devices: [PairedDevice], version: UInt64 = 1, epoch: UInt32 = 1, at vault: ChainHead = .start) -> DeviceList.State {
-    DeviceList.State(head: ChainHead(version: version, hash: Data(repeating: UInt8(version), count: 32), epoch: epoch), vault: vault, kit: RecoveryKey().kit(), contents: DeviceListContents(devices: devices.map { $0.record() }))
+    DeviceList.State(format: DeviceList.format, head: ChainHead(version: version, hash: Data(repeating: UInt8(version), count: 32), epoch: epoch), vault: vault, kit: RecoveryKey().kit(), contents: DeviceListContents(devices: devices.map { $0.record() }))
 }
 
 extension CloudBlob {
@@ -262,27 +262,27 @@ func firstFormats() -> [String] {
     return [
         describe {
             var envelope = try KeyEnvelope.recoveryKey(recovery, sealing: key, accountID: account)
-            envelope.format = "keys-cloud-envelope/1"
+            envelope.format = CloudFormat(.envelope, number: 1)
             _ = try envelope.open(recoveryKey: recovery, accountID: account, currentEpoch: 1)
             return "opened"
         },
         describe {
             var blob = try CloudBlob.seal(Data("v1".utf8), with: key, accountID: account, under: list([mac]), after: .start, device: mac.signer)
-            blob.link.format = "keys-cloud-blob/1"
+            blob.link.format = CloudFormat(.blob, number: 1)
             try blob.sign(as: mac)
             _ = try blob.open(with: key, accountID: account, lists: [list([mac])], after: .start)
             return "opened"
         },
         describe {
             var list = try writeList(DeviceListContents(devices: [mac.record()]), with: key, accountID: account, after: nil, vault: .start, signer: mac.signer)
-            list.format = "keys-cloud-devices/1"
+            list.format = CloudFormat(.devices, number: 1)
             list.signature = try mac.signer.sign(list.signedBytes, for: .deviceList)
             _ = try list.open(with: key, accountID: account, after: nil)
             return "opened"
         },
         describe {
             var delivery = try KeyDelivery.seal(.init(secretKey: secretKey, vaultKey: key), to: mac.id, agreementKey: mac.agreement.publicKey.x963Representation, accountID: account, list: ChainHead(version: 1, hash: Data(repeating: 1, count: 32), epoch: 1), from: mac.signer)
-            delivery.format = "keys-cloud-delivery/1"
+            delivery.format = CloudFormat(.delivery, number: 1)
             delivery.signature = try mac.signer.sign(delivery.signedBytes, for: .keyDelivery)
             _ = try delivery.open(as: mac.id, agreementKey: mac.agreement, accountID: account, senderKey: mac.signing.publicKey)
             return "opened"

@@ -76,6 +76,13 @@ describe("how far each device has read", () => {
     const again = receipt(account, pad, l2, v2, 1);
     expect(await send(again)).toEqual(taken);
     expect(await kept()).toEqual([again]);
+    // So does one that says the app was updated since, and reads a later format.
+    const updated = receipt(account, pad, l2, v2, 1, Purpose.receipt, 3);
+    expect(await send(updated)).toEqual(taken);
+    expect(await kept()).toEqual([updated]);
+    // Sent again, by whoever kept it, the one from before doesn't hide that.
+    expect(await send(again)).toEqual(taken);
+    expect(await kept()).toEqual([updated]);
   });
 
   it("has to be somewhere the account has been", async () => {
@@ -98,7 +105,7 @@ describe("how far each device has read", () => {
       receipt(account, new TestDevice(), account.list, v1), receipt(account, posing, account.list, v1), receipt(account, pad, account.list, v1, 1, Purpose.login),
       // Changed since, each part of it.
       { ...good, accountID: upper(other.accountID) }, { ...good, deviceID: upper(account.deviceID) }, { ...good, list: { ...good.list, version: 2 } }, { ...good, vault: start },
-      { ...good, createdAtMillis: 2 }, { ...good, signature: b64(64) },
+      { ...good, reads: 3 }, { ...good, createdAtMillis: 2 }, { ...good, signature: b64(64) },
       // An account that isn't.
       receipt({ accountID: crypto.randomUUID() }, pad, account.list, v1),
     ];
@@ -108,7 +115,7 @@ describe("how far each device has read", () => {
 
   it("has the shape KeysCore gives it", async () => {
     const good = receipt(account, pad, account.list, v1);
-    for (const change of [{ format: "keys-cloud-receipt/1" }, { list: start }, { createdAtMillis: 1.5 }, { signature: b64(63) }, { vault: { ...v1, hash: b64(31) } }]) {
+    for (const change of [{ format: "keys-cloud-receipt/1" }, { format: "keys-cloud-receipt/3" }, { format: "keys-cloud-blob/2" }, { list: start }, { reads: 1 }, { reads: 2.5 }, { reads: 2 ** 32 }, { createdAtMillis: 1.5 }, { signature: b64(63) }, { vault: { ...v1, hash: b64(31) } }]) {
       expect(await send({ ...good, ...change })).toEqual([400, { error: "badRequest" }]);
     }
     expect(await send({ ...good, note: "a".repeat(4096) })).toEqual([413, { error: "tooLarge" }]);

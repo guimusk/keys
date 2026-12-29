@@ -44,6 +44,7 @@ export const migrations: string[][] = [
       receipt text,
       receipt_list bigint,
       receipt_vault bigint,
+      receipt_reads bigint,
       PRIMARY KEY (account_id, device_id),
       UNIQUE (account_id, signing_key)
     )`,

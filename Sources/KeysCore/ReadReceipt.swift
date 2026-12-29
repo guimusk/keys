@@ -13,7 +13,7 @@ import Foundation
 /// A browser gives none. Its code comes from the server each time, so its word on this would be
 /// the server's.
 public struct ReadReceipt: Codable, Equatable, Sendable {
-    public static let format = "keys-cloud-receipt/2"
+    public static let format = CloudFormat(.receipt)
 
     public var format = ReadReceipt.format
     public var accountID: UUID
@@ -23,6 +23,9 @@ public struct ReadReceipt: Codable, Equatable, Sendable {
     /// The newest version of the vault it accepted: from before `list`, if it took the new keys and
     /// couldn't read on (its session had ended).
     public var vault: ChainHead
+    /// The newest format its app reads (`CloudFormat.current`). The account goes up to a later one
+    /// once every app says it reads it, or whoever has an older one is locked out until it's updated.
+    public var reads: UInt32
     /// Milliseconds since 1970, as written by the device (its clock: shown, never trusted).
     public var createdAtMillis: Int64
     /// P256 ECDSA by the device, over `signedBytes`.
@@ -31,7 +34,7 @@ public struct ReadReceipt: Codable, Equatable, Sendable {
     public var createdAt: Date { Date(timeIntervalSince1970: Double(createdAtMillis) / 1000) }
 
     var signedBytes: Data {
-        Data("\(format)|\(accountID.uuidString.lowercased())|\(deviceID.uuidString.lowercased())|\(list.text)|\(vault.text)|\(createdAtMillis)".utf8)
+        Data("\(format)|\(accountID.uuidString.lowercased())|\(deviceID.uuidString.lowercased())|\(list.text)|\(vault.text)|\(reads)|\(createdAtMillis)".utf8)
     }
 
     /// The word of `device`, an app in the list it holds, for what it holds.
@@ -41,6 +44,7 @@ public struct ReadReceipt: Codable, Equatable, Sendable {
         deviceID = device.deviceID
         list = held.list.head
         vault = held.vault
+        reads = CloudFormat.current
         createdAtMillis = Int64((date.timeIntervalSince1970 * 1000).rounded(.down))
         signature = Data()
         signature = try device.sign(signedBytes, for: .receipt)
@@ -83,7 +87,7 @@ extension ReadReceipt {
         return inForce.contents.devices.filter { $0.role == .app && $0.deviceID != me }.map { device in
             let key = inForce.contents.managingKey(of: device.deviceID)
             let signed = receipts.filter { receipt in
-                receipt.format == format && receipt.accountID == accountID && receipt.deviceID == device.deviceID
+                (try? receipt.format.check(.receipt)) != nil && receipt.accountID == accountID && receipt.deviceID == device.deviceID
                     && key.map { DeviceSigner.verify(receipt.signature, of: receipt.signedBytes, for: .receipt, by: $0) } ?? false
             }
             // The server keeps one of each. Shown more, one that parted is never talked over.

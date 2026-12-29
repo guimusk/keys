@@ -9,7 +9,7 @@ import Foundation
 /// be moved to another account, passed off as another epoch, or have its parameters weakened
 /// without failing to open.
 public struct KeyEnvelope: Codable, Equatable, Sendable {
-    public static let format = "keys-cloud-envelope/2"
+    public static let format = CloudFormat(.envelope)
 
     public enum Method: Codable, Equatable, Sendable {
         /// PBKDF2-HMAC-SHA256 over the master password, with the account secret key mixed in
@@ -96,7 +96,7 @@ public struct KeyEnvelope: Codable, Equatable, Sendable {
     }
 
     private func check(_ expected: UUID, _ currentEpoch: UInt32) throws {
-        guard format == Self.format else { throw KeysCore.Failure.unknownFormat }
+        try format.check(.envelope)
         guard accountID == expected else { throw KeysCore.Failure.cannotOpen }
         guard keyEpoch >= currentEpoch else { throw KeysCore.Failure.rolledBack }
     }

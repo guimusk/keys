@@ -102,6 +102,8 @@ describe("the vault's versions", () => {
     const { link, sealed } = blob(account, 1, zeros).blob;
     for (const broken of [
       { link: { ...link, format: "keys-cloud-blob/1" }, sealed }, // the first format, which nothing was stored in
+      { link: { ...link, format: "keys-cloud-blob/3" }, sealed },
+      { link: { ...link, format: "keys-cloud-devices/2" }, sealed },
       { link: { ...link, previousHash: "not base64!" }, sealed },
       { link: { ...link, previousHash: b64(31) }, sealed },
       { link: { ...link, signature: b64(70) }, sealed },

@@ -73,8 +73,8 @@ struct AccountReadingTests {
         #expect(accountReading(.olderKeyAndNothingNew) == "rolledBack")
         // The keys changed (they are waiting for this device), or the app is out of date.
         #expect(accountReading(.keysChanged) == "cannotOpen")
-        #expect(accountReading(.laterFormat) == "unknownFormat")
-        #expect(accountReading(.laterVersionFormat) == "unknownFormat")
+        #expect(accountReading(.laterFormat) == "newerFormat")
+        #expect(accountReading(.laterVersionFormat) == "newerFormat")
     }
 
     @Test func whoeverWroteItIsRemovedAroundIt() {
