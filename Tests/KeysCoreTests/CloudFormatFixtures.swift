@@ -53,7 +53,7 @@ func openInFormat(_ number: UInt32, _ thing: AnotherFormat) -> String {
         let first = try writeList(contents, with: key, accountID: account, after: nil, vault: .start, signer: mac.signer)
         let s1 = try first.open(with: key, accountID: account, after: nil)
         let next = try forgedList(contents, with: key, accountID: account, after: s1, vault: .start, signer: mac.signer) { $0.format = CloudFormat(.devices, number: number) }
-        var blob = try CloudBlob.seal(Data("v1".utf8), with: key, accountID: account, under: s1, after: .start, device: mac.signer)
+        var blob = try CloudBlob.seal(vaultSaying("v1"), with: key, accountID: account, under: s1, after: .start, device: mac.signer)
         switch thing {
         case .list: _ = try AccountReading.read(lists: [next], versions: [], from: [s1], vault: .start, with: key, accountID: account)
         case .listAlone: _ = try next.open(with: key, accountID: account, after: s1)
@@ -62,7 +62,7 @@ func openInFormat(_ number: UInt32, _ thing: AnotherFormat) -> String {
         case .version, .earlierVersion:
             blob.link.format = CloudFormat(.blob, number: number)
             try blob.sign(as: mac)
-            if thing == .version { return String(decoding: try blob.open(with: key, accountID: account, lists: [s1], after: .start), as: UTF8.self) }
+            if thing == .version { return try whatVaultSays(blob.open(with: key, accountID: account, lists: [s1], after: .start)) }
             let held = AccountState(accountID: account, vaultKey: key, secretKey: AccountSecretKey(), list: s1, vault: blob.head)
             _ = try held.open(blob, before: [])
         case .delivery:
@@ -108,7 +108,7 @@ func formatChange(_ change: FormatChange) -> String {
             return "list \(state.head.version) in format \(state.format.number)"
         }
         func summary(_ reading: AccountReading) -> String { reading.refused == nil ? "read" : "refused, to go around" }
-        let v1 = try CloudBlob.seal(Data("v1".utf8), with: key, accountID: account, under: s1, after: .start, device: mac.signer)
+        let v1 = try CloudBlob.seal(vaultSaying("v1"), with: key, accountID: account, under: s1, after: .start, device: mac.signer)
         func version(under list: DeviceList.State) throws -> String { "v\(try v1.link.verify(accountID: account, lists: [list], after: .start).version)" }
 
         switch change {
@@ -126,7 +126,7 @@ func formatChange(_ change: FormatChange) -> String {
             _ = try writeList(both, with: key, accountID: account, after: held(in: now + 1), vault: .start, signer: mac.signer)
             return "written"
         case .sealsAfterGoingUp:
-            _ = try CloudBlob.seal(Data("v2".utf8), with: key, accountID: account, under: held(in: now + 1), after: .start, device: mac.signer)
+            _ = try CloudBlob.seal(vaultSaying("v2"), with: key, accountID: account, under: held(in: now + 1), after: .start, device: mac.signer)
             return "sealed"
         case .versionUnderTheListBefore:
             // From before the account went up: good, under the list of its time.

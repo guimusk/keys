@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { deviceListHeader, envelopeHeader, readCanonical, readDeviceListContents, readKeysSent, unpad, vaultLinkHeader } from "keys-cloud-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { canonicalBase64, random, SecretBox } from "../src/crypto.js";
 import { type Blob, blobSchema, deliverySchema, deliverySignedBytes, type DeviceList, deviceListHash, deviceListSchema, deviceListSignedBytes, envelopeMethod, envelopeSchema, receiptSchema, receiptSignedBytes, rotationSchema, vaultLinkHash, vaultLinkSignedBytes } from "../src/formats.js";
@@ -15,6 +16,13 @@ const vaultKey = bytes(keys.vaultKey);
 const removal = vectors.rotation;
 const removed = rotationSchema.parse(removal.rotation);
 const back = rotationSchema.parse(vectors.around.rotation);
+
+/** The vault, as the browser gets it: padded and written the one way there is. */
+function vaultText(opened: Uint8Array): string {
+  const contents = unpad(opened);
+  readCanonical(contents);
+  return Buffer.from(contents).toString("utf8");
+}
 
 /** Each way `item` could be changed on the server and still have its shape: one per header field, and one bit of what's sealed. */
 function changes<T extends { sealed: string }>(item: T, fields: Partial<T>): T[] {
@@ -34,7 +42,7 @@ describe("what KeysCore sealed and signed", () => {
 
   it("is signed by its device, or the third list by the recovery kit, each for its own purpose", () => {
     const delivery = deliverySchema.parse(vectors.deliveries[0].delivery);
-    type Signed = [string, Buffer, string, Buffer];
+    type Signed = [string, Uint8Array, string, Buffer];
     const signed: Signed[] = [
       ...blobs.map(({ link }): Signed => [Purpose.blob, vaultLinkSignedBytes(link), link.signature, signingKey]),
       ...lists.map((list): Signed => [Purpose.deviceList, deviceListSignedBytes(list), list.signature, list.signerID === list.kit.kitID ? bytes(list.kit.signingKey) : signingKey]),
@@ -60,9 +68,9 @@ describe("what KeysCore sealed and signed", () => {
     for (const item of vectors.envelopes) {
       const envelope = envelopeSchema.parse(item);
       const key = await ways[envelopeMethod(envelope)](envelope as never);
-      expect((await web.open(key, web.envelopeHeader(envelope), bytes(envelope.sealed))).equals(vaultKey)).toBe(true);
+      expect((await web.open(key, envelopeHeader(envelope), bytes(envelope.sealed))).equals(vaultKey)).toBe(true);
       for (const changed of changes(envelope, { accountID: keys.recipientID, keyEpoch: 2 })) {
-        await expect(web.open(key, web.envelopeHeader(changed), bytes(changed.sealed))).rejects.toThrow();
+        await expect(web.open(key, envelopeHeader(changed), bytes(changed.sealed))).rejects.toThrow();
       }
       opened.add(envelopeMethod(envelope));
     }
@@ -73,18 +81,18 @@ describe("what KeysCore sealed and signed", () => {
     const key = await web.aesKey(vaultKey);
     const other = { version: 9, hash: account.serverSalt, epoch: 2 };
     for (const [i, { link, sealed }] of blobs.entries()) {
-      expect(web.unpad(await web.open(key, web.linkHeader(link), bytes(sealed))).toString("utf8")).toBe(vectors.blobs[i].contents);
+      expect(vaultText(await web.open(key, vaultLinkHeader(link), bytes(sealed)))).toBe(vectors.blobs[i].contents);
       for (const changed of changes({ ...link, sealed }, { accountID: keys.recipientID, version: 9, previousHash: account.serverSalt, list: other, deviceID: keys.recipientID, createdAtMillis: 1 })) {
-        await expect(web.open(key, web.linkHeader(changed), bytes(changed.sealed))).rejects.toThrow();
+        await expect(web.open(key, vaultLinkHeader(changed), bytes(changed.sealed))).rejects.toThrow();
       }
     }
     for (const [i, list] of lists.entries()) {
-      expect(JSON.parse((await web.open(key, web.listHeader(list), bytes(list.sealed))).toString("utf8"))).toEqual(vectors.deviceLists[i].contents);
+      expect(readDeviceListContents(await web.open(key, deviceListHeader(list), bytes(list.sealed)))).toEqual(vectors.deviceLists[i].contents);
       for (const changed of changes(list, {
         accountID: keys.recipientID, version: 9, previousHash: account.serverSalt, keyEpoch: 2, vault: other, signerID: keys.recipientID,
         kit: { ...list.kit, kitID: keys.recipientID },
       }).concat({ ...list, kit: { ...list.kit, signingKey: account.login.signingKey } })) {
-        await expect(web.open(key, web.listHeader(changed), bytes(changed.sealed))).rejects.toThrow();
+        await expect(web.open(key, deviceListHeader(changed), bytes(changed.sealed))).rejects.toThrow();
       }
     }
   });
@@ -92,24 +100,24 @@ describe("what KeysCore sealed and signed", () => {
   it("delivers the keys to the device they were sealed for", async () => {
     const { delivery, payload } = vectors.deliveries[0];
     const { key, bound } = await web.deliveryKey(deliverySchema.parse(delivery), bytes(keys.recipientAgreementKey));
-    expect(JSON.parse((await web.open(key, bound, bytes(delivery.sealed))).toString("utf8"))).toEqual(payload);
+    expect(readKeysSent(await web.open(key, bound, bytes(delivery.sealed)), 1)).toEqual(payload);
   });
 
   it("opens after a device is removed with the new keys, and with none of the old", async () => {
     const raw = bytes(removal.vaultKey);
     const key = await web.aesKey(raw);
-    expect(web.unpad(await web.open(key, web.linkHeader(removed.blob.link), bytes(removed.blob.sealed))).toString("utf8")).toBe(removal.contents);
-    expect(JSON.parse((await web.open(key, web.listHeader(removed.list), bytes(removed.list.sealed))).toString("utf8"))).toEqual(removal.devices);
+    expect(vaultText(await web.open(key, vaultLinkHeader(removed.blob.link), bytes(removed.blob.sealed)))).toBe(removal.contents);
+    expect(readDeviceListContents(await web.open(key, deviceListHeader(removed.list), bytes(removed.list.sealed)))).toEqual(removal.devices);
     const signIn = (secretKey: string) => web.passwordKeys(account.password, web.base32Bytes(secretKey, 16), account.accountID, bytes(account.serverSalt), account.iterations);
     const [now, before] = [await signIn(removal.secretKey), await signIn(account.secretKey)];
     expect([before.loginSecret.toString("base64"), now.loginSecret.toString("base64")]).toEqual([removed.loginSecret, removed.newLoginSecret]);
     const [password, kit] = removed.envelopes;
-    const opens = async (wrapping: CryptoKey, envelope: typeof password) => (await web.open(wrapping, web.envelopeHeader(envelope!), bytes(envelope!.sealed))).equals(raw);
+    const opens = async (wrapping: CryptoKey, envelope: typeof password) => (await web.open(wrapping, envelopeHeader(envelope!), bytes(envelope!.sealed))).equals(raw);
     expect(await opens(now.wrappingKey, password)).toBe(true);
     expect(await opens(await web.recoveryKey(web.base32Bytes(removal.recoveryKey, 32), kit!), kit)).toBe(true);
     await expect(opens(before.wrappingKey, password)).rejects.toThrow();
     await expect(opens(await web.recoveryKey(web.base32Bytes(keys.recoveryKey, 32), kit!), kit)).rejects.toThrow();
-    await expect(web.open(await web.aesKey(vaultKey), web.linkHeader(removed.blob.link), bytes(removed.blob.sealed))).rejects.toThrow();
+    await expect(web.open(await web.aesKey(vaultKey), vaultLinkHeader(removed.blob.link), bytes(removed.blob.sealed))).rejects.toThrow();
   });
 });
 

@@ -31,7 +31,7 @@ func writeList(_ contents: DeviceListContents, with key: VaultKey, accountID: UU
 func forgedList(_ contents: DeviceListContents?, with key: VaultKey, accountID: UUID, after previous: DeviceList.State, vault: ChainHead, signer: DeviceSigner, change: (inout DeviceList) -> Void = { _ in }) throws -> DeviceList {
     var list = DeviceList(accountID: accountID, version: previous.head.version + 1, previousHash: previous.head.hash, keyEpoch: previous.head.epoch, vault: vault, kit: previous.kit, signerID: signer.deviceID, sealed: Data(), signature: Data())
     change(&list)
-    list.sealed = try contents.map { try CloudSeal.seal(JSONEncoder().encode($0), using: key.key, authenticating: list.header) } ?? KeyEnvelope.randomBytes(300)
+    list.sealed = try contents.map { try CloudSeal.seal(CanonicalJSON.write($0), using: key.key, authenticating: list.header) } ?? KeyEnvelope.randomBytes(300)
     list.signature = try signer.sign(list.signedBytes, for: .deviceList)
     return list
 }
@@ -169,7 +169,7 @@ func deviceList(_ scenario: ListScenario) -> String {
 
 enum KitScenario {
     case addsAnApp, thenTheLostMacGoes
-    case addsABrowser, addsTwo, addsNone, removes, renames, rotates, putsItFirst
+    case addsABrowser, addsTwo, addsNone, removes, renames, respells, rotates, putsItFirst
     case writesTheVault, sendsKeys
     case otherKey, oldKit, oldKitSigns
     case keptByARotation, replacedWithoutOne, sharesADevicesID, sharesADevicesKey, badKey
@@ -186,10 +186,12 @@ func recoveryKit(_ scenario: KitScenario) -> String {
         if scenario == .sharesADevicesID { firstKit.kitID = lost.id }
         if scenario == .sharesADevicesKey { firstKit.signingKey = lost.signing.publicKey.x963Representation }
         if scenario == .badKey { firstKit.signingKey = Data(repeating: 4, count: 65) }
-        let first = DeviceListContents(devices: [lost.record()])
+        var asItWas = lost.record()
+        if scenario == .respells { asItWas.name = "Escrit\u{F3}rio" }
+        let first = DeviceListContents(devices: [asItWas])
         let l1 = try DeviceList.write(first, with: key, accountID: account, after: nil, vault: .start, newKit: firstKit, signer: lost.signer)
         let s1 = try l1.open(with: key, accountID: account, after: nil)
-        let v1 = try CloudBlob.seal(Data("v1".utf8), with: key, accountID: account, under: s1, after: .start, device: lost.signer)
+        let v1 = try CloudBlob.seal(vaultSaying("v1"), with: key, accountID: account, under: s1, after: .start, device: lost.signer)
 
         func byKit(_ devices: [DeviceRecord], key: VaultKey = key, retired: [RetiredKey] = [], newKit: RecoveryKit? = nil) throws -> String {
             let list = try DeviceList.write(DeviceListContents(devices: devices, retiredKeys: retired), with: key, accountID: account, after: s1, vault: v1.head, newKit: newKit, signer: kitSigner)
@@ -204,8 +206,8 @@ func recoveryKit(_ scenario: KitScenario) -> String {
             let l2 = try DeviceList.adding(new.record(), with: printed, vaultKey: opened, accountID: account, after: read[0], vault: v1.head)
             // Any other device reads it as it reads any list, and sees the kit was used.
             let lists = try DeviceList.walk([l2], from: s1, with: key, accountID: account)
-            let v2 = try CloudBlob.seal(Data("v2".utf8), with: opened, accountID: account, under: lists[1], after: v1.head, device: new.signer)
-            let read2 = String(decoding: try v2.open(with: key, accountID: account, lists: lists, after: v1.head), as: UTF8.self)
+            let v2 = try CloudBlob.seal(vaultSaying("v2"), with: opened, accountID: account, under: lists[1], after: v1.head, device: new.signer)
+            let read2 = try whatVaultSays(v2.open(with: key, accountID: account, lists: lists, after: v1.head))
             if scenario == .addsAnApp { return "\(listSummary(lists)), added by \(lists[1].contents.devices[1].addedBy == kit.kitID ? "the kit" : "another"), writes \(read2)" }
             let alone = DeviceListContents(devices: [lists[1].contents.devices[1]], retiredKeys: [RetiredKey(key)])
             let l3 = try DeviceList.write(alone, with: nextKey, accountID: account, after: lists[1], vault: v2.head, newKit: RecoveryKey().kit(), signer: new.signer)
@@ -218,10 +220,14 @@ func recoveryKit(_ scenario: KitScenario) -> String {
             var renamed = lost.record()
             renamed.name = "Another"
             return try byKit([renamed, new.record(addedBy: kit.kitID)])
+        case .respells:
+            var respelled = asItWas
+            respelled.name = "Escrito\u{301}rio"
+            return try byKit([respelled, new.record(addedBy: kit.kitID)])
         case .removes: return try byKit([new.record(addedBy: kit.kitID)], key: nextKey, retired: [RetiredKey(key)], newKit: RecoveryKey().kit())
         case .rotates: return try byKit([lost.record(), new.record(addedBy: kit.kitID)], key: nextKey, retired: [RetiredKey(key)], newKit: RecoveryKey().kit())
         case .writesTheVault:
-            return "\(try CloudBlob.seal(Data("v2".utf8), with: key, accountID: account, under: s1, after: v1.head, device: kitSigner).head.version)"
+            return "\(try CloudBlob.seal(vaultSaying("v2"), with: key, accountID: account, under: s1, after: v1.head, device: kitSigner).head.version)"
         case .sendsKeys:
             let l2 = try DeviceList.write(DeviceListContents(devices: [lost.record()], retiredKeys: [RetiredKey(key)]), with: nextKey, accountID: account, after: s1, vault: v1.head, newKit: kitAgain(kit), signer: lost.signer)
             let delivery = try KeyDelivery.seal(.init(secretKey: AccountSecretKey(), vaultKey: nextKey), to: lost.id, agreementKey: lost.record().agreementKey, accountID: account, list: l2.head, from: kitSigner)
@@ -273,8 +279,8 @@ func role(_ scenario: RoleScenario) -> String {
         switch scenario {
         case .browserStartsAnAccount: return "unreachable"
         case .browserWrites:
-            let v1 = try CloudBlob.seal(Data("v1".utf8), with: key, accountID: account, under: s1, after: .start, device: browser.signer)
-            return String(decoding: try v1.open(with: key, accountID: account, lists: [s1], after: .start), as: UTF8.self)
+            let v1 = try CloudBlob.seal(vaultSaying("v1"), with: key, accountID: account, under: s1, after: .start, device: browser.signer)
+            return try whatVaultSays(v1.open(with: key, accountID: account, lists: [s1], after: .start))
         case .browserAdds: return try next(both + [phone.record(addedBy: browser.id)], by: browser.signer)
         case .browserSendsKeys:
             let list = try writeList(DeviceListContents(devices: both, retiredKeys: [RetiredKey(key)]), with: nextKey, accountID: account, after: s1, vault: .start, signer: mac.signer)
@@ -293,7 +299,7 @@ func role(_ scenario: RoleScenario) -> String {
             var l2 = try writeList(list, with: key, accountID: account, after: s1, vault: .start, signer: mac.signer)
             if scenario == .browserSignsTheInvite {
                 l2.signerID = browser.id
-                l2.sealed = try CloudSeal.seal(JSONEncoder().encode(list), using: key.key, authenticating: l2.header)
+                l2.sealed = try CloudSeal.seal(CanonicalJSON.write(list), using: key.key, authenticating: l2.header)
                 l2.signature = try browser.signer.sign(l2.signedBytes, for: .deviceList)
                 return listSummary(try l2.openAnchored(at: l2.head, with: key, accountID: account))
             }
@@ -320,17 +326,17 @@ func readFromTheListsVersion(fork: Bool) -> String {
     describe {
         let key = VaultKey(), mac = PairedDevice(), phone = PairedDevice()
         let s1 = try writeList(DeviceListContents(devices: [mac.record()]), with: key, accountID: account, after: nil, vault: .start, signer: mac.signer).open(with: key, accountID: account, after: nil)
-        let v1 = try CloudBlob.seal(Data("v1".utf8), with: key, accountID: account, under: s1, after: .start, device: mac.signer)
+        let v1 = try CloudBlob.seal(vaultSaying("v1"), with: key, accountID: account, under: s1, after: .start, device: mac.signer)
         let l2 = try writeList(DeviceListContents(devices: [mac.record(), phone.record(addedBy: mac.id)]), with: key, accountID: account, after: s1, vault: v1.head, signer: mac.signer)
         // The phone holds this list alone, as a pairing leaves it.
         let state = try l2.openAnchored(at: l2.head, with: key, accountID: account)
-        let first = String(decoding: try v1.open(with: key, accountID: account, lists: [state], after: state.vault), as: UTF8.self)
-        var v2 = try CloudBlob.seal(Data("v2".utf8), with: key, accountID: account, under: state, after: v1.head, device: mac.signer)
+        let first = try whatVaultSays(v1.open(with: key, accountID: account, lists: [state], after: state.vault))
+        var v2 = try CloudBlob.seal(vaultSaying("v2"), with: key, accountID: account, under: state, after: v1.head, device: mac.signer)
         if fork {
             v2.link.previousHash = Data(repeating: 1, count: 32)
             try v2.sign(as: mac)
         }
-        return "\(first), \(String(decoding: try v2.open(with: key, accountID: account, lists: [state], after: state.vault), as: UTF8.self))"
+        return "\(first), \(try whatVaultSays(v2.open(with: key, accountID: account, lists: [state], after: state.vault)))"
     }
 }
 

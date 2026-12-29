@@ -64,7 +64,7 @@ struct CloudBlobTests {
     }
 
     @Test func openedContentsStartAtIndexZero() {
-        #expect(firstByteOfOpened() == 0x5A)
+        #expect(firstByteOfOpened() == 0x5B)
     }
 
     @Test func anAbsurdDateCannotCrashTheApp() {
@@ -72,7 +72,7 @@ struct CloudBlobTests {
     }
 
     @Test func sizesAreRoundedAndContentsIntact() {
-        let result = paddedSizes([0, 10, 4000, 4088, 4089, 10_000])
+        let result = paddedSizes([2, 10, 4000, 4088, 4089, 10_000])
         #expect(result.intact)
         // Nonce (12) + tag (16) around whole 4 KiB blocks.
         #expect(result.sizes == [4124, 4124, 4124, 4124, 8220, 12316])

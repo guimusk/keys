@@ -15,10 +15,10 @@ private struct Household {
         let three = [mac.record(), pad.record(addedBy: mac.id), phone.record(addedBy: mac.id)]
         l1 = try DeviceList.write(DeviceListContents(devices: three), with: key, accountID: account, after: nil, vault: .start, newKit: printed.kit(), signer: mac.signer)
         s1 = try l1.open(with: key, accountID: account, after: nil)
-        v1 = try CloudBlob.seal(Data("v1".utf8), with: key, accountID: account, under: s1, after: .start, device: mac.signer)
+        v1 = try CloudBlob.seal(vaultSaying("v1"), with: key, accountID: account, under: s1, after: .start, device: mac.signer)
         l2 = try DeviceList.write(DeviceListContents(devices: three + [browser.record(addedBy: mac.id, role: .browser)]), with: key, accountID: account, after: s1, vault: v1.head, signer: mac.signer)
         s2 = try l2.open(with: key, accountID: account, after: s1)
-        v2 = try CloudBlob.seal(Data("v2".utf8), with: key, accountID: account, under: s2, after: v1.head, device: phone.signer)
+        v2 = try CloudBlob.seal(vaultSaying("v2"), with: key, accountID: account, under: s2, after: v1.head, device: phone.signer)
     }
 
     /// The list after the second (or `previous`), saying whatever `signer` likes.
@@ -44,7 +44,7 @@ private struct Household {
     func heavy() throws -> DeviceListContents {
         var contents = crowded(990)
         for i in contents.devices.indices.dropFirst(4) { contents.devices[i].name = "" }
-        var left = try DeviceList.Limits.device.sealed - 28 - JSONEncoder().encode(contents).count
+        var left = try DeviceList.Limits.device.sealed - 28 - CanonicalJSON.write(contents).count
         for i in contents.devices.indices.dropFirst(4) {
             let count = min(DeviceRecord.maximumNameBytes, left / 6)
             contents.devices[i].name = String(repeating: "\u{1}", count: count)
@@ -209,7 +209,7 @@ func goingAround(_ scenario: AroundScenario) -> String {
             let reading = try home.read([bad])
             guard case .device(let writer) = reading.refused?.writer, let list = reading.lists.last else { return "nobody to remove" }
             let held = AccountState(accountID: account, vaultKey: home.key, secretKey: home.secretKey, list: list, vault: reading.vault)
-            let made = try KeyRotation.make(removing: [writer], from: held, vault: Data("v3".utf8), password: password, serverSalt: accountSalt, iterations: rounds, sheet: sheet, device: home.pad.signer)
+            let made = try KeyRotation.make(removing: [writer], from: held, vault: vaultSaying("v3"), password: password, serverSalt: accountSalt, iterations: rounds, sheet: sheet, device: home.pad.signer)
             let rotation = made.rotation
             switch scenario {
             case .newMacFollows:
@@ -251,7 +251,7 @@ func goingAround(_ scenario: AroundScenario) -> String {
         let staying: Set = scenario == .onlyTheKitLeftOthersFollow ? [new.id, home.mac.id, home.pad.id] : [new.id]
         let gone = Set(held.list.contents.devices.map(\.deviceID)).subtracting(staying)
         let claimed = scenario == .anotherAdding ? try DeviceList.adding(new.record(), with: home.printed, vaultKey: home.key, accountID: account, after: base, vault: reading.vault) : adding
-        let rotation = try KeyRotation.make(removing: gone, adding: claimed, from: held, vault: Data("v3".utf8), password: password, serverSalt: accountSalt, iterations: rounds, sheet: sheet, device: new.signer).rotation
+        let rotation = try KeyRotation.make(removing: gone, adding: claimed, from: held, vault: vaultSaying("v3"), password: password, serverSalt: accountSalt, iterations: rounds, sheet: sheet, device: new.signer).rotation
         guard let sent = rotation.adding else { return "the kit's list is missing" }
         if scenario == .onlyTheKitLeftOthersFollow {
             guard let delivery = rotation.deliveries.first(where: { $0.recipientID == home.mac.id }) else { return "nothing sent" }

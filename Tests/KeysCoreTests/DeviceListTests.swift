@@ -95,6 +95,7 @@ struct RecoveryKitTests {
         #expect(recoveryKit(.addsNone) == "untrustedSignature")
         #expect(recoveryKit(.putsItFirst) == "untrustedSignature")
         #expect(recoveryKit(.renames) == "untrustedSignature")
+        #expect(recoveryKit(.respells) == "untrustedSignature")
         #expect(recoveryKit(.removes) == "untrustedSignature")
         #expect(recoveryKit(.rotates) == "untrustedSignature")
         #expect(recoveryKit(.writesTheVault) == "untrustedSignature")

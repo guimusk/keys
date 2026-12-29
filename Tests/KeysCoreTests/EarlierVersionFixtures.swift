@@ -19,7 +19,7 @@ func earlierVersion(_ scenario: EarlierScenario) -> String {
         let l1 = try DeviceList.write(DeviceListContents(devices: [mac.record(), phone.record(addedBy: mac.id)]), with: key, accountID: account, after: nil, vault: .start, newKit: printed.kit(), signer: mac.signer)
         let s1 = try l1.open(with: key, accountID: account, after: nil)
         func write(_ text: String, after parent: ChainHead, by device: PairedDevice) throws -> CloudBlob {
-            try CloudBlob.seal(Data(text.utf8), with: key, accountID: account, under: s1, after: parent, device: device.signer)
+            try CloudBlob.seal(vaultSaying(text), with: key, accountID: account, under: s1, after: parent, device: device.signer)
         }
         let v1 = try write("v1", after: .start, by: mac), v2 = try write("v2", after: v1.head, by: mac)
         var v3 = try write("", after: v2.head, by: phone)
@@ -29,7 +29,7 @@ func earlierVersion(_ scenario: EarlierScenario) -> String {
             v3.link.signature = try phone.signer.sign(v3.link.signedBytes, for: .blob)
         }
         var held = AccountState(accountID: account, vaultKey: key, secretKey: AccountSecretKey(), list: s1, vault: v3.head)
-        func opened(_ blob: CloudBlob, before later: [VaultLink]) throws -> String { String(decoding: try held.open(blob, before: later), as: UTF8.self) }
+        func opened(_ blob: CloudBlob, before later: [VaultLink]) throws -> String { try whatVaultSays(held.open(blob, before: later)) }
         /// The phone removed by `device`, with `contents` in the vault from there on.
         func removePhone(by device: PairedDevice, adding: DeviceList? = nil, vault contents: Data) throws -> (rotation: KeyRotation, held: AccountState) {
             try KeyRotation.make(removing: device.id == mac.id ? [phone.id] : [phone.id, mac.id], adding: adding, from: held, vault: contents, password: password, serverSalt: accountSalt, iterations: rounds, sheet: RecoverySheet(), device: device.signer)
@@ -40,13 +40,13 @@ func earlierVersion(_ scenario: EarlierScenario) -> String {
         case .twoBefore: return try opened(v1, before: [v2.link, v3.link])
         case .theOneHeld: return try "nothing" + opened(v3, before: [])
         case .fromBeforeAChangeOfKeys:
-            let made = try removePhone(by: mac, vault: Data("v4".utf8))
+            let made = try removePhone(by: mac, vault: vaultSaying("v4"))
             held = made.held
             return try "\(opened(v1, before: [v2.link, v3.link, made.rotation.blob.link])), \(opened(made.rotation.blob, before: []))"
         case .broughtBackByANewMac, .broughtBackWhenTheNewestDoesNotOpen:
             // With the sheet alone: it reads the account, finds the vault spoiled, and removes who did it.
             let reading = try AccountReading.read(lists: [l1], versions: [v1.link, v2.link, v3.link], with: key, accountID: account)
-            let newest = describe { try v3.open(with: key, accountID: account, lists: reading.lists, after: reading.vault).isEmpty ? "empty" : "something" }
+            let newest = describe { try v3.open(with: key, accountID: account, lists: reading.lists, after: reading.vault) == vaultSaying("") ? "empty" : "something" }
             let adding = try DeviceList.adding(new.record(), with: printed, vaultKey: key, accountID: account, after: s1, vault: reading.vault)
             held = AccountState(accountID: account, vaultKey: key, secretKey: held.secretKey, list: try adding.open(with: key, accountID: account, after: s1), vault: reading.vault)
             let made = try removePhone(by: new, adding: adding, vault: held.open(v2, before: [v3.link]))

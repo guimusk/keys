@@ -199,8 +199,8 @@ public struct CloudBlob: Codable, Equatable, Sendable {
     /// Where the chain stands once this version is accepted.
     public var head: ChainHead { link.head }
 
-    /// Seals `contents` (the vault, encoded) as the version after `parent`, written by `device`
-    /// under `list`, the newest list it accepted, with that list's vault key.
+    /// Seals `contents` (the vault, as `CanonicalJSON`) as the version after `parent`, written by
+    /// `device` under `list`, the newest list it accepted, with that list's vault key.
     public static func seal(_ contents: Data, with vaultKey: VaultKey, accountID: UUID, under list: DeviceList.State, after parent: ChainHead, device: DeviceSigner, at date: Date = Date()) throws -> CloudBlob {
         guard parent.version < UInt64.max else { throw KeysCore.Failure.unknownFormat }
         // Under the key in force: a retired one stays retired.
@@ -208,6 +208,7 @@ public struct CloudBlob: Codable, Equatable, Sendable {
         guard vaultKey.epoch == list.head.epoch else { throw KeysCore.Failure.missingDeviceList }
         // The list was written with a later version in hand: read that far first.
         guard parent.version >= list.vault.version else { throw KeysCore.Failure.missingVersions }
+        try CanonicalJSON.check(contents)
         var link = VaultLink(
             accountID: accountID, version: parent.version + 1, previousHash: parent.hash, list: list.head,
             deviceID: device.deviceID, createdAtMillis: Int64((date.timeIntervalSince1970 * 1000).rounded(.down)),
@@ -234,7 +235,9 @@ public struct CloudBlob: Codable, Equatable, Sendable {
         guard Data(SHA256.hash(data: sealed)) == link.sealedHash else { throw KeysCore.Failure.untrustedSignature }
         guard link.list.epoch == vaultKey.epoch else { throw KeysCore.Failure.cannotOpen }
         do {
-            return try Self.unpad(CloudSeal.open(sealed, using: vaultKey.key, authenticating: link.header))
+            let contents = try Self.unpad(CloudSeal.open(sealed, using: vaultKey.key, authenticating: link.header))
+            try CanonicalJSON.check(contents)
+            return contents
         } catch {
             throw KeysCore.Failure.cannotOpen
         }
@@ -254,7 +257,10 @@ public struct CloudBlob: Codable, Equatable, Sendable {
         let length = padded.prefix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
         guard length <= UInt64(padded.count - 8) else { throw KeysCore.Failure.cannotOpen }
         // A copy, so its indices start at 0 like any other Data.
-        return Data(padded.dropFirst(8).prefix(Int(length)))
+        let contents = Data(padded.dropFirst(8).prefix(Int(length)))
+        // Nothing hidden after them, nor a block to spare: padded as this version pads.
+        guard pad(contents) == padded else { throw KeysCore.Failure.cannotOpen }
+        return contents
     }
 }
 

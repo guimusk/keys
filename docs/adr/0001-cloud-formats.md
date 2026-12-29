@@ -1,6 +1,6 @@
 # 1. The formats of Keys Cloud, before anyone's data is in them
 
-Date: 2026-12-27. Status: accepted, being built (the table says what is in).
+Date: 2026-12-27. Status: accepted, all of the table is in; a review from outside is to come.
 
 ## Context
 
@@ -28,7 +28,7 @@ change is a `/3`, whose apps also read and write `/2`.
 | Removing a device, the new key and the vault under it go in one write | A crash halfway locks nobody out | In |
 | A removal can go around what no device takes: a list nobody can open, or a version by a device nobody trusts | A device in the wrong hands can add one, and would block its own removal | In |
 | The recovery kit can confirm a removal, and set a new authenticator | The phone that was lost often had the authenticator | In |
-| What is sealed can be written only one way | Swift and JavaScript read a name given twice differently, so one list could say one thing to the app and another to the web vault | To do |
+| What is sealed can be written only one way | Swift and JavaScript read a name given twice differently, so one list could say one thing to the app and another to the web vault | In |
 | A receipt signed by each device after a rotation | "Removed" is shown on the devices' word, not the server's | In |
 | An account's format only goes up, and an app too old for it says so | Nobody can make a device take an older, weaker format again | In |
 
@@ -83,6 +83,31 @@ the receipts, or from there being none.
   that someone else did.
 - A role a device doesn't know makes the list unreadable to it, not a device trusted with who knows
   what.
+
+## How what is sealed is written
+
+Three things are sealed as JSON: the device list, the keys sent to a device, and the vault. Each can be
+written in one way only, and whoever opens one refuses it unless every byte is as it has to be. So
+no device can be shown something else than another by how it was written, and it doesn't matter
+which of two repeated names a language keeps.
+
+- **The form is RFC 8785** (the JSON Canonicalization Scheme): names in order, no spaces, UTF-8, and
+  a character escaped only where it has to be. Nothing here was made up for Keys.
+- **Numbers are whole, and within ±(2⁵³ − 1).** Each language writes fractions its own way, and
+  JavaScript rounds larger ones. A date is a count of milliseconds.
+- **Names are visible ASCII, without quotes or backslashes.** Swift takes two spellings of an accent
+  for one name, and JavaScript for two. What a person names goes in a value, never in a name.
+- **Lists and objects go 64 deep at most,** where the languages would each stop at a point of their own.
+- **A field nobody knows is refused, not dropped,** in the device list and in the keys sent. So a new
+  field in either is a new format. The vault is held only to the form here: what fields it has is for
+  the app to say, and an app that finds one it doesn't know must keep it.
+- **Keys retired are listed oldest first,** the only list whose order says nothing.
+- **The vault's padding is zeros, up to the first whole block,** so nothing hides after it.
+- **It is refused like anything that doesn't open,** by every device alike. So a list written another
+  way can be gone around, unless it came with a change of keys, and a vault brought back.
+
+The app and the web vault have this rule in code of their own. `cloud/vectors/canonical.json` lists
+what both take and what both refuse, and the tests of each go through all of it.
 
 ## When a device is removed
 
@@ -355,6 +380,10 @@ version's is in its `link`, the lists are in `lists`).
   so, so there is no such time, and the field could only disagree with the list's own number.
 - **A number for each format.** A list in `/3` with versions in `/2` would be one more combination to
   check for each pair, and the weakest one allowed is what counts.
+- **A binary form (CBOR, Protocol Buffers)** for what is sealed. Each has a canonical form too, but it
+  would take a library on both sides, at the point where a mistake costs most. JSON is already there.
+- **Refusing only names given twice.** Neither Swift nor JavaScript says when it finds one, so it would
+  take a reader of our own all the same, and leave every other difference open.
 - **The kit as one more device in the list.** Each rule about devices would need its exception for
   the kit, and one forgotten would let a sheet of paper write the vault.
 
@@ -364,4 +393,9 @@ version's is in its `link`, the lists are in `lists`).
 - `cloud/vectors/vectors.json` holds what KeysCore sealed and signed, with the (throwaway) keys that
   open it. The Swift tests and the API's tests both open and check all of it, the API's with
   WebCrypto, so a change on one side alone fails.
+- What the server and the web vault share is in `cloud/core`: the shapes, what each signature and
+  seal covers, and how what is sealed is written. It uses nothing of Node's, so it runs in a browser.
+  (What the recovery kit signs is still the API's alone, until the web vault needs it.)
+- The vault as the Mac keeps it isn't in this form (its dates are fractions, and so is where each item sits). What the app sends to
+  the cloud has to be written anew, and KeysCore refuses to seal anything else.
 - `/1` is refused everywhere. There is nothing to migrate.

@@ -78,7 +78,7 @@ export class TestDevice {
   }
 
   /** `DeviceSigner.sign`: the purpose label, a zero byte, the data; r‖s. */
-  sign(purpose: string, data: Buffer): string {
+  sign(purpose: string, data: Uint8Array): string {
     return sign("sha256", Buffer.concat([Buffer.from(purpose), Buffer.from([0]), data]), { key: this.keys.privateKey, dsaEncoding: "ieee-p1363" }).toString("base64");
   }
 

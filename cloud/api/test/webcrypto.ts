@@ -1,18 +1,19 @@
-import type { ChainHead, Delivery, DeviceList, Envelope, VaultLink } from "../src/formats.js";
+import { type Delivery, deliveryHeader, type Envelope } from "keys-cloud-core";
 
 /**
  * Opens what KeysCore seals with WebCrypto alone, as a browser would: the proof that the formats
- * need no library there. Only for the tests; the web app's own code will be `cloud/core`.
+ * need no library there. What is bound to each thing, and how its contents are written, is
+ * `cloud/core`'s; the keys are derived here, only for the tests, until the web app does it.
  */
 const subtle = globalThis.crypto.subtle;
 const utf8 = (text: string): Buffer => Buffer.from(text, "utf8");
 const base64 = (text: string): Buffer => Buffer.from(text, "base64");
-const sha256 = async (data: Buffer): Promise<Buffer> => Buffer.from(await subtle.digest("SHA-256", new Uint8Array(data)));
+const sha256 = async (data: Uint8Array): Promise<Buffer> => Buffer.from(await subtle.digest("SHA-256", new Uint8Array(data)));
 
 export const aesKey = (raw: Buffer): Promise<CryptoKey> => subtle.importKey("raw", new Uint8Array(raw), "AES-GCM", false, ["decrypt"]);
 
 /** `CloudSeal.open`: nonce (12 bytes), ciphertext and tag. */
-export async function open(key: CryptoKey, header: Buffer, sealed: Buffer): Promise<Buffer> {
+export async function open(key: CryptoKey, header: Uint8Array, sealed: Buffer): Promise<Buffer> {
   return Buffer.from(await subtle.decrypt({ name: "AES-GCM", iv: new Uint8Array(sealed.subarray(0, 12)), additionalData: new Uint8Array(header) }, key, new Uint8Array(sealed.subarray(12))));
 }
 
@@ -44,9 +45,8 @@ export async function passkeyKey(prfOutput: Buffer, envelope: Envelope): Promise
 }
 
 /** `KeyDelivery`: the key both sides agree on, and what the delivery is bound to. */
-export async function deliveryKey(delivery: Delivery, recipientKey: Buffer): Promise<{ key: CryptoKey; bound: Buffer }> {
-  const ids = [delivery.accountID, delivery.recipientID, delivery.senderID].map((id) => id.toLowerCase());
-  const bound = Buffer.concat([utf8([delivery.format, ...ids, headText(delivery.list), ""].join("|")), base64(delivery.ephemeralKey)]);
+export async function deliveryKey(delivery: Delivery, recipientKey: Buffer): Promise<{ key: CryptoKey; bound: Uint8Array }> {
+  const bound = deliveryHeader(delivery);
   const curve = { name: "ECDH", namedCurve: "P-256" };
   // PKCS #8 is the only way in for a private scalar without its public half.
   const pkcs8 = Buffer.concat([Buffer.from("3041020100301306072a8648ce3d020106082a8648ce3d030107042730250201010420", "hex"), recipientKey]);
@@ -55,25 +55,6 @@ export async function deliveryKey(delivery: Delivery, recipientKey: Buffer): Pro
   const shared = Buffer.from(await subtle.deriveBits({ name: "ECDH", public: theirs }, mine, 256));
   return { key: await aesKey(await hkdf(shared, await sha256(bound), utf8("keys-cloud/key-delivery/2"))), bound };
 }
-
-export function envelopeHeader(envelope: Envelope): Buffer {
-  const { method } = envelope;
-  const way = "password" in method ? ["password", "pbkdf2-sha256+secret-key", method.password.iterations, method.password.serverSalt]
-    : "recoveryKey" in method ? ["recovery", "hkdf-sha256", method.recoveryKey.salt]
-    : ["passkey", "prf-hkdf-sha256", method.passkey.credentialID, method.passkey.prfSalt];
-  return utf8([envelope.format, envelope.accountID.toLowerCase(), envelope.keyEpoch, ...way].join("|"));
-}
-
-const headText = ({ version, hash, epoch }: ChainHead): string => [version, hash, epoch].join("|");
-
-export const linkHeader = (link: VaultLink): Buffer =>
-  utf8([link.format, link.accountID.toLowerCase(), link.version, link.previousHash, headText(link.list), link.deviceID.toLowerCase(), link.createdAtMillis].join("|"));
-
-export const listHeader = (list: DeviceList): Buffer =>
-  utf8([list.format, list.accountID.toLowerCase(), list.version, list.previousHash, list.keyEpoch, headText(list.vault), list.kit.kitID.toLowerCase(), list.kit.signingKey, list.signerID.toLowerCase()].join("|"));
-
-/** `CloudBlob.unpad`: the length (8 bytes, big-endian), the contents, zeros. */
-export const unpad = (padded: Buffer): Buffer => padded.subarray(8, 8 + Number(padded.readBigUInt64BE(0)));
 
 /** `Base32Key.bytes`, for a key as it is printed: Crockford base32 in groups. */
 export function base32Bytes(text: string, count: number): Buffer {

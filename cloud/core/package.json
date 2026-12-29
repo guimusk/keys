@@ -1,0 +1,25 @@
+{
+  "name": "keys-cloud-core",
+  "private": true,
+  "type": "module",
+  "description": "Keys Cloud's formats in TypeScript, for the server and the web vault. Nothing of Node's.",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "test": "tsc -b && vitest run",
+    "typecheck": "tsc -b && tsc -p test"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

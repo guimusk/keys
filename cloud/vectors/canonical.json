@@ -1,0 +1,179 @@
+{
+  "note": "What KeysCore's CanonicalJSON and cloud/core both take and both refuse. Written by hand: a case added here is tested on both sides. Every key is a throwaway.",
+  "json": {
+    "taken": [
+      "null",
+      "true",
+      "false",
+      "0",
+      "-1",
+      "9007199254740991",
+      "-9007199254740991",
+      "\"\"",
+      "[]",
+      "{}",
+      "[[],{}]",
+      "{\"a\":1,\"b\":[true,null,\"x\"]}",
+      "{\"A\":1,\"B\":2,\"a\":3,\"aB\":4,\"a_b\":5,\"ab\":6}",
+      "{\"$\":1,\"0\":2,\"10\":3,\"9\":4,\"__proto__\":5,\"constructor\":6}",
+      "\"Loja – produção 🔑 é\"",
+      "\"é and é\"",
+      "\"a/b\"",
+      "\"\\\"\\\\\\b\\f\\n\\r\\t\"",
+      "\"\\u0000\\u0001\\u000b\\u001f\"",
+      "\"  ﻿￿\"",
+      "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]"
+    ],
+    "refused": {
+      "nothing at all": "",
+      "a space": "{\"a\": 1}",
+      "a space before": " 1",
+      "a line after": "1\n",
+      "a comma too many": "[1,]",
+      "two values": "1 2",
+      "names out of order": "{\"b\":1,\"a\":2}",
+      "names out of order, by capitals": "{\"a\":1,\"B\":2}",
+      "numbers for names, out of order": "{\"9\":1,\"10\":2}",
+      "a name twice": "{\"a\":1,\"a\":2}",
+      "a name twice, said the same": "{\"a\":1,\"a\":1}",
+      "a name twice, escaped once": "{\"a\":1,\"\\u0061\":2}",
+      "a name that isn't ASCII": "{\"é\":1}",
+      "two names that look alike": "{\"é\":1,\"é\":2}",
+      "a name with a space": "{\"a b\":1}",
+      "a name with a quote": "{\"a\\\"b\":1}",
+      "a name with a backslash": "{\"a\\\\b\":1}",
+      "an empty name": "{\"\":1}",
+      "a fraction": "1.5",
+      "a whole number with a point": "1.0",
+      "an exponent": "1e3",
+      "minus zero": "-0",
+      "a zero in front": "01",
+      "a plus": "+1",
+      "a number past what JavaScript holds": "9007199254740992",
+      "the same, below zero": "-9007199254740992",
+      "a number past 64 bits": "18446744073709551616",
+      "a slash escaped": "\"a\\/b\"",
+      "a letter escaped": "\"\\u0061\"",
+      "an accent escaped": "\"\\u00e9\"",
+      "a capital in an escape": "\"\\u001F\"",
+      "a line break escaped the long way": "\"\\u000a\"",
+      "a line break as it is": "\"\n\"",
+      "half a character": "\"\\ud83d\"",
+      "the other half": "\"\\udd11\"",
+      "an emoji escaped": "\"\\ud83d\\udd11\"",
+      "single quotes": "'a'",
+      "a comment": "1/*a*/",
+      "not a number": "NaN",
+      "lists too deep": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+      "objects too deep": "{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}"
+    },
+    "refusedBytes": {
+      "a mark in front": "77u/MQ==",
+      "not UTF-8": "Iv8i",
+      "a character the long way": "IsGhIg==",
+      "half a character, as bytes": "Iu2gvSI=",
+      "UTF-16": "MQA="
+    }
+  },
+  "devices": {
+    "taken": "{\"devices\":[{\"addedAtMillis\":1798329600000,\"addedBy\":\"0A1B2C3D-4E5F-4A6B-8C7D-9E8F7A6B5C4D\",\"agreementKey\":\"BEg+awu+yiox1L2Skd/42mICzDX4DNQrdGm0y2pcxE46M6VYi/zHRuVUsbkPd/hjgCvCZpjIgUx90q4a35I9dLw=\",\"deviceID\":\"0A1B2C3D-4E5F-4A6B-8C7D-9E8F7A6B5C4D\",\"name\":\"Mac de casa\",\"role\":\"app\",\"signingKey\":\"BN2EWb7q06NC0238hUBIm5WGy+w+BiZrALFluZM8hiHEJysDLx1l0z2hX1Ln4a1BCjYXSZmIR9UozY+1x2nRlaw=\"},{\"addedAtMillis\":1798329660000,\"addedBy\":\"0A1B2C3D-4E5F-4A6B-8C7D-9E8F7A6B5C4D\",\"agreementKey\":\"BLoXw4ExVNzIN1HAm0g2JkEsDgwEYOtpfuM6EX5oLf3z44rNmzWORQbeMKHSTenpfKxwMObb6S+Ju0CoUQmF9do=\",\"deviceID\":\"1B2C3D4E-5F6A-4B7C-8D8E-0F9A8B7C6D5E\",\"name\":\"Firefox – \\\"trabalho\\\"\",\"role\":\"browser\",\"signingKey\":\"BBYTicxcNspNyQ04NxwHYlIp5PZ730cAG9ZKCLsI7vyz3bdWm/f5+gteIS9rGkIvZ4xxshiXyXotvTCboa814ms=\"}],\"retiredKeys\":[{\"epoch\":1,\"key\":\"9v1Fnyhy/uTI5U1qT3hpB+M2L4MRnSYr6RsiltAgGx8=\"},{\"epoch\":2,\"key\":\"c0fr2vWWAqFRxmfYdkxRUJznOuulcOnOnZEsUyF/yPE=\"}]}",
+    "refused": {
+      "a field nobody knows": [
+        "\"name\":\"Mac de casa\"",
+        "\"name\":\"Mac de casa\",\"platform\":\"macOS\""
+      ],
+      "a field nobody knows, at the top": [
+        "{\"devices\":",
+        "{\"added\":1,\"devices\":"
+      ],
+      "a field missing": [
+        "\"addedAtMillis\":1798329600000,",
+        ""
+      ],
+      "an id in small letters": [
+        "0A1B2C3D-4E5F-4A6B-8C7D-9E8F7A6B5C4D",
+        "0a1b2c3d-4e5f-4a6b-8c7d-9e8f7a6b5c4d"
+      ],
+      "a role nobody knows": [
+        "\"role\":\"browser\"",
+        "\"role\":\"admin\""
+      ],
+      "a role given twice": [
+        "\"role\":\"browser\"",
+        "\"role\":\"app\",\"role\":\"browser\""
+      ],
+      "a date with a fraction": [
+        "1798329660000",
+        "1798329660000.5"
+      ],
+      "a date as text": [
+        "1798329660000",
+        "\"1798329660000\""
+      ],
+      "a name that is null": [
+        "\"name\":\"Mac de casa\"",
+        "\"name\":null"
+      ],
+      "a name too long": [
+        "Mac de casa",
+        "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+      ],
+      "a retired key twice": [
+        "\"epoch\":2",
+        "\"epoch\":1"
+      ],
+      "retired keys out of order": [
+        "{\"epoch\":1,\"key\":\"9v1Fnyhy/uTI5U1qT3hpB+M2L4MRnSYr6RsiltAgGx8=\"},{\"epoch\":2,\"key\":\"c0fr2vWWAqFRxmfYdkxRUJznOuulcOnOnZEsUyF/yPE=\"}",
+        "{\"epoch\":2,\"key\":\"c0fr2vWWAqFRxmfYdkxRUJznOuulcOnOnZEsUyF/yPE=\"},{\"epoch\":1,\"key\":\"9v1Fnyhy/uTI5U1qT3hpB+M2L4MRnSYr6RsiltAgGx8=\"}"
+      ],
+      "a retired key too short": [
+        "9v1Fnyhy/uTI5U1qT3hpB+M2L4MRnSYr6RsiltAgGx8=",
+        "XrK4rLJDIVSxuP8OZ2B8gY0UCzBy55Wye/GgVIaGcg=="
+      ],
+      "base64 without its end": [
+        "9v1Fnyhy/uTI5U1qT3hpB+M2L4MRnSYr6RsiltAgGx8=",
+        "9v1Fnyhy/uTI5U1qT3hpB+M2L4MRnSYr6RsiltAgGx8"
+      ],
+      "base64 with bits to spare": [
+        "9v1Fnyhy/uTI5U1qT3hpB+M2L4MRnSYr6RsiltAgGx8=",
+        "9v1Fnyhy/uTI5U1qT3hpB+M2L4MRnSYr6RsiltAgGx9="
+      ],
+      "no devices": [
+        "[{\"addedAtMillis\":1798329600000,\"addedBy\":\"0A1B2C3D-4E5F-4A6B-8C7D-9E8F7A6B5C4D\",\"agreementKey\":\"BEg+awu+yiox1L2Skd/42mICzDX4DNQrdGm0y2pcxE46M6VYi/zHRuVUsbkPd/hjgCvCZpjIgUx90q4a35I9dLw=\",\"deviceID\":\"0A1B2C3D-4E5F-4A6B-8C7D-9E8F7A6B5C4D\",\"name\":\"Mac de casa\",\"role\":\"app\",\"signingKey\":\"BN2EWb7q06NC0238hUBIm5WGy+w+BiZrALFluZM8hiHEJysDLx1l0z2hX1Ln4a1BCjYXSZmIR9UozY+1x2nRlaw=\"},{\"addedAtMillis\":1798329660000,\"addedBy\":\"0A1B2C3D-4E5F-4A6B-8C7D-9E8F7A6B5C4D\",\"agreementKey\":\"BLoXw4ExVNzIN1HAm0g2JkEsDgwEYOtpfuM6EX5oLf3z44rNmzWORQbeMKHSTenpfKxwMObb6S+Ju0CoUQmF9do=\",\"deviceID\":\"1B2C3D4E-5F6A-4B7C-8D8E-0F9A8B7C6D5E\",\"name\":\"Firefox – \\\"trabalho\\\"\",\"role\":\"browser\",\"signingKey\":\"BBYTicxcNspNyQ04NxwHYlIp5PZ730cAG9ZKCLsI7vyz3bdWm/f5+gteIS9rGkIvZ4xxshiXyXotvTCboa814ms=\"}],\"retired",
+        "[],\"retired"
+      ]
+    }
+  },
+  "keys": {
+    "taken": [
+      "{\"keyEpoch\":3,\"secretKey\":\"Axf+ca9Aia10BoyjoF9wgg==\",\"vaultKey\":\"yFxqTAe5ftdcapNXSLCT7s+tnCD8wJNCW0lwmRDXQz4=\"}",
+      "{\"keyEpoch\":3,\"vaultKey\":\"yFxqTAe5ftdcapNXSLCT7s+tnCD8wJNCW0lwmRDXQz4=\"}"
+    ],
+    "refused": {
+      "a null for nothing": [
+        "\"Axf+ca9Aia10BoyjoF9wgg==\"",
+        "null"
+      ],
+      "a field nobody knows": [
+        "\"keyEpoch\":3",
+        "\"keyEpoch\":3,\"kit\":1"
+      ],
+      "a secret key too long": [
+        "Axf+ca9Aia10BoyjoF9wgg==",
+        "gkcLSNyuDrDoFOZzJbo6AuhCVn3eJbq4SKvcfr0WLZ0="
+      ],
+      "an epoch past 32 bits": [
+        "\"keyEpoch\":3",
+        "\"keyEpoch\":4294967296"
+      ],
+      "an epoch below zero": [
+        "\"keyEpoch\":3",
+        "\"keyEpoch\":-3"
+      ],
+      "out of order": [
+        "\"keyEpoch\":3,\"secretKey\":\"Axf+ca9Aia10BoyjoF9wgg==\"",
+        "\"secretKey\":\"Axf+ca9Aia10BoyjoF9wgg==\",\"keyEpoch\":3"
+      ]
+    }
+  }
+}
