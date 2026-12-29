@@ -13,7 +13,7 @@ enum ProjectSearch {
     /// Where a project was found, when it wasn't by its own name.
     enum Reason: Equatable {
         case path, tags, summary
-        case access(String), accessFolder(String), link(String), variable(String), address, context, folder
+        case access(String), accessFolder(String), link(String), variable(String), variableSet(String), address, context, folder
 
         var label: String {
             switch self {
@@ -24,6 +24,7 @@ enum ProjectSearch {
             case .accessFolder(let name): localized("pasta \(name)")
             case .link(let title): localized("link \(title)")
             case .variable(let key): localized("variável \(key)")
+            case .variableSet(let name): localized("conjunto \(name)")
             case .address: localized("num endereço")
             case .context: localized("no contexto")
             case .folder: localized("na pasta")
@@ -91,6 +92,8 @@ enum ProjectSearch {
         fields += project.folders.map { Field(words: words($0.name), weight: 10, allowInside: false, reason: .accessFolder($0.displayName)) }
         fields += project.links.map { Field(words: words($0.title), weight: 10, allowInside: false, reason: .link($0.title.isEmpty ? unnamed : $0.title)) }
         fields += project.environments.flatMap(\.variables).map { Field(words: words($0.key), weight: 8, allowInside: false, reason: .variable($0.key)) }
+        // Only sets with something in them: every project starts with an empty "development".
+        fields += project.environments.filter { !$0.variables.isEmpty }.map { Field(words: words($0.name), weight: 8, allowInside: false, reason: .variableSet($0.displayName)) }
         fields.append(Field(words: (project.credentials.map(\.url) + project.links.map(\.url)).flatMap(words), weight: 6, allowInside: false, reason: .address))
         fields.append(Field(words: words(project.context), weight: 5, allowInside: false, reason: .context))
         fields.append(Field(words: words(project.localPath), weight: 3, allowInside: false, reason: .folder))

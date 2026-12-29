@@ -75,11 +75,32 @@
 "Remover" = "Remove";
 
 /* Variables */
-"Nenhum ambiente" = "No environments";
-"Novo ambiente" = "New environment";
-"Nome do ambiente" = "Environment name";
-"Apagar o ambiente %@?" = "Delete the %@ environment?";
-"Apagar ambiente" = "Delete environment";
+"Nenhum conjunto de variáveis" = "No sets of variables";
+"Novo conjunto de variáveis" = "New set of variables";
+"Novo conjunto" = "New set";
+"Nova variável em" = "New variable in";
+"Um bloco de variáveis com título próprio" = "A block of variables with its own title";
+"Título do conjunto" = "Set title";
+"Sem título" = "Untitled";
+"Mudar o título" = "Change the title";
+"Conjunto %@" = "Set %@";
+"conjunto %@" = "set %@";
+"aberto" = "open";
+"fechado" = "closed";
+"Expandir" = "Expand";
+"Apagar o conjunto %@?" = "Delete the set %@?";
+"Apagar conjunto" = "Delete set";
+"Conjunto apagado" = "Set deleted";
+"Conjunto vazio. Comece de um destes jeitos:" = "Empty set. Start in one of these ways:";
+"Escrever como texto" = "Write as text";
+"Colar um .env" = "Paste a .env";
+"Importar um arquivo…" = "Import a file…";
+"Mover para cima" = "Move up";
+"Mover para baixo" = "Move down";
+"Crie um conjunto para cada assunto: um ambiente, como production, ou um serviço, como Pagamentos." = "Create a set for each subject: an environment, such as production, or a service, such as Payments.";
+"Importar, exportar e organizar o conjunto" = "Import, export and organize the set";
+"Rascunho ainda não salvo. Só entra no conjunto com Salvar." = "Draft not saved yet. It only goes into the set when you click Save.";
+"Os .env de cada projeto, os painéis, os bancos e as chaves de API, a um clique de copiar." = "Each project's .env files, the dashboards, databases and API keys, one click away from your clipboard.";
 "As variáveis dele saem do cofre." = "Its variables leave the vault.";
 "%@ (cópia)" = "%@ (copy)";
 "Importar" = "Import";
@@ -158,11 +179,9 @@
 "O contexto de cada projeto" = "Each project's context";
 "Como rodar, como publicar, onde está cada coisa e por que foi feito assim, para retomar meses depois." = "How to run it, how to ship it, where everything is and why it was built this way, to pick it up months later.";
 "Variáveis e acessos juntos" = "Variables and accesses together";
-"Os .env de cada ambiente, os painéis, os bancos e as chaves de API, a um clique de copiar." = "Each environment's .env, the dashboards, databases and API keys, one click away from your clipboard.";
 "Só neste Mac" = "Only on this Mac";
 "A chave fica no Secure Enclave e só abre com Touch ID ou a senha do Mac. Suas senhas nunca saem dele: só a busca por vazamentos e os ícones dos sites usam a internet, e dá para desligar os dois." = "The key lives in the Secure Enclave and only opens with Touch ID or the Mac's password. Your passwords never leave the Mac: only the breach check and the sites' icons use the internet, and you can turn both off.";
 "O cofre não abre aqui" = "The vault doesn't open here";
-"Crie um ambiente, como development ou production, para guardar as variáveis dele." = "Create an environment, such as development or production, to keep its variables.";
 "Ajustes do Keys" = "Keys Settings";
 "Ajustes…" = "Settings…";
 
@@ -278,12 +297,10 @@
 "Novo link" = "New link";
 "Nada por aqui ainda" = "Nothing here yet";
 "Os acessos, as variáveis de ambiente e os links do projeto aparecem aqui. Use Adicionar para começar." = "The project's accesses, environment variables and links show here. Use Add to start.";
-"Nenhuma variável. Adicione uma a uma ou importe um arquivo .env." = "No variables. Add them one by one or import a .env file.";
 "Importar de um arquivo .env…" = "Import from a .env file…";
 "Renomear…" = "Rename…";
 "Duplicar" = "Duplicate";
 "Apagar…" = "Delete…";
-"Importar, exportar e organizar o ambiente" = "Import, export and organize the environment";
 "Trocar o ícone" = "Change the icon";
 "Fechar" = "Close";
 "Usar o do tipo" = "Use the kind's";
@@ -761,6 +778,5 @@
 "Falta verificar se as senhas apareceram em vazamentos, o que precisa de internet." = "Passwords are still to be checked for breaches, which needs the internet.";
 "As variáveis mudaram desde que você abriu este texto. Juntar traz o que você escreveu, sem remover nada." = "The variables changed since you opened this text. Merge brings in what you wrote without removing anything.";
 "O texto não guarda nomes repetidos ou inválidos: %@. Corrija na lista antes de salvar." = "The text can't keep repeated or invalid names: %@. Fix them in the list before saving.";
-"Rascunho ainda não salvo. Só entra no ambiente com Salvar." = "Draft not saved yet. It only goes into the environment when you click Save.";
 "Descartar rascunho" = "Discard Draft";
 "Juntar" = "Merge";

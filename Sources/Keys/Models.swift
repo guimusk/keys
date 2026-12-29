@@ -623,7 +623,7 @@ enum Search {
     }
 
     /// What the menu bar lists inside one project. While `query` is empty, the project's own
-    /// accesses and then its variables environment by environment (its subprojects are listed
+    /// accesses and then its variables set by set (its subprojects are listed
     /// apart). A search also looks inside its subprojects, at any depth: searching a company
     /// finds the database of one of its products.
     static func items(in project: Project, among projects: [Project], query: String) -> [QuickMatch] {
@@ -651,7 +651,7 @@ enum Search {
             for variable in environment.variables where !variable.key.isEmpty {
                 let text = (base + [environment.name, variable.key]).joined(separator: " ")
                 if matches(text) {
-                    found.append(QuickMatch(projectID: project.id, projectName: project.name, item: .variable(variable, environment: environment.name)))
+                    found.append(QuickMatch(projectID: project.id, projectName: project.name, item: .variable(variable, environment: environment.displayName)))
                 }
             }
         }

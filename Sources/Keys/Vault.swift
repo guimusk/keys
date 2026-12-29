@@ -789,6 +789,9 @@ final class Vault: ObservableObject {
     /// The folders closed in the projects' lists, until the app quits.
     @Published var foldedFolders: Set<CredentialFolder.ID> = []
 
+    /// The sets of variables closed in the projects' lists, until the app quits.
+    @Published var foldedSets: Set<EnvironmentSet.ID> = []
+
     /// An access the project page should open in its panel as soon as it shows (see ProjectView).
     @Published var credentialToOpen: Credential.ID?
 
