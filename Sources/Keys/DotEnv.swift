@@ -6,6 +6,28 @@ enum DotEnv {
     struct Entry: Equatable {
         var key: String
         var value: String
+        /// The lines right above it: comments with their "#", and "" for a blank one.
+        var above: [String] = []
+        /// The comment at the end of its line, without the "#".
+        var comment = ""
+    }
+
+    /// A part of a text, for its colors.
+    struct Token {
+        enum Kind { case key, equals, value, comment }
+        let kind: Kind
+        /// Where it is, in characters.
+        let range: Range<Int>
+        /// The variable it belongs to; "" for a comment.
+        let key: String
+    }
+
+    private struct Reading {
+        var entries: [Entry] = []
+        /// The comments and blank lines after the last entry.
+        var below: [String] = []
+        var invalid: [Int] = []
+        var tokens: [Token] = []
     }
 
     /// The entries in `text`, in order, repeats included. Lines that aren't `KEY=value` are skipped.
@@ -20,6 +42,16 @@ enum DotEnv {
         read(text).entries
     }
 
+    /// The comments and blank lines after the last variable in `text`.
+    static func linesBelow(_ text: String) -> [String] {
+        read(text).below
+    }
+
+    /// The parts of `text`, in order; what isn't a variable or a comment has none.
+    static func tokens(_ text: String) -> [Token] {
+        read(text).tokens
+    }
+
     /// The numbers (from 1) of the lines in `text` that can't be taken as they are, so an edit with
     /// a typo can be refused instead of losing a variable: those `parse` would skip although they
     /// aren't blank or a `#` comment, and values that open with a quote nothing closes. The lines
@@ -28,10 +60,12 @@ enum DotEnv {
         read(text).invalid
     }
 
-    private static func read(_ text: String) -> (entries: [Entry], invalid: [Int]) {
-        let characters = Array(text.replacingOccurrences(of: "\r\n", with: "\n"))
-        var entries: [Entry] = []
-        var invalid: [Int] = []
+    private static func read(_ text: String) -> Reading {
+        // One for one, so a token's place here is its place in the text.
+        let characters = text.map { $0 == "\r\n" ? "\n" : $0 }
+        var reading = Reading()
+        /// The comments and blank lines since the last entry.
+        var waiting: [String] = []
         var index = 0
         var line = 1
         var counted = 0
@@ -40,7 +74,7 @@ enum DotEnv {
         func markInvalid(at position: Int) {
             line += characters[counted..<position].filter { $0 == "\n" }.count
             counted = position
-            invalid.append(line)
+            reading.invalid.append(line)
         }
 
         func restOfLine() -> String {
@@ -50,6 +84,15 @@ enum DotEnv {
                 index += 1
             }
             return line
+        }
+
+        /// Notes the comment that starts at `position` and goes to the end of the line, and gives
+        /// it without the "#".
+        func comment(at position: Int) -> String {
+            var end = position
+            while end < characters.count, characters[end] != "\n" { end += 1 }
+            reading.tokens.append(Token(kind: .comment, range: position..<end, key: ""))
+            return oneLine(String(characters[position..<end].drop { $0 == "#" }))
         }
 
         while index < characters.count {
@@ -62,26 +105,43 @@ enum DotEnv {
             }
             var key = head.trimmingCharacters(in: .whitespaces)
             let isComment = key.hasPrefix("#")
-            guard index < characters.count, characters[index] == "=" else {
-                if !key.isEmpty, !isComment { markInvalid(at: lineStart) }
+            if isComment {
+                _ = comment(at: lineStart)
+                index = lineStart
+                waiting.append(oneLine(restOfLine()))
                 index += 1
                 continue
             }
+            guard index < characters.count, characters[index] == "=" else {
+                if !key.isEmpty {
+                    markInvalid(at: lineStart)
+                } else if index < characters.count {
+                    waiting.append("")
+                }
+                index += 1
+                continue
+            }
+            let equals = index
             index += 1
             if key.hasPrefix("export ") {
                 key = String(key.dropFirst("export ".count)).trimmingCharacters(in: .whitespaces)
             }
             guard isValidKey(key) else {
-                if !isComment { markInvalid(at: lineStart) }
+                markInvalid(at: lineStart)
                 _ = restOfLine()
+                index += 1
                 continue
             }
+            reading.tokens.append(Token(kind: .key, range: lineStart..<equals, key: key))
+            reading.tokens.append(Token(kind: .equals, range: equals..<index, key: key))
 
             let afterEquals = index
             while index < characters.count, characters[index] == " " || characters[index] == "\t" {
                 index += 1
             }
             var value = ""
+            /// Where the comment at the end of the line starts, if there is one.
+            var commentStart: Int?
             let start = index
             if index < characters.count, let quote = ["\"", "'", "`"].first(where: { $0 == characters[index] }) {
                 index += 1
@@ -108,6 +168,7 @@ enum DotEnv {
                     value.append(character)
                     index += 1
                 }
+                let closed = index
                 let rest = found ? restOfLine().trimmingCharacters(in: .whitespaces) : ""
                 // A file made for the shell may end the line with ";".
                 let after = rest.hasPrefix(";") ? rest.dropFirst().trimmingCharacters(in: .whitespaces) : rest
@@ -117,22 +178,54 @@ enum DotEnv {
                     index = start
                     let whole = restOfLine().trimmingCharacters(in: .whitespaces)
                     let plain = found ? withoutComment(whole) : whole
-                    if let unquoted = inside(plain, quote) ?? inside(whole, quote) {
+                    if let unquoted = inside(plain, quote) {
+                        value = unquoted
+                        if plain != whole { commentStart = commentIndex(in: characters, from: start) }
+                    } else if let unquoted = inside(whole, quote) {
                         value = unquoted
                     } else {
                         value = plain
+                        if plain != whole { commentStart = commentIndex(in: characters, from: start) }
                         markInvalid(at: lineStart)
                     }
+                } else if after.hasPrefix("#") {
+                    commentStart = characters[closed...].firstIndex(of: "#")
                 }
             } else if start > afterEquals, index < characters.count, characters[index] == "#" {
                 // KEY= # a comment, and no value.
+                commentStart = index
                 _ = restOfLine()
             } else {
+                commentStart = commentIndex(in: characters, from: start)
                 value = withoutComment(restOfLine())
             }
-            entries.append(Entry(key: key, value: value))
+            reading.tokens.append(Token(kind: .value, range: start..<(commentStart ?? index), key: key))
+            reading.entries.append(Entry(key: key, value: value, above: waiting, comment: commentStart.map(comment(at:)) ?? ""))
+            waiting = []
+            // The line break that ends it: what comes after is another line.
+            index += 1
         }
-        return (entries, invalid)
+        reading.below = trimmedBelow(waiting)
+        return reading
+    }
+
+    /// `text` as a single line: some characters break lines on screen though not in a file.
+    private static func oneLine(_ text: String) -> String {
+        text.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+    }
+
+    /// `lines` without the blank ones at the end, which separate nothing.
+    static func trimmedBelow(_ lines: [String]) -> [String] {
+        Array(lines.prefix((lines.lastIndex { !$0.isEmpty } ?? -1) + 1))
+    }
+
+    /// Where a plain value that starts at `start` has its comment (see `withoutComment`).
+    private static func commentIndex(in characters: [Character], from start: Int) -> Int? {
+        let end = characters[start...].firstIndex(of: "\n") ?? characters.count
+        for space in [" ", "\t"] as [Character] {
+            if let found = (start..<end).first(where: { characters[$0] == space && $0 + 1 < end && characters[$0 + 1] == "#" }) { return found + 1 }
+        }
+        return nil
     }
 
     /// A plain value up to its ` #` comment, trimmed.
@@ -147,9 +240,24 @@ enum DotEnv {
         return String(text.dropFirst().dropLast())
     }
 
-    /// `entries` as a `.env` file that `parse` (and the usual loaders) read back unchanged.
-    static func format(_ entries: [Entry]) -> String {
-        entries.map { "\($0.key)=\(quoted($0.value))" }.joined(separator: "\n") + (entries.isEmpty ? "" : "\n")
+    /// `entries` as a `.env` file that `parse` (and the usual loaders) read back unchanged, then the
+    /// lines `below` them.
+    static func format(_ entries: [Entry], below: [String] = []) -> String {
+        let lines = entries.flatMap { entry in
+            entry.above + ["\(entry.key)=\(quoted(entry.value))" + (entry.comment.isEmpty ? "" : " # \(entry.comment)")]
+        } + below
+        return lines.joined(separator: "\n") + (lines.isEmpty ? "" : "\n")
+    }
+
+    /// The part of a comment that gives a secret's value, as in `# OLD_TOKEN=…`: what is after the
+    /// "=" of the first name `isSecret` says is one, to the end. A secret written any other way
+    /// can't be told from the rest.
+    static func secretPart(ofComment comment: String, isSecret: (String) -> Bool) -> Range<String.Index>? {
+        guard comment.contains("=") else { return nil }
+        for match in comment.matches(of: #/([A-Za-z_][A-Za-z0-9_.\-]*)\s*=\s*/#) where match.range.upperBound < comment.endIndex {
+            if isSecret(String(match.output.1)) { return match.range.upperBound..<comment.endIndex }
+        }
+        return nil
     }
 
     /// Plain when that is safe, in single quotes when the value has no single quote or line break
@@ -233,14 +341,32 @@ extension EnvironmentDraft {
     /// What was added or given another value since the draft began. When the text repeats a key,
     /// the last value wins.
     var changes: [DotEnv.Entry] {
-        func lastValues(_ text: String) -> [String: String] {
-            DotEnv.parse(text).reduce(into: [:]) { $0[$1.key] = $1.value }
+        changedEntries { $0.value != $1?.value }
+    }
+
+    /// The variables whose comments were written or changed since the draft began, their values not.
+    var commentChanges: [DotEnv.Entry] {
+        changedEntries { $0.value == $1?.value && ($0.above != $1?.above || $0.comment != $1?.comment) }
+    }
+
+    /// The comments written after the last variable since the draft began.
+    var commentsAddedBelow: [String] {
+        let before = DotEnv.linesBelow(base)
+        return DotEnv.linesBelow(text).filter { !before.contains($0) }
+    }
+
+    /// The last entry of each key, where it first shows up in the text, that is `different` from
+    /// the one the draft began with.
+    private func changedEntries(_ different: (DotEnv.Entry, DotEnv.Entry?) -> Bool) -> [DotEnv.Entry] {
+        func last(_ entries: [DotEnv.Entry]) -> [String: DotEnv.Entry] {
+            entries.reduce(into: [:]) { $0[$1.key] = $1 }
         }
-        let before = lastValues(base), after = lastValues(text)
+        let entries = DotEnv.parse(text)
+        let before = last(DotEnv.parse(base)), after = last(entries)
         var seen: Set<String> = []
-        return DotEnv.parse(text).compactMap { entry in
-            guard seen.insert(entry.key).inserted, let value = after[entry.key], value != before[entry.key] else { return nil }
-            return DotEnv.Entry(key: entry.key, value: value)
+        return entries.compactMap { entry in
+            guard seen.insert(entry.key).inserted, let latest = after[entry.key], different(latest, before[entry.key]) else { return nil }
+            return latest
         }
     }
 }

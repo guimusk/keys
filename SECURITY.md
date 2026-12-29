@@ -35,12 +35,14 @@ defends against.
   only common picture formats are read (not SVG), their dimensions are checked before decoding,
   and what is kept is a new 128 by 128 PNG without the original's metadata.
 - Copied secrets lingering. What Keys' own buttons copy, and what you copy from a selection of a set's
-  `.env` or from the field of a secret shown on screen, is marked concealed and transient, which
+  `.env`, read or being edited, or from the field of a secret shown on screen, is marked concealed and transient, which
   clipboard managers respect, kept on this Mac so Universal Clipboard doesn't offer it to your other
   devices, and cleared after 30 seconds by default, or when you quit Keys. Private keys are always
   cleared within 30 seconds. That text can't be dragged out, sent to a Service or looked up, which
-  would skip all of it. Text you copy while editing (a set as text, notes, the context) is an ordinary
-  copy.
+  would skip all of it. Text you copy from notes or from the context is an ordinary copy.
+- Old secrets left in a comment. In a set of variables, `# API_TOKEN=…` is recognized by the name, hidden
+  on screen and copied as a secret. One written any other way ("the password is…") can't be told from
+  the rest of the comment, and is shown.
 - Private keys, even with the vault open. They are in a keyring sealed under another key of the Secure
   Enclave, or born in it, and each use or export asks for Touch ID or the Mac's password, unless you
   let a key remember a login. Identical requests in a row, such as a rebase signing commits, share one

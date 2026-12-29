@@ -5,12 +5,13 @@ import Foundation
 /// whole value: dots pasted in a file would break it with nobody noticing.
 struct DotEnvText: Equatable {
     struct Piece: Equatable {
-        enum Kind { case key, equals, value, lineBreak }
+        enum Kind { case key, equals, value, comment, lineBreak }
         let kind: Kind
         /// What is on screen, and what the file says there. They differ for a masked value.
         let shown: String
         let written: String
         let secret: Bool
+        /// The line it is on; a line break is on the one it ends.
         let line: Int
         /// Where `shown` is in `string`, in UTF-16 units as AppKit counts them.
         let range: NSRange
@@ -25,31 +26,63 @@ struct DotEnvText: Equatable {
     }
 
     let pieces: [Piece]
-    /// The variables with a line, in order.
-    let variables: [Variable]
+    /// The variable each line has; nil for a comment or a blank line.
+    let lines: [Variable?]
     /// What is on screen.
     let string: String
 
-    init(_ variables: [Variable], revealing: Bool) {
-        let named = variables.filter { !$0.key.isEmpty }
+    init(_ set: EnvironmentSet, revealing: Bool) {
         var pieces: [Piece] = []
+        var lines: [Variable?] = []
         var string = ""
-        func add(_ kind: Piece.Kind, _ shown: String, written: String? = nil, secret: Bool = false, line: Int) {
+        // Counted along the way: asking the string each time would go through all of it again.
+        var length = 0
+        func add(_ kind: Piece.Kind, _ shown: String, written: String? = nil, secret: Bool = false) {
             guard !shown.isEmpty else { return }
-            let range = NSRange(location: string.utf16.count, length: shown.utf16.count)
-            pieces.append(Piece(kind: kind, shown: shown, written: written ?? shown, secret: secret, line: line, range: range))
+            let range = NSRange(location: length, length: shown.utf16.count)
+            length += range.length
+            pieces.append(Piece(kind: kind, shown: shown, written: written ?? shown, secret: secret, line: lines.count - 1, range: range))
             string += shown
         }
-        for (index, line) in DotEnv.displayLines(named, revealing: revealing).enumerated() {
-            if index > 0 { add(.lineBreak, "\n", line: index - 1) }
-            add(.key, line.key, line: index)
-            add(.equals, "=", line: index)
-            add(.value, line.value, written: DotEnv.quoted(named[index].value), secret: named[index].isSecret, line: index)
+        func startLine(_ variable: Variable?) {
+            if !lines.isEmpty { add(.lineBreak, "\n") }
+            lines.append(variable)
+        }
+        /// A comment, with the value of a secret it gives masked like any other.
+        func addComment(_ text: String) {
+            guard let part = DotEnv.secretPart(ofComment: text, isSecret: set.isSecret) else { return add(.comment, text) }
+            add(.comment, String(text[..<part.lowerBound]))
+            add(.comment, revealing ? String(text[part]) : DotEnv.mask, written: String(text[part]), secret: true)
+        }
+        let text = set.asText
+        for variable in text.variables {
+            for line in variable.above {
+                startLine(nil)
+                addComment(line)
+            }
+            startLine(variable)
+            for line in DotEnv.displayLines([variable], revealing: revealing) {
+                add(.key, line.key)
+                add(.equals, "=")
+                add(.value, line.value, written: DotEnv.quoted(variable.value), secret: variable.isSecret)
+            }
+            if !variable.comment.isEmpty { addComment(" # \(variable.comment)") }
+        }
+        for line in text.below {
+            startLine(nil)
+            addComment(line)
         }
         self.pieces = pieces
-        self.variables = named
+        self.lines = lines
         self.string = string
     }
+
+    init(_ variables: [Variable], revealing: Bool) {
+        self.init(EnvironmentSet(name: "", variables: variables), revealing: revealing)
+    }
+
+    /// Whether any secret is in it, in a value or in a comment.
+    var hasSecrets: Bool { pieces.contains(where: \.secret) }
 
     /// What copying these parts of the text takes; nil when they hold nothing.
     func copy(of ranges: [NSRange]) -> Copy? {
@@ -69,23 +102,32 @@ struct DotEnvText: Equatable {
 
     /// A line's value alone, as the variable has it: without the quotes the file may need.
     func value(ofLine line: Int) -> Copy? {
-        guard variables.indices.contains(line), !variables[line].value.isEmpty else { return nil }
-        return Copy(text: variables[line].value, secret: variables[line].isSecret)
+        guard let variable = variable(ofLine: line), !variable.value.isEmpty else { return nil }
+        return Copy(text: variable.value, secret: variable.isSecret)
     }
 
-    /// A line as the file has it, `KEY=value`.
+    /// A variable's line, `KEY=value`, without the comment at its end; or a line that is all a
+    /// comment. Nil for a blank one.
     func wholeLine(_ line: Int) -> Copy? {
-        guard variables.indices.contains(line) else { return nil }
-        let variable = variables[line]
+        guard let variable = variable(ofLine: line) else {
+            let parts = pieces.filter { $0.line == line && $0.kind == .comment }
+            return parts.isEmpty ? nil : Copy(text: parts.map(\.written).joined(), secret: parts.contains(where: \.secret))
+        }
         return Copy(text: "\(variable.key)=\(DotEnv.quoted(variable.value))", secret: variable.isSecret && !variable.value.isEmpty)
     }
 
+    private func variable(ofLine line: Int) -> Variable? {
+        lines.indices.contains(line) ? lines[line] : nil
+    }
+
     /// The name or the value a double click at `location` is on, whole whatever is in it; past the
-    /// end of a line, the last thing in it. Nil on the "=".
+    /// end of a line, the last thing in it. Nil anywhere else, such as in a comment, which has
+    /// words of its own.
     func word(at location: Int) -> NSRange? {
         guard let index = pieces.firstIndex(where: { NSLocationInRange(location, $0.range) }) ?? pieces.indices.last else { return nil }
-        let piece = pieces[index].kind == .lineBreak && index > 0 ? pieces[index - 1] : pieces[index]
-        return piece.kind == .equals ? nil : piece.range
+        var piece = pieces[index]
+        if piece.kind == .lineBreak, index > 0, pieces[index - 1].line == piece.line { piece = pieces[index - 1] }
+        return piece.kind == .key || piece.kind == .value ? piece.range : nil
     }
 
     /// `range` with all of any mask it takes a part of.

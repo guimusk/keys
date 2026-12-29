@@ -1,5 +1,6 @@
 // Helpers that need AppKit, kept apart from the tests (see Fixtures.swift).
 import AppKit
+import SwiftUI
 @testable import Keys
 
 private func said(_ copy: DotEnvText.Copy) -> String { copy.text + (copy.secret ? " secret" : "") }
@@ -107,4 +108,50 @@ func guardedField(_ text: String) -> (copied: [String], others: [String], left: 
     editor.copy(nil as Any?)
     editor.cut(nil)
     return (copied, others, editor.string)
+}
+
+// MARK: The editor
+
+@MainActor
+private func editor(_ text: String) -> DotEnvEditorView {
+    let view = DotEnvEditorView()
+    view.show(text, in: .dark)
+    return view
+}
+
+@MainActor
+func copiedInEditor(_ part: String, of text: String) -> String? {
+    let view = editor(text)
+    var copied: String?
+    view.copyOut = { copied = said($0) }
+    view.setSelectedRange((view.string as NSString).range(of: part))
+    view.copy(nil as Any?)
+    return copied
+}
+
+@MainActor
+func waysOutOfEditor(_ text: String) -> [String] {
+    let view = editor(text)
+    view.selectAll(nil)
+    return openWays(out: view)
+}
+
+/// `more` typed at the end of `text`: what the editor tells it has, how many colors it shows it in,
+/// and what an undo leaves.
+@MainActor
+func typedInEditor(_ text: String, adding more: String) -> (told: [String], colors: Int, afterUndo: String) {
+    let view = editor(text)
+    var told: [String] = []
+    let coordinator = DotEnvEditor.Coordinator(text: Binding(get: { view.string }, set: { told.append($0) }))
+    view.delegate = coordinator
+    view.setSelectedRange(NSRange(location: view.string.utf16.count, length: 0))
+    view.insertText(more, replacementRange: view.selectedRange())
+    var colors: Set<NSColor> = []
+    view.textStorage?.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: view.string.utf16.count)) { value, _, _ in
+        if let color = value as? NSColor { colors.insert(color) }
+    }
+    view.breakUndoCoalescing()
+    let seen = told
+    view.undoManager?.undo()
+    return (seen, colors.count, view.string)
 }

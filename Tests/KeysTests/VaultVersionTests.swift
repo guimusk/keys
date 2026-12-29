@@ -28,6 +28,34 @@ struct VaultVersionTests {
         vault.lock()
     }
 
+    /// Version 3 apps know the variables but not their comments.
+    @Test(arguments: [
+        EnvironmentSet(name: "", variables: [Variable(key: "A", above: ["# a"])]),
+        EnvironmentSet(name: "", variables: [Variable(key: "A", comment: "a")]),
+        EnvironmentSet(name: "", below: ["# a"]),
+    ])
+    func commentsAskForVersion4(set: EnvironmentSet) async throws {
+        let mac = FakeMac()
+        defer { mac.dispose() }
+        let (vault, _) = mac.vaultWithProject()
+        vault.projects[0].environments = [set]
+        #expect(vault.saveNow())
+        #expect(try await mac.vaultOnDisk().version == 4)
+        #expect(try await mac.backUp(vault).version == 4)
+        let saved = vault.projects
+        vault.lock()
+        await vault.unlock()
+        #expect(vault.projects == saved)
+        vault.lock()
+    }
+
+    @Test func onlyCommentsAskForVersion4() {
+        let set = EnvironmentSet(name: "", variables: [Variable(key: "A", above: [""])])
+        #expect(VaultContents(projects: [Project(name: "", environments: [set])]).requiredVersion == 1)
+        #expect(VaultContents(drafts: [set.id: EnvironmentDraft(base: "", text: "A=1")]).requiredVersion == 3)
+        #expect(VaultContents(drafts: [set.id: EnvironmentDraft(base: "", text: "A=1 # a")]).requiredVersion == 4)
+    }
+
     @Test func aVersion3BackupKeepsItsPrivateKeys() async throws {
         let mac = FakeMac()
         defer { mac.dispose() }
@@ -60,8 +88,8 @@ struct VaultVersionTests {
             "id", "kind", "title", "url", "username", "password", "notes", "symbol", "image", "updatedAt", "movedAt", "recoveryCodes",
             "passwordChangedAt", "breachCount", "breachCheckedAt", "folderID",
         ])
-        #expect(fields(of: EnvironmentSet(name: "")) == ["id", "name", "variables"])
-        #expect(fields(of: Variable()) == ["id", "key", "value", "isSecret"])
+        #expect(fields(of: EnvironmentSet(name: "")) == ["id", "name", "variables", "below"])
+        #expect(fields(of: Variable()) == ["id", "key", "value", "isSecret", "above", "comment"])
         #expect(fields(of: ProjectLink()) == ["id", "title", "url"])
         #expect(fields(of: RecoveryCode(code: "")) == ["id", "code", "usedAt"])
         #expect(fields(of: CredentialFolder()) == ["id", "name"])

@@ -1005,10 +1005,10 @@ func afterDeletingAndPuttingBack() -> String {
     project.links = [ProjectLink(title: "One"), ProjectLink(title: "Two")]
     vault.projects = [project]
     let credential = vault.projects[0].credentials.remove(at: 1)
-    let variable = vault.projects[0].environments[0].variables.remove(at: 0)
+    let variable = vault.projects[0].environments[0].removeVariable(project.environments[0].variables[0].id)!
     let link = vault.projects[0].links.remove(at: 1)
     vault.restoreCredential(credential, at: 1, in: project.id)
-    vault.restoreVariable(variable, at: 0, in: project.environments[0].id, of: project.id)
+    vault.restoreVariable(variable, in: project.environments[0].id, of: project.id)
     vault.restoreLink(link, at: 1, in: project.id)
     // Putting back twice doesn't add it twice.
     vault.restoreCredential(credential, at: 1, in: project.id)

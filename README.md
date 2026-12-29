@@ -101,6 +101,11 @@ Its icon is a solid key pointing down.
   like `*_TOKEN`, `*_SECRET` or `DATABASE_URL` are marked secret on the way in. A line that can't be
   read, such as one with an unmatched quote, is pointed out by its number: the text editor won't save
   until you fix it, and an import brings in the rest, so look at those lines before deleting the file.
+- **Comments stay where you wrote them**: what comes after a `#`, on a line of its own or at the end of
+  one, and the blank lines. They follow their variable when it changes, is copied with its set or is
+  deleted and put back, and go along when the set is copied or saved as `.env`. Importing a file over
+  a set brings the file's comments, and keeps yours where it has none. A secret commented out
+  (`# API_TOKEN=…`) is hidden like the others. The list doesn't show comments yet; the text does.
 - **Copy only what you need**: select any part of a set's `.env`, across lines if you want, and press
   ⌘C; double-click a name or a value to take it whole; or point at a line for buttons that copy its
   value or all of it. A hidden value (••••) is copied as the real one, and any copy with a secret in
@@ -179,7 +184,7 @@ but not the key in the Secure Enclave.
 
 **Updating is one way.** A vault with folders, pictures, recovery codes or a draft of a `.env` is written
 in version 3 of the file. An earlier Keys refuses it and asks for an update, instead of opening it and
-silently dropping what it doesn't know.
+silently dropping what it doesn't know. One with comments in its variables is written in version 4.
 
 ### If the vault doesn't open
 
@@ -370,6 +375,7 @@ Sources/Keys/              The Mac app
   DotEnv.swift             Reading and writing .env files
   DotEnvText.swift         What a copy of any part of a set's .env takes
   DotEnvReader.swift       A set's .env on screen: its colors, selecting, copying a line
+  DotEnvEditor.swift       A set's .env to edit, in the same colors
   GuardedText.swift        Text with secrets, selected and copied only through Clipboard.swift
   PasswordGenerator.swift  Random passwords
   SiteIcon.swift           Finds a site's own icon, asking only the site

@@ -13,10 +13,11 @@ struct VaultContents: Codable, Equatable {
 
     /// The version a file with these contents says it is, so an app that would lose part of them
     /// refuses the file instead: version 1 apps know no keys, and version 2 ones may not know
-    /// recovery codes, folders, pictures or drafts. A new field that holds something of the
+    /// recovery codes, folders, pictures or drafts, and version 3 ones no comments in variables. A new field that holds something of the
     /// person's asks for one more version here, and for `VaultFile.currentVersion` and
     /// `VaultBackup.currentVersion` to be that one.
     var requiredVersion: Int {
+        if projects.contains(where: { $0.environments.contains(where: \.hasComments) }) || (drafts ?? [:]).values.contains(where: \.hasComments) { return 4 }
         let needsVersion3 = drafts?.isEmpty == false || projects.contains { project in
             project.image != nil || !project.folders.isEmpty
                 || project.credentials.contains { $0.image != nil || !$0.recoveryCodes.isEmpty }
@@ -140,6 +141,8 @@ struct EnvironmentSet: Codable, Identifiable, Hashable {
     var id = UUID()
     var name: String
     var variables: [Variable] = []
+    /// The comments and blank lines after the last variable, as `Variable.above` has them.
+    var below: [String] = []
 }
 
 struct Variable: Codable, Identifiable, Hashable {
@@ -148,6 +151,10 @@ struct Variable: Codable, Identifiable, Hashable {
     var value = ""
     /// Secret values are hidden on screen and copied as concealed, so clipboard managers skip them.
     var isSecret = false
+    /// The lines right above it in its set's text: comments with their "#", and "" for a blank one.
+    var above: [String] = []
+    /// The comment at the end of its line, without the "#".
+    var comment = ""
 
     /// Whether a variable called `key` most likely holds a secret, for variables that arrive by import.
     static func looksSecret(_ key: String) -> Bool {
@@ -239,9 +246,10 @@ struct Credential: Codable, Identifiable, Hashable {
 extension EnvironmentSet {
     /// Adds `entries` (from a .env file) to the set: a key it already has takes the new value, a
     /// new key is added at the end, marked secret when its name suggests one. When a file repeats
-    /// a key, the last value wins, as dotenv loaders do.
+    /// a key, the last value wins, as dotenv loaders do. Their comments come too, in place of the
+    /// variable's; where they have none, the variable keeps its own.
     @discardableResult
-    mutating func merge(_ entries: [DotEnv.Entry]) -> (added: Int, updated: Int) {
+    mutating func merge(_ entries: [DotEnv.Entry], below: [String] = []) -> (added: Int, updated: Int) {
         var added = 0
         var updated = 0
         for entry in entries {
@@ -251,11 +259,13 @@ extension EnvironmentSet {
                     variables[index].value = entry.value
                     updated += 1
                 }
+                variables[index].takeComments(from: entry)
             } else {
-                variables.append(Variable(key: entry.key, value: entry.value, isSecret: Variable.looksSecret(entry.key)))
+                variables.append(Variable(entry))
                 added += 1
             }
         }
+        addBelow(below)
         return (added, updated)
     }
 
@@ -263,38 +273,55 @@ extension EnvironmentSet {
     /// keeps its variable (and whether it's secret) with the new value, a new key is added and
     /// marked secret when its name suggests one, and a key no longer there is removed. When the
     /// text repeats a key, the last value wins, as dotenv loaders do. Variables still without a
-    /// name aren't in the text, so they stay, at the end.
+    /// name aren't in the text, so they stay, at the end. Comments become those of the text.
     @discardableResult
-    mutating func replaceVariables(with entries: [DotEnv.Entry]) -> (added: Int, updated: Int, removed: Int) {
+    mutating func replaceVariables(with entries: [DotEnv.Entry], below: [String] = []) -> (added: Int, updated: Int, removed: Int) {
         var order: [String] = []
-        var values: [String: String] = [:]
-        for entry in entries {
-            if values[entry.key] == nil { order.append(entry.key) }
-            values[entry.key] = entry.value
+        var last: [String: DotEnv.Entry] = [:]
+        for var entry in entries {
+            if let earlier = last[entry.key] {
+                // One variable for both: no comment is lost with the line that goes.
+                entry.above = earlier.above + entry.above
+                if entry.comment.isEmpty { entry.comment = earlier.comment }
+            } else {
+                order.append(entry.key)
+            }
+            last[entry.key] = entry
         }
         var added = 0
         var updated = 0
-        var result: [Variable] = order.map { key in
-            let value = values[key] ?? ""
-            if var variable = variables.first(where: { $0.key == key }) {
-                if variable.value != value {
-                    variable.value = value
+        var result: [Variable] = order.compactMap { last[$0] }.map { entry in
+            if var variable = variables.first(where: { $0.key == entry.key }) {
+                if variable.value != entry.value {
+                    variable.value = entry.value
                     updated += 1
                 }
+                variable.above = entry.above
+                variable.comment = entry.comment
                 return variable
             }
             added += 1
-            return Variable(key: key, value: value, isSecret: Variable.looksSecret(key))
+            return Variable(entry)
         }
         let named = variables.filter { !$0.key.isEmpty }
-        let removed = named.filter { values[$0.key] == nil }.count
-        result += variables.filter { $0.key.isEmpty }
+        let removed = named.filter { last[$0.key] == nil }.count
+        result += variables.filter { $0.key.isEmpty }.map { unnamed in
+            // Their comments were in the text, with those of the variables after them.
+            var unnamed = unnamed
+            unnamed.above = []
+            unnamed.comment = ""
+            return unnamed
+        }
         variables = result
+        self.below = DotEnv.trimmedBelow(below)
         return (added, updated, removed)
     }
 
     var dotEnv: String {
-        DotEnv.format(variables.filter { !$0.key.isEmpty }.map { DotEnv.Entry(key: $0.key, value: $0.value) })
+        let text = asText
+        return DotEnv.format(
+            text.variables.map { DotEnv.Entry(key: $0.key, value: $0.value, above: $0.above, comment: $0.comment) }, below: text.below
+        )
     }
 
     /// The names `dotEnv` can't carry, each once: repeated ones, which it would bring back as one
@@ -315,7 +342,7 @@ extension EnvironmentSet {
     mutating func save(_ draft: EnvironmentDraft) throws(EnvironmentDraft.Problem) -> (added: Int, updated: Int, removed: Int) {
         guard draft.isChanged else { return (0, 0, 0) }
         if let problem = draft.problem(in: self) { throw problem }
-        return replaceVariables(with: DotEnv.parse(draft.text))
+        return replaceVariables(with: DotEnv.parse(draft.text), below: DotEnv.linesBelow(draft.text))
     }
 
     /// Adds a variable to fill in at the end, or leaves the blank one already there.
@@ -742,6 +769,7 @@ extension EnvironmentSet {
         id = try container.value(.id, or: UUID())
         name = try container.value(.name, or: "")
         variables = try container.value(.variables, or: [])
+        below = try container.value(.below, or: [])
     }
 }
 
@@ -752,6 +780,8 @@ extension Variable {
         key = try container.value(.key, or: "")
         value = try container.value(.value, or: "")
         isSecret = try container.value(.isSecret, or: false)
+        above = try container.value(.above, or: [])
+        comment = try container.value(.comment, or: "")
     }
 }
 

@@ -23,7 +23,7 @@ struct DotEnvReader: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: DotEnvTextView, context: Context) -> CGSize? {
         nsView.show(text, in: colorScheme)
-        return CGSize(width: max(nsView.textWidth, minWidth), height: CGFloat(text.variables.count) * Self.lineHeight)
+        return CGSize(width: max(nsView.textWidth, minWidth), height: CGFloat(text.lines.count) * Self.lineHeight)
     }
 }
 
@@ -80,26 +80,11 @@ final class DotEnvTextView: GuardedTextView {
         }
     }
 
-    /// The key, a quiet "=", and the value: quoted ones in the string color, masked ones dimmed.
     private static func colored(_ text: DotEnvText) -> NSAttributedString {
-        let font = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.minimumLineHeight = DotEnvReader.lineHeight
-        paragraph.maximumLineHeight = DotEnvReader.lineHeight
-        let base: [NSAttributedString.Key: Any] = [
-            .font: font, .paragraphStyle: paragraph,
-            // In the middle of the line: the room left over goes above the text.
-            .baselineOffset: (DotEnvReader.lineHeight - ceil(font.ascender - font.descender)) / 2,
-        ]
-        let result = NSMutableAttributedString(string: text.string, attributes: base)
+        let result = NSMutableAttributedString(string: text.string, attributes: DotEnvStyle.base)
         for piece in text.pieces {
-            let color: Color = switch piece.kind {
-            case .key: Theme.color(.sky)
-            case .equals, .lineBreak: Theme.paper.opacity(0.4)
-            case .value where piece.masked: Theme.paper.opacity(0.35)
-            case .value: ["'", "\""].contains(piece.shown.first) ? Theme.color(.mint) : Theme.color(.amber)
-            }
-            result.addAttribute(.foregroundColor, value: NSColor(color), range: piece.range)
+            let color = piece.masked ? DotEnvStyle.quiet : DotEnvStyle.color(of: piece.kind, piece.shown)
+            result.addAttribute(.foregroundColor, value: color, range: piece.range)
         }
         return result
     }
@@ -112,8 +97,12 @@ final class DotEnvTextView: GuardedTextView {
         var range = super.selectionRange(forProposedRange: proposed, granularity: granularity)
         switch granularity {
         case .selectByWord:
-            let ends = [proposed.location, max(proposed.location, NSMaxRange(proposed) - 1)].compactMap(shown.word(at:))
-            if let first = ends.first { range = ends.reduce(first, NSUnionRange) }
+            if proposed.length == 0 {
+                range = shown.word(at: proposed.location) ?? range
+            } else {
+                // Dragged on from a double click: whole at both ends.
+                range = [proposed.location, NSMaxRange(proposed) - 1].compactMap(shown.word(at:)).reduce(range, NSUnionRange)
+            }
         case .selectByParagraph:
             // Without the line break: pasted in a terminal, it would run the line.
             while range.length > 0, (string as NSString).character(at: NSMaxRange(range) - 1) == 10 { range.length -= 1 }
@@ -133,7 +122,7 @@ final class DotEnvTextView: GuardedTextView {
     /// The line `event` is on, nil above and below them all.
     private func line(at event: NSEvent) -> Int? {
         let line = Int((convert(event.locationInWindow, from: nil).y / DotEnvReader.lineHeight).rounded(.down))
-        return shown.variables.indices.contains(line) ? line : nil
+        return shown.lines.indices.contains(line) ? line : nil
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -187,6 +176,35 @@ final class DotEnvTextView: GuardedTextView {
     }
 }
 
+/// How a `.env` is written on screen, to read and to edit.
+@MainActor
+enum DotEnvStyle {
+    static var base: [NSAttributedString.Key: Any] {
+        let font = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.minimumLineHeight = DotEnvReader.lineHeight
+        paragraph.maximumLineHeight = DotEnvReader.lineHeight
+        return [
+            .font: font, .paragraphStyle: paragraph, .foregroundColor: NSColor(Theme.paper),
+            // In the middle of the line: the room left over goes above the text.
+            .baselineOffset: (DotEnvReader.lineHeight - ceil(font.ascender - font.descender)) / 2,
+        ]
+    }
+
+    static var quiet: NSColor { NSColor(Theme.paper.opacity(0.35)) }
+
+    /// The key, a quiet "=", the value (quoted ones in the string color), and comments in gray.
+    static func color(of kind: DotEnvText.Piece.Kind, _ text: String) -> NSColor {
+        let color: Color = switch kind {
+        case .key: Theme.color(.sky)
+        case .equals, .lineBreak: Theme.paper.opacity(0.4)
+        case .comment: Theme.paper.opacity(0.55)
+        case .value: ["'", "\"", "`"].contains(text.first) ? Theme.color(.mint) : Theme.color(.amber)
+        }
+        return NSColor(color)
+    }
+}
+
 /// What to copy from the line under the pointer: its value alone, or all of it.
 struct LineCopyButtons: View {
     let text: DotEnvText
@@ -199,7 +217,10 @@ struct LineCopyButtons: View {
                 .foregroundStyle(Theme.muted)
                 .padding(.leading, 8)
                 .accessibilityHidden(true)
-            button(localized("Valor"), help: localized("Copiar só o valor"), copy: text.value(ofLine: line))
+            // A comment has no value to copy apart.
+            if text.lines.indices.contains(line), text.lines[line] != nil {
+                button(localized("Valor"), help: localized("Copiar só o valor"), copy: text.value(ofLine: line))
+            }
             button(localized("Linha"), help: localized("Copiar a linha"), copy: text.wholeLine(line))
         }
         // No taller than its line: reaching for a button never lands on the next one.

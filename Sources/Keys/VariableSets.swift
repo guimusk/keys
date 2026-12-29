@@ -31,6 +31,140 @@ extension EnvironmentSet {
     }
 }
 
+// MARK: Comments
+
+/// A set keeps the comments and the blank lines of its text: each variable has those above it and
+/// the one at the end of its line, and the set those after the last variable.
+extension EnvironmentSet {
+    /// Whether there is nothing in it, not even a comment.
+    var isBlank: Bool { variables.isEmpty && below.isEmpty }
+
+    var hasComments: Bool {
+        variables.contains(where: \.hasComments) || below.contains { !$0.isEmpty }
+    }
+
+    /// Every comment, to tell whether an edit changed any.
+    var comments: [[String]] { variables.map { $0.above + [$0.comment] } + [below] }
+
+    /// The variables that have a line in the text and the lines below them. One without a name has
+    /// no line, but the comments above it do: they go to what comes next.
+    var asText: (variables: [Variable], below: [String]) {
+        var waiting: [String] = []
+        var named: [Variable] = []
+        for var variable in variables {
+            if variable.key.isEmpty {
+                waiting += variable.above
+            } else {
+                variable.above = waiting + variable.above
+                waiting = []
+                named.append(variable)
+            }
+        }
+        return (named, DotEnv.trimmedBelow(waiting + below))
+    }
+
+    /// Whether a variable called `name` is a secret here: as the set has it, or else by its name.
+    func isSecret(_ name: String) -> Bool {
+        variables.last { $0.key == name }?.isSecret ?? Variable.looksSecret(name)
+    }
+
+    /// Only the variables `query` finds, with the comments that are theirs and not of a whole part
+    /// of the set.
+    func found(by query: String) -> EnvironmentSet {
+        var result = self
+        result.below = []
+        result.variables = variables(matching: query).map { variable in
+            var variable = variable
+            variable.above = variable.ownComments
+            return variable
+        }
+        return result
+    }
+
+    /// Adds comments after the last variable, those not there yet.
+    mutating func addBelow(_ lines: [String]) {
+        below = DotEnv.trimmedBelow(below.isEmpty ? lines : below + lines.filter { !$0.isEmpty && !below.contains($0) })
+    }
+
+    /// Brings in what `draft` changed since it began, removing nothing. Where only a comment
+    /// changed, the value stays as it is now.
+    @discardableResult
+    mutating func join(_ draft: EnvironmentDraft) -> (added: Int, updated: Int) {
+        let result = merge(draft.changes, below: draft.commentsAddedBelow)
+        for entry in draft.commentChanges {
+            if let index = variables.lastIndex(where: { $0.key == entry.key }) { variables[index].takeComments(from: entry) }
+        }
+        return result
+    }
+
+    /// Takes a variable out with its own comments. Those a blank line keeps apart from it, such as
+    /// the title of a part of the set, stay for what comes next.
+    mutating func removeVariable(_ id: Variable.ID) -> RemovedVariable? {
+        guard let index = variables.firstIndex(where: { $0.id == id }) else { return nil }
+        let variable = variables.remove(at: index)
+        let before = linesAbove(index)
+        var staying = Array(variable.above.dropLast(variable.ownComments.count))
+        if before.first == "", staying.last == "" { staying.removeLast() }
+        setLines(staying + before, above: index)
+        return RemovedVariable(variable: variable, index: index, before: before, after: linesAbove(index))
+    }
+
+    /// Puts a variable back where it was, once, with its comments.
+    mutating func restoreVariable(_ removed: RemovedVariable) {
+        guard !variables.contains(where: { $0.id == removed.variable.id }) else { return }
+        let index = min(removed.index, variables.count)
+        var variable = removed.variable
+        if linesAbove(index) == removed.after {
+            setLines(removed.before, above: index)
+        } else {
+            // Something else was changed there since: the comments left behind stay where they are.
+            variable.above = variable.ownComments
+        }
+        variables.insert(variable, at: index)
+    }
+
+    /// The lines above the variable at `index`, or below them all.
+    private func linesAbove(_ index: Int) -> [String] {
+        index < variables.count ? variables[index].above : below
+    }
+
+    private mutating func setLines(_ lines: [String], above index: Int) {
+        if index < variables.count { variables[index].above = lines } else { below = DotEnv.trimmedBelow(lines) }
+    }
+}
+
+extension Variable {
+    init(_ entry: DotEnv.Entry) {
+        self.init(key: entry.key, value: entry.value, isSecret: Variable.looksSecret(entry.key), above: entry.above, comment: entry.comment)
+    }
+
+    var hasComments: Bool { !comment.isEmpty || above.contains { !$0.isEmpty } }
+
+    /// The comments right above it, up to the first blank line.
+    var ownComments: [String] { Array(above.suffix(above.count - (above.lastIndex(of: "").map { $0 + 1 } ?? 0))) }
+
+    /// Changes its comments for those of `entry`, where it has any.
+    mutating func takeComments(from entry: DotEnv.Entry) {
+        if entry.above.contains(where: { !$0.isEmpty }) { above = entry.above }
+        if !entry.comment.isEmpty { comment = entry.comment }
+    }
+}
+
+extension EnvironmentDraft {
+    var hasComments: Bool {
+        DotEnv.parse(text).contains { Variable($0).hasComments } || !DotEnv.linesBelow(text).isEmpty
+    }
+}
+
+/// A variable taken out of a set, to put it back.
+struct RemovedVariable: Equatable {
+    let variable: Variable
+    let index: Int
+    /// The lines above what came after it, before it was taken out and after.
+    let before: [String]
+    let after: [String]
+}
+
 /// A set taken out of a project, to put it back.
 struct RemovedSet: Equatable {
     let set: EnvironmentSet

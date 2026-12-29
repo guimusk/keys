@@ -136,8 +136,8 @@ enum Snapshot {
             await draw(CredentialEditor(credential: .constant(credential), close: {}, destinations: { [] }, move: { _ in }) {}.environmentObject(vault).frame(width: 360, height: 760).background(Theme.panel), size: nil, to: folder, name: "credential-editor-codes")
         }
         if let environment = vault.projects.first(where: { !$0.environments.isEmpty })?.environments.first {
-            await draw(DotEnvView(variables: environment.variables, dotEnv: environment.dotEnv) { _ in }.padding(20).frame(width: 640).background(Theme.ink), size: nil, to: folder, name: "variables-dotenv")
-            await draw(DotEnvView(variables: environment.variables, dotEnv: environment.dotEnv, startsEditing: true) { _ in }.padding(20).frame(width: 640).background(Theme.ink), size: nil, to: folder, name: "variables-dotenv-editing")
+            await draw(DotEnvView(set: environment, dotEnv: environment.dotEnv) { _ in }.padding(20).frame(width: 640).background(Theme.ink), size: nil, to: folder, name: "variables-dotenv")
+            await draw(DotEnvView(set: environment, dotEnv: environment.dotEnv, startsEditing: true) { _ in }.padding(20).frame(width: 640).background(Theme.ink), size: nil, to: folder, name: "variables-dotenv-editing")
         }
         if let credential = vault.projects.flatMap(\.credentials).first(where: { $0.image != nil }) {
             await draw(CredentialSymbolPicker(credential: .constant(credential)).environmentObject(vault), size: nil, to: folder, name: "access-icon-picker")

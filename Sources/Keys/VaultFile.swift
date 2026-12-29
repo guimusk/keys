@@ -24,7 +24,7 @@ struct VaultFile: Codable, Equatable {
     /// The format is the same in all of them. A higher version is written only for contents an
     /// earlier app would lose without a word (see `VaultContents.requiredVersion`): it refuses the
     /// file instead.
-    static let currentVersion = 3
+    static let currentVersion = 4
 
     var format = VaultFile.formatName
     var version = VaultFile.currentVersion
