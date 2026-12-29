@@ -40,7 +40,13 @@ const P = {
 	pause:'<path d="M8 5v14M16 5v14"/>',
 	play:'<path d="M7 4.5v15l12-7.5Z"/>',
 	shield:'<path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z"/><path d="m9 12 2 2 4-4"/>',
-	refresh:'<path d="M20 11a8 8 0 0 0-14.3-4.9M4 13a8 8 0 0 0 14.3 4.9"/><path d="M5.5 2.5v3.8h3.8M18.5 21.5v-3.8h-3.8"/>'
+	refresh:'<path d="M20 11a8 8 0 0 0-14.3-4.9M4 13a8 8 0 0 0 14.3 4.9"/><path d="M5.5 2.5v3.8h3.8M18.5 21.5v-3.8h-3.8"/>',
+	circle:'<circle cx="12" cy="12" r="8.5"/>',
+	used:'<circle cx="12" cy="12" r="8.5"/><path d="m8.3 12.3 2.6 2.6 4.9-5.4"/>',
+	ring:'<circle cx="12" cy="12" r="8.2" stroke-width="4.6"/>',
+	alert:'<path d="M12 4 21 20H3Z"/><path d="M12 10v4.5M12 17.3h.01"/>',
+	cross:'<path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/>',
+	sign:'<path d="M3 17c3-1 5.5-9 7.5-9s-1.5 8 .5 8 2.5-4 4-4 .5 3 2 3 2-1 3.5-1M3 20.5h18"/>'
 };
 const ic = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
 const F = {
@@ -49,6 +55,7 @@ const F = {
 };
 const icf = (n) => `<svg class="f" viewBox="0 0 24 24" aria-hidden="true">${F[n]}</svg>`;
 const MASK = '••••••••';
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ---------- O aviso do app, com a barra que se esvazia nos 30 segundos ---------- */
 const toast = $('#toast');
@@ -68,34 +75,57 @@ async function copy(text, label, secret) {
 	say(secret ? 'Copiado. No app, some em 30 s.' : 'Copiado', secret, 'clip');
 }
 
+// Most demos redraw themselves on a click, which takes the clicked button away and the keyboard's place with it.
+// This gives the place back: to the button's new copy or, if it is gone, to the first control near where it was.
+addEventListener('click', (e) => {
+	const b = e.target.closest?.('button'); if (!b || !e.isTrusted) return;
+	const key = [...b.attributes].filter((a) => a.name.startsWith('data-')).map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join('');
+	const near = []; for (let el = b.parentElement; el; el = el.parentElement) if (el.id) near.push(el);
+	addEventListener('click', () => {
+		if (b.isConnected || document.activeElement !== document.body) return;
+		const seen = (el) => el.checkVisibility();
+		for (const sel of [key && 'button' + key, 'button, input']) for (const box of sel ? near : []) {
+			const el = [...box.querySelectorAll(sel)].find(seen);
+			if (el) return el.focus({ preventScroll:true });
+		}
+	}, { once:true });
+}, true);
+
 /* ---------- O cofre de exemplo ---------- */
 const projects = [
 	{ id:'grupo', name:'Grupo Aurora', icon:'building', t:'#B8A4F8', summary:'A empresa e os produtos dela.', tags:['empresa'], folder:'', when:'ontem',
 	  ctx:['## Contatos','- Financeiro: Bia','- Infra: Rafa','','## Decisões','- Cada produto tem o próprio banco; o login é compartilhado.'],
-	  acc:[{ kind:'mail', title:'Google Workspace', user:'admin@example.com', addr:'admin.google.com', pass:'sample-password-4', url:true }],
+	  acc:[{ kind:'mail', title:'Google Workspace', user:'admin@example.com', addr:'admin.google.com', pass:'sample-password-4', url:true, when:'ontem' }],
 	  envs:[], links:[{ title:'Drive da empresa', url:'https://drive.example.com' }] },
 	{ id:'loja', parent:'grupo', name:'Loja Aurora', icon:'cart', t:'#F2C66D', summary:'E-commerce em Next.js com Supabase e pagamentos por Pix.', tags:['next.js','supabase','vercel'], folder:'~/Code/loja-aurora', when:'agora',
 	  ctx:['## Como rodar','npm install','npm run dev  # http://localhost:3000','','## Deploy','Push na main publica na Vercel. As migrations rodam com `supabase db push`.','','## Onde está o quê','- Pagamentos: app/api/checkout','- E-mails transacionais: emails/','','## Decisões','- O carrinho fica no banco, não no navegador, para recuperar carrinhos abandonados.','','## Contatos','- Design: Ana (Figma da loja)'],
-	  acc:[{ kind:'globe', title:'Vercel', user:'dev@example.com', addr:'vercel.com/login', pass:'sample-password-1', url:true }, { kind:'db', title:'Postgres de produção', user:'postgres', addr:'db.example.supabase.co:5432', pass:'sample-password-2' }],
+	  acc:[{ kind:'globe', img:'/gmail.png', title:'Gmail', user:'loja@example.com', addr:'mail.google.com', pass:'sample-password-1', url:true, when:'agora', codes:['exemplo-4k7p-a','exemplo-9m2x-b','exemplo-3t8w-c','exemplo-6h5r-d'].map((c, i) => ({ c, used:!i })) }, { kind:'db', title:'Postgres de produção', user:'postgres', addr:'db.example.supabase.co', pass:'sample-password-2', folder:'Infraestrutura', when:'agora' }],
+	  folders:['Infraestrutura','Marketing'],
+	  keys:[{ kind:'SSH', icon:'terminal', name:'Deploy na Vercel', alg:'Ed25519', at:'pub', fp:'exmpK3vT', pub:'ssh-ed25519 AAAA-chave-publica-de-exemplo deploy@loja-aurora' }, { kind:'SSH', icon:'terminal', name:'Servidor de produção', alg:'ECDSA P-256', at:'chip', fp:'exmpR8wE', pub:'ecdsa-sha2-nistp256 AAAA-chave-publica-de-exemplo ana@macbook' }, { kind:'age', icon:'lock', name:'Backups do banco', alg:'X25519', at:'pub', fp:'exmp5qzn', pub:'age1-chave-publica-de-exemplo' }],
 	  envs:[{ name:'development', vars:[['NEXT_PUBLIC_SUPABASE_URL','http://127.0.0.1:54321',0],['SUPABASE_SERVICE_ROLE_KEY','sample-service-role-key',1],['PIX_WEBHOOK_SECRET','sample-webhook-secret',1]] },
 	        { name:'production', vars:[['NEXT_PUBLIC_SUPABASE_URL','https://example.supabase.co',0],['SUPABASE_SERVICE_ROLE_KEY','sample-production-key',1],['PIX_WEBHOOK_SECRET','sample-production-secret',1]] }],
 	  links:[{ title:'Repositório', url:'https://github.com/example/loja-aurora' },{ title:'Produção', url:'https://aurora.example.com' },{ title:'Supabase', url:'https://supabase.com/dashboard/project/example' }] },
 	{ id:'cobrancas', parent:'grupo', name:'API de Cobranças', icon:'card', t:'#86DBBC', summary:'NestJS que emite boletos e assinaturas; só correções.', tags:['nestjs','postgres','docker'], folder:'~/Code/api-cobrancas', when:'há 3 dias',
 	  ctx:['## Como rodar','docker compose up -d','npm run start:dev','','## Armadilhas','- O webhook do gateway reenvia eventos: toda escrita precisa ser idempotente.'],
-	  acc:[{ kind:'server', title:'VPS de staging', user:'deploy', addr:'203.0.113.10', pass:'sample-password-3' }, { kind:'keyline', title:'Gateway (sandbox)', user:'', label:'Chave de API', addr:'sandbox.example.com', pass:'sample-api-key', url:true }],
+	  acc:[{ kind:'server', title:'VPS de staging', user:'deploy', addr:'203.0.113.10', pass:'sample-password-3', when:'há 3 dias' }, { kind:'keyline', title:'Gateway (sandbox)', user:'', label:'Chave de API', addr:'sandbox.example.com', pass:'sample-api-key', url:true, when:'há 3 dias' }],
 	  envs:[{ name:'development', vars:[['DATABASE_URL','postgres://postgres:postgres@localhost:5432/cobrancas',1],['GATEWAY_API_KEY','sample-sandbox-key',1]] },{ name:'staging', vars:[['GATEWAY_API_KEY','sample-staging-key',1]] }],
 	  links:[{ title:'Repositório', url:'https://github.com/example/api-cobrancas' }] },
-	{ id:'site', name:'Site institucional', icon:'globe', t:'#8CC4F7', summary:'Astro, publicado no GitHub Pages.', tags:['astro'], folder:'', when:'mês passado', ctx:[], acc:[], envs:[], links:[] }
+	{ id:'site', name:'Site institucional', icon:'globe', t:'#8CC4F7', pic:'#30B0C7', summary:'Astro, publicado no GitHub Pages.', tags:['astro'], folder:'', when:'mês passado', ctx:[], acc:[], envs:[], links:[] }
 ];
 const byId = Object.fromEntries(projects.map((p) => [p.id, p]));
-const S = { cur:'home', chip:'all', q:'', show:{} };
+const AT = { pub:['eye','Só pública'], chip:['chip','Secure Enclave'] };
+const allKeys = projects.flatMap((p) => (p.keys || []).map((k) => ({ ...k, project:p.name })));
+const accOf = (ref) => { const [pid, i] = ref.split('|'); return byId[pid]?.acc[+i]; };
+const S = { cur:'home', chip:'all', q:'', show:{}, fold:{ Marketing:true }, open:'' };
 const kidsOf = (id) => projects.filter((x) => x.parent === id);
 const nVars = (p) => p.envs.reduce((s, e) => s + e.vars.length, 0);
-const tile = (p) => `<span class="tile" style="--t:${p.t}">${ic(p.icon)}</span>`;
+// A site's own icon, see-through, sits on white with a margin, as the app draws it (IconTile).
+const tile = (p) => p.img ? `<span class="tile img"><img src="${p.img}" alt="" width="128" height="128"></span>` : p.pic ? `<span class="tile pic" style="--t:${p.pic}">${ic('ring')}</span>` : `<span class="tile"${p.t ? ` style="--t:${p.t}"` : ''}>${ic(p.icon || p.kind)}</span>`;
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 for (const el of document.querySelectorAll('[data-ic]')) el.innerHTML = ic(el.dataset.ic);
 function sideList() {
-	const home = `<button class="proj" type="button" data-p="home" aria-current="${S.cur === 'home'}"><span class="tile home">${icf('house')}</span><span><b>Início</b></span></button>`;
+	const home = `<button class="proj" type="button" data-p="home" aria-current="${S.cur === 'home'}"><span class="tile home">${icf('house')}</span><span><b>Início</b></span></button>`
+		+ `<button class="proj" type="button" data-p="keys" aria-current="${S.cur === 'keys'}"><span class="tile home">${ic('keyline')}</span><span><b>Chaves</b></span><span class="n">${allKeys.length}</span></button>`;
 	const row = (p) => `<button class="proj${p.parent ? ' d1' : ''}" type="button" data-p="${p.id}" aria-current="${p.id === S.cur}">${tile(p)}<span><b>${esc(p.name)}</b><small>${esc(p.summary)}</small></span>${kidsOf(p.id).length ? ic('chev').replace('class="i"', 'class="i chev"') : ''}</button>`;
 	const html = home + projects.map(row).join('');
 	$('#side-list').innerHTML = html; $('#mob-list').innerHTML = html;
@@ -117,8 +147,11 @@ function home() {
 	const hour = new Date().getHours(), hi = hour >= 5 && hour < 12 ? 'Bom dia' : hour >= 12 && hour < 18 ? 'Boa tarde' : 'Boa noite';
 	const noCtx = projects.filter((p) => !p.ctx.length).length;
 	const meta = (p) => [p.acc.length && plural(p.acc.length, 'acesso', 'acessos'), nVars(p) && plural(nVars(p), 'variável', 'variáveis'), p.links.length && plural(p.links.length, 'link', 'links')].filter(Boolean).join(' · ') || 'Vazio por enquanto';
-	const card = (p) => `<button class="hc" type="button" data-p="${p.id}">${tile(p)}${p.parent ? `<small>${esc(byId[p.parent].name)}</small>` : ''}<b>${esc(p.name)}</b><p>${esc(p.summary)}</p><span class="meta">${meta(p)} · ${esc(p.when)}</span></button>`;
-	$('#app-body').innerHTML = `<div class="hgrid"><div class="hc wide"><small>${hi}</small><b>${projects.length} projetos, ${nAcc} acessos e ${nVar} variáveis</b></div><div class="hc"><small>Sem senha</small><span class="meta">Todos com senha</span></div><div class="hc warn"><small>Sem contexto</small><big>${noCtx}</big><small style="color:rgb(250 250 250/.6)">${noCtx === 1 ? 'projeto' : 'projetos'}</small></div><div class="hrev">${ic('shield')}Revisão de senhas<span>Tudo em ordem</span></div>${projects.map(card).join('')}</div>`;
+	// The two changed most recently come large; the others small, and the card for a new one closes the row.
+	const big = (p) => `<button class="hc big" type="button" data-p="${p.id}">${tile(p)}${p.parent ? `<small>${esc(byId[p.parent].name)}</small>` : ''}<b>${esc(p.name)}</b><p>${esc(p.summary)}</p><span class="meta">${meta(p)}<br>${esc(p.when)}</span></button>`;
+	const small = (p) => `<button class="hc sm" type="button" data-p="${p.id}"><span class="nm">${tile(p)}<b>${esc(p.name)}</b></span><span class="meta">${meta(p).split(' · ')[0]} · ${esc(p.when)}</span></button>`;
+	const [a, b, ...rest] = ['loja', 'grupo', 'cobrancas', 'site'].map((id) => byId[id]);
+	$('#app-body').innerHTML = `<div class="hgrid"><div class="hc wide"><small>${hi}</small><b>${projects.length} projetos, ${nAcc} acessos e ${nVar} variáveis</b><span class="bkp">${ic('alert')}Nenhum backup exportado ainda. <button type="button" data-say="No app, salva uma cópia do cofre protegida por senha">Exportar backup…</button></span></div><div class="hc"><small>Sem senha</small><span class="meta">Todos com senha</span></div><div class="hc warn"><small>Sem contexto</small><big>${noCtx}</big><small style="color:rgb(250 250 250/.6)">${noCtx === 1 ? 'projeto' : 'projetos'}</small></div><div class="hrev">${ic('shield')}Revisão de senhas<span>Tudo em ordem</span></div>${big(a)}${big(b)}${rest.map(small).join('')}<div class="hc sm new" aria-hidden="true">${ic('plus')}Novo projeto</div></div>`;
 	$('#bar-name').textContent = 'Início';
 }
 // Numa tela estreita a fileira de abas rola para o lado: traz a aba para dentro dela. Diz se precisou rolar.
@@ -134,15 +167,57 @@ function body() {
 	page();
 	reveal($('#app-body .chip[aria-pressed="true"]'));
 }
+const keyRow = (k, from) => `<div class="it"><span class="tile">${ic(k.icon)}</span><div><b>${esc(k.name)}</b><small>${from ? esc(k.project) + ' · ' : ''}${k.kind} · ${k.alg}</small></div><span class="stt">${ic(AT[k.at][0])}${AT[k.at][1]}</span><span class="fpr mono">${k.fp}</span><button class="ib" type="button" data-cl="${esc(k.pub)}" title="Copiar a chave pública" aria-label="Copiar a chave pública de ${esc(k.name)}">${ic('copy')}</button></div>`;
+function keysPage() {
+	$('#app-body').innerHTML = `<div class="ph"><div class="names"><h3>Chaves</h3><p>Chaves SSH, de age e PGP e certificados de todos os projetos.</p></div></div><div class="list" style="margin-top:18px">${allKeys.map((k) => keyRow(k, true)).join('')}</div>`;
+	$('#bar-name').textContent = 'Chaves';
+}
+/* An access opened to read, as in the app: each line copies, the icon can be asked for again, and the
+   recovery codes are kept hidden, copied one at a time and marked as used. */
+function panelHTML(a, ref, closes) {
+	const line = (label, attr, value) => `<button class="ln" type="button" ${attr} title="Clique para copiar"><span>${label}</span><b>${value}</b></button>`;
+	const left = a.codes?.filter((c) => !c.used).length;
+	return (closes ? `<button class="ib x" type="button" data-close aria-label="Fechar o acesso" title="Fechar">${ic('cross')}</button>` : '')
+		+ `<div class="pic1">${tile(a)}${a.img ? `<button class="rf" type="button" data-rf aria-label="Atualizar o ícone do site" title="Atualizar o ícone do site"><span>${ic('refresh')}</span></button>` : ''}</div><h3>${esc(a.title)}</h3><p class="ed">Editado ${esc(a.when)}</p><div class="lines">`
+		+ (a.user ? line('Usuário', `data-cu="${esc(a.user)}"`, esc(a.user)) : '')
+		+ line('Senha', `data-cp="${esc(a.pass)}" aria-label="Copiar a senha"`, `<span class="dots">${MASK}</span><span class="sh mono">${esc(a.pass)}</span>`)
+		+ line('Site', `data-cl="${esc(a.addr)}"`, esc(a.addr)) + '</div>'
+		+ (a.codes ? `<h4>Códigos de recuperação<small>${left} de ${a.codes.length} disponíveis</small><button class="ib" type="button" data-codes="${ref}" aria-label="${a.shown ? 'Ocultar' : 'Mostrar'} os códigos" title="${a.shown ? 'Ocultar' : 'Mostrar'} os códigos">${ic(a.shown ? 'eyeoff' : 'eye')}</button></h4><div class="cods">${a.codes.map((c, i) => `<div class="cod${c.used ? ' used' : ''}"><span class="mono">${a.shown ? esc(c.c) : `<span class="dots">${MASK}</span>`}</span>${c.used ? '' : `<button class="ib" type="button" data-cp="${esc(c.c)}" aria-label="Copiar o código ${i + 1}" title="Copiar o código">${ic('copy')}</button>`}<button class="ib" type="button" data-used="${ref}|${i}" aria-pressed="${c.used}" aria-label="Código ${i + 1} já usado" title="${c.used ? 'Marcar como não usado' : 'Marcar como usado'}">${ic(c.used ? 'used' : 'circle')}</button></div>`).join('')}</div>` : '')
+		+ `<div class="pfoot" aria-hidden="true"><span class="soft">Mais</span><span class="soft">Editar</span></div>`;
+}
+// What a click inside an open access does, for the window and for the section about accesses.
+function panelClick(t, redraw) {
+	const d = t.dataset;
+	const again = () => { const label = t.getAttribute('aria-label'), kind = d.codes ? '[data-codes]' : `[data-used="${d.used}"]`, box = t.closest('.pan'); redraw(); box.querySelector(kind)?.focus({ preventScroll:true }); return label; };
+	if (d.cu) copy(d.cu, '', false);
+	else if (d.cp) copy(d.cp, '', true);
+	else if (d.cl) copy(d.cl, '', false);
+	else if (d.codes) { const a = accOf(d.codes); a.shown = !a.shown; again(); }
+	else if (d.used) { const [p, i, n] = d.used.split('|'), c = accOf(`${p}|${i}`).codes[+n]; c.used = !c.used; again(); }
+	else if ('rf' in d) { if (t.classList.contains('spin')) return true; t.classList.add('spin'); setTimeout(() => { t.classList.remove('spin'); say('O ícone já é o mais recente', false); }, still ? 0 : 900); }
+	else return false;
+	return true;
+}
+const pan = $('#app-panel');
+function drawPanel(enter) {
+	const a = S.open && accOf(S.open);
+	pan.hidden = !a;
+	pan.classList.toggle('in', !!enter);
+	pan.innerHTML = a ? panelHTML(a, S.open, true) : '';
+	for (const b of document.querySelectorAll('#app-body .itb')) b.setAttribute('aria-expanded', b.dataset.acc === S.open);
+}
+function closePanel() { const was = S.open; S.open = ''; drawPanel(); return was; }
 function page() {
 	if (S.cur === 'home') return home();
+	if (S.cur === 'keys') return keysPage();
 	const p = byId[S.cur], words = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
 	const hit = (...f) => words.every((w) => f.join(' ').toLowerCase().includes(w));
 	const acc = p.acc.filter((a) => hit(a.title, a.user, a.addr));
 	const envs = p.envs.map((e) => ({ name:e.name, vars:e.vars.filter((v) => hit(v[0], e.name)) })).filter((e) => e.vars.length);
 	const links = p.links.filter((l) => hit(l.title, l.url));
-	const nVar = nVars(p), total = p.acc.length + nVar + p.links.length;
-	const chips = [['all','Tudo',total],['acc','Acessos',p.acc.length],['var','Variáveis',nVar],['link','Links',p.links.length],['ctx','Contexto',p.ctx.length ? '•' : '']];
+	const own = p.keys || [], keys = own.filter((k) => hit(k.name, k.kind, k.alg));
+	const nVar = nVars(p), total = p.acc.length + nVar + own.length + p.links.length;
+	const chips = [['all','Tudo',total],['acc','Acessos',p.acc.length],['var','Variáveis',nVar],['key','Chaves',own.length],['link','Links',p.links.length],['ctx','Contexto',p.ctx.length ? '•' : '']];
 	let h = `<div class="ph">${tile(p)}<div class="names">${p.parent ? `<small>${esc(byId[p.parent].name)} ›</small>` : ''}<h3>${esc(p.name)}</h3><p>${esc(p.summary)}</p>${p.tags.length ? `<span class="tags">${p.tags.map(esc).join(', ')}</span>` : ''}</div><span class="more" aria-hidden="true">${icf('dots')}</span></div>`;
 	const kids = kidsOf(p.id).sort((a, b) => a.name.localeCompare(b.name, 'pt'));
 	if (kids.length) h += `<div class="subs">${kids.map((k) => `<button class="subp" type="button" data-p="${k.id}">${ic(k.icon)}${esc(k.name)}</button>`).join('')}</div>`;
@@ -158,19 +233,28 @@ function page() {
 	}
 	const all = S.chip === 'all', show = (k) => all || S.chip === k;
 	let any = false;
-	if (show('acc') && acc.length) { any = true;
-		h += (all ? `<p class="sec">Acessos<small>${acc.length}</small></p>` : '') + `<div class="list">${acc.map((a) => `<div class="it"><span class="tile">${ic(a.kind)}</span><div><b>${esc(a.title)}</b><small>${esc(a.user || a.label)}</small></div>`
-			+ (a.user ? `<button class="ib" type="button" data-cu="${esc(a.user)}" title="Copiar usuário" aria-label="Copiar o usuário de ${esc(a.title)}">${ic('person')}</button>` : '')
-			+ `<button class="ib" type="button" data-cp="${esc(a.pass)}" title="Copiar senha" aria-label="Copiar a senha de ${esc(a.title)}">${ic('keyline')}</button>`
-			+ (a.url ? `<button class="ib" type="button" data-say="No app, abre ${esc(a.addr)} no navegador" title="Abrir" aria-label="Abrir ${esc(a.addr)}">${ic('out')}</button>` : '') + '</div>').join('')}</div>`; }
+	const row = (a) => `<div class="it"><button class="itb" type="button" data-acc="${p.id}|${p.acc.indexOf(a)}" aria-expanded="${S.open === `${p.id}|${p.acc.indexOf(a)}`}">${tile(a)}<span><b>${esc(a.title)}</b><small>${esc(a.user || a.label)}</small></span></button>`
+		+ (a.user ? `<button class="ib" type="button" data-cu="${esc(a.user)}" title="Copiar usuário" aria-label="Copiar o usuário de ${esc(a.title)}">${ic('person')}</button>` : '')
+		+ `<button class="ib" type="button" data-cp="${esc(a.pass)}" title="Copiar senha" aria-label="Copiar a senha de ${esc(a.title)}">${ic('keyline')}</button>`
+		+ (a.url ? `<button class="ib" type="button" data-say="No app, abre ${esc(a.addr)} no navegador" title="Abrir" aria-label="Abrir ${esc(a.addr)}">${ic('out')}</button>` : '') + '</div>';
+	// Loose accesses first, then the folders; a search opens them and leaves out the ones without a match.
+	const folders = (p.folders || []).map((name) => ({ name, acc:acc.filter((a) => a.folder === name) })).filter((f) => f.acc.length || !words.length);
+	if (show('acc') && (acc.length || (folders.length && !words.length))) { any = true;
+		const loose = acc.filter((a) => !a.folder);
+		h += (all ? `<p class="sec">Acessos<small>${acc.length}</small></p>` : '') + (loose.length ? `<div class="list">${loose.map(row).join('')}</div>` : '')
+			+ folders.map((f) => { const open = words.length > 0 || !S.fold[f.name];
+				return `<div class="fold"><button type="button" data-fold="${esc(f.name)}" aria-expanded="${open}" aria-label="Pasta ${esc(f.name)}, ${plural(f.acc.length, 'acesso', 'acessos')}">${ic('chev').replace('class="i"', 'class="i cv"')}${ic('folder')}${esc(f.name)}<small>${f.acc.length}</small></button><span class="ib" aria-hidden="true">${ic('plus')}</span><span class="ib" aria-hidden="true">${icf('dots')}</span></div>`
+					+ (!open ? '' : f.acc.length ? `<div class="list">${f.acc.map(row).join('')}</div>` : '<p class="fnone">Pasta vazia. Arraste um acesso para cá ou crie um aqui.</p>'); }).join(''); }
 	if (show('var') && envs.length) { any = true;
 		h += (all ? `<p class="sec">Variáveis<small>${nVar}</small></p>` : '') + envs.map((e) => { const k = p.id + e.name, on = S.show[k];
 			return `<div class="env"><header><b>${esc(e.name)}</b><small>${e.vars.length}</small><span class="vseg" aria-hidden="true"><i>${ic('list')}</i><i class="on">${ic('doc')}</i></span><span class="ib" aria-hidden="true">${icf('dots')}</span></header>`
 				+ `<div class="code mono"><span class="tools2"><button class="ib" type="button" data-eye="${k}" aria-label="${on ? 'Ocultar' : 'Mostrar'} os valores secretos" title="${on ? 'Ocultar' : 'Mostrar'} os valores secretos">${ic(on ? 'eyeoff' : 'eye')}</button><button class="ib" type="button" data-env="${p.id}|${esc(e.name)}" aria-label="Copiar ${esc(e.name)} como .env" title="Copiar">${ic('copy')}</button><span class="ib" aria-hidden="true">${ic('pencil')}</span></span>`
 				+ `${e.vars.map((v, i) => `<div><i>${i + 1}</i><span class="k1">${esc(v[0])}</span><span class="eq">=</span>${v[2] && !on ? `<span class="dots">${MASK}</span>` : `<span class="v1">${esc(v[1])}</span>`}</div>`).join('')}</div></div>`; }).join(''); }
+	if (show('key') && keys.length) { any = true;
+		h += (all ? `<p class="sec">Chaves<small>${keys.length}</small></p>` : '') + `<div class="list">${keys.map((k) => keyRow(k)).join('')}</div>`; }
 	if (show('link') && links.length) { any = true;
 		h += (all ? `<p class="sec">Links<small>${links.length}</small></p>` : '') + `<div class="list">${links.map((l) => `<div class="lnk"><span class="field">${esc(l.title)}</span><span class="field mono">${esc(l.url)}</span><button class="ib" type="button" data-cl="${esc(l.url)}" title="Copiar" aria-label="Copiar o link ${esc(l.title)}">${ic('copy')}</button><button class="ib" type="button" data-say="No app, abre ${esc(l.url)} no navegador" title="Abrir" aria-label="Abrir ${esc(l.title)}">${ic('out')}</button><span class="ib" aria-hidden="true">${ic('trash')}</span></div>`).join('')}</div>`; }
-	if (!any) h += `<p class="empty">${words.length ? 'Nada com esse nome neste projeto. A busca olha nomes, usuários e endereços, nunca os valores.' : total ? 'Nada deste tipo neste projeto ainda.' : 'Nada por aqui ainda. Os acessos, as variáveis de ambiente e os links do projeto aparecem aqui.'}</p>`;
+	if (!any) h += `<p class="empty">${words.length ? 'Nada encontrado. A busca olha nomes, usuários e endereços, nunca os valores secretos.' : total ? 'Nada deste tipo neste projeto ainda.' : 'Nada por aqui ainda. Os acessos, as variáveis de ambiente, as chaves e os links do projeto aparecem aqui.'}</p>`;
 	$('#app-body').innerHTML = h; $('#bar-name').textContent = p.name;
 }
 function render(enter) {
@@ -182,8 +266,12 @@ function render(enter) {
 const app = $('#app');
 app.addEventListener('click', (e) => {
 	const t = e.target.closest('button'); if (!t) return;
-	if (t.dataset.p) { S.cur = t.dataset.p; S.chip = 'all'; S.q = ''; render(); $('#app-body').scrollTop = 0; return; }
-	if (t.dataset.chip) { S.chip = t.dataset.chip; body(); return; }
+	if (t.dataset.p) { S.cur = t.dataset.p; S.chip = 'all'; S.q = ''; S.open = ''; drawPanel(); render(); $('#app-body').scrollTop = 0; return; }
+	if (t.dataset.acc) { S.open = S.open === t.dataset.acc ? '' : t.dataset.acc; drawPanel(true); if (S.open && e.isTrusted && !e.detail) pan.querySelector('[data-close]').focus({ preventScroll:true }); return; }
+	if ('close' in t.dataset) { const was = closePanel(); $(`#app-body [data-acc="${was}"]`)?.focus({ preventScroll:true }); return; }
+	if (t.dataset.fold) { S.fold[t.dataset.fold] = !S.fold[t.dataset.fold]; body(); $(`#app-body [data-fold="${t.dataset.fold}"]`)?.focus({ preventScroll:true }); return; }
+	if (pan.contains(t)) { panelClick(t, () => { drawPanel(); drawAccs(); }); return; }
+	if (t.dataset.chip) { S.chip = t.dataset.chip; if (S.open) closePanel(); body(); return; }
 	if (t.dataset.eye) { S.show[t.dataset.eye] = !S.show[t.dataset.eye]; body(); return; }
 	if (t.dataset.cu) return copy(t.dataset.cu, '', false);
 	if (t.dataset.cp) return copy(t.dataset.cp, '', true);
@@ -193,51 +281,53 @@ app.addEventListener('click', (e) => {
 		return copy(env.vars.map((v) => `${v[0]}=${v[1]}`).join('\n') + '\n', '', true); }
 });
 app.addEventListener('input', (e) => { if (e.target.id !== 'app-q') return; S.q = e.target.value; const pos = e.target.selectionStart; body(); const f = $('#app-q'); f.focus(); f.setSelectionRange(pos, pos); });
+app.addEventListener('keydown', (e) => { if (e.key !== 'Escape' || !S.open) return; const was = closePanel(); $(`#app-body [data-acc="${was}"]`)?.focus({ preventScroll:true }); });
 const lock = $('#lock'), unlockBtn = $('#unlock');
-unlockBtn.innerHTML = ic('finger') + 'Destrancar com Touch ID';
-unlockBtn.classList.add('sm');
 $('#lock-btn').innerHTML = ic('lock');
-const tid = $('#tid'), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const tid = $('#tid');
 let seq = [], autoT = 0, inView = false, declined = false, byItself = false, mine = false;
 const at = (ms, f) => seq.push(setTimeout(f, still ? Math.min(ms, 300) : ms));
 const stop = () => { seq.forEach(clearTimeout); seq = []; };
+const quiet = () => { tid.className = 'tid'; lock.classList.remove('read', 'out'); };
+// As in the app, the sensor is already waiting: a finger is enough, with no button and no window from the system.
 function ask() {
-	if (lock.hidden || lock.classList.contains('out') || tid.classList.contains('on')) return;
+	if (lock.hidden || lock.classList.contains('out') || lock.classList.contains('read') || tid.classList.contains('on')) return;
 	stop(); clearTimeout(autoT);
-	$('#tid-fp').hidden = false; $('#tid-pwd').hidden = true; $('#tid-p').textContent = 'Toque no Touch ID ou digite sua senha para permitir.';
-	tid.className = 'tid on';
-	at(1400, () => { tid.classList.add('read'); at(850, opened); });
+	lock.classList.add('read');
+	at(900, opened);
 }
 function opened() {
 	tid.classList.add('ok');
-	at(260, () => {
+	at(tid.classList.contains('on') ? 260 : 0, () => {
 		tid.className = 'tid';
 		lock.classList.add('out');
 		at(380, () => {
-			lock.hidden = true; lock.classList.remove('out');
+			// Whoever opened it from the keyboard goes on inside the window.
+			if (lock.contains(document.activeElement) || tid.contains(document.activeElement)) $('#lock-btn').focus({ preventScroll:true });
+			lock.hidden = true; quiet();
 			const demo = byItself && !mine && !still; byItself = false;
 			// Cada volta da demonstração recomeça do Início.
-			if (demo) { S.cur = 'home'; S.chip = 'all'; S.q = ''; S.show = {}; }
+			if (demo) { S.cur = 'home'; S.chip = 'all'; S.q = ''; S.show = {}; S.open = ''; drawPanel(); }
 			render(true);
 			if (demo) tour.start();
 		});
 	});
 }
 function relock() {
-	stop(); tid.className = 'tid'; lock.classList.remove('out'); lock.hidden = false; declined = false;
-	const k = lock.querySelector('.kmark'); k.classList.remove('drop'); void k.offsetWidth; k.classList.add('drop');
-	S.show = {}; body(); arm();
+	stop(); quiet(); lock.hidden = false; declined = false;
+	const k = lock.querySelector('.lk'); k.classList.remove('drop'); void k.offsetWidth; k.classList.add('drop');
+	S.show = {}; S.open = ''; drawPanel(); body(); arm();
 }
 // O cofre sempre reabre sozinho; a demonstração só vem junto enquanto ninguém usou a janela.
 function arm() { clearTimeout(autoT); if (inView && !lock.hidden && !declined && !tid.classList.contains('on')) autoT = setTimeout(() => { byItself = !mine; ask(); }, 3000); }
 unlockBtn.addEventListener('click', () => { declined = false; byItself = false; ask(); });
-$('#tid-cancel').addEventListener('click', () => { stop(); tid.className = 'tid'; declined = true; byItself = false; unlockBtn.focus({ preventScroll:true }); });
+$('#tid-cancel').addEventListener('click', () => { stop(); quiet(); declined = true; byItself = false; $('#tid-pass').focus({ preventScroll:true }); });
 $('#tid-pass').addEventListener('click', () => {
-	stop(); byItself = false; tid.classList.remove('read');
-	$('#tid-fp').hidden = true; $('#tid-pwd').hidden = false; $('#tid-p').textContent = 'Digite sua senha para permitir.';
+	stop(); clearTimeout(autoT); quiet(); byItself = false; tid.className = 'tid on';
+	$('#tid-cancel').focus({ preventScroll:true });
 	const dots = $('#tid-dots'); dots.textContent = '';
-	for (let i = 1; i <= 9; i++) at(160 + i * 95, () => { dots.textContent = '•'.repeat(i); });
-	at(1400, opened);
+	for (let i = 1; i <= 9; i++) at(500 + i * 95, () => { dots.textContent = '•'.repeat(i); });
+	at(1800, opened);
 });
 $('#lock-btn').addEventListener('click', (e) => { relock(); if (e.isTrusted) unlockBtn.focus({ preventScroll:true }); });
 // Na tela quer dizer 55% do que cabe: num celular deitado a janela inteira nunca cabe (72 é a barra do topo).
@@ -252,8 +342,8 @@ render();
 
 /* ---------- A demonstração que se apresenta sozinha ---------- */
 // Depois que o cofre abre sozinho, um cursor percorre o app como alguém voltando a um projeto: abre a Loja Aurora,
-// lê o contexto, mostra e copia o .env de produção, busca o banco e copia a senha, e tranca de novo. O Touch ID
-// volta 3 s depois e tudo recomeça. Só anda com a janela na tela. Quem usa a janela fica com ela: a demonstração para
+// lê o contexto, mostra e copia o .env de produção, busca o banco e copia a senha, e tranca de novo. O dedo no
+// Touch ID vem 3 s depois e tudo recomeça. Só anda com a janela na tela. Quem usa a janela fica com ela: a demonstração para
 // e só volta pelo botão.
 const tour = (() => {
 	const pointer = document.createElement('span');
@@ -322,7 +412,7 @@ const tour = (() => {
 		await press('[data-env="loja|production"]', id, 1800);  // copia o production inteiro como .env
 		await press('[data-chip="all"]', id, 400);
 		await go('#app-q', id); await write('postgres', id);    // busca o banco
-		await press('[data-cp]', id, 2000);                     // copia a senha, que some em 30 s
+		await press('#app-body [data-cp]', id, 2000);                     // copia a senha, que some em 30 s
 		S.q = '';
 		await press('#lock-btn', id, 200);                      // tranca; o Touch ID volta em 3 s
 		pointer.classList.remove('on');
@@ -374,7 +464,7 @@ const tour = (() => {
 		// Entre duas voltas, pausar é não começar a próxima.
 		if (looping && !lock.hidden) {
 			run++; live = paused = looping = byItself = false; declined = true;
-			stop(); clearTimeout(autoT); tid.className = 'tid'; lock.classList.remove('out');
+			stop(); clearTimeout(autoT); quiet();
 			pointer.classList.remove('on', 'down', 'text');
 			draw(); return;
 		}
@@ -385,7 +475,7 @@ const tour = (() => {
 		if (live) return;
 		mine = false;
 		if (!lock.hidden) { byItself = true; declined = false; ask(); return; }
-		S.cur = 'home'; S.chip = 'all'; S.q = ''; S.show = {}; render(); start();
+		S.cur = 'home'; S.chip = 'all'; S.q = ''; S.show = {}; S.open = ''; drawPanel(); render(); start();
 	});
 	draw();
 	return { start };
@@ -419,13 +509,13 @@ drawQ();
 
 /* ---------- Projetos dentro de projetos ---------- */
 const tree = [
-	{ id:'g', name:'Grupo Aurora', icon:'building', t:'#a99bff', d:0, sum:'A empresa e os produtos dela.' },
-	{ id:'l', name:'Loja Aurora', icon:'cart', t:'#f5b84a', d:1, parent:'g', sum:'E-commerce em Next.js com Supabase e pagamentos por Pix.' },
-	{ id:'c', name:'API de Cobranças', icon:'server', t:'#6fd3a8', d:1, parent:'g', sum:'NestJS que emite boletos e assinaturas; só correções.' },
-	{ id:'n', name:'Estúdio Norte', icon:'brush', t:'#ff8fa3', d:0, sum:'Cliente de design: site e app de agendamento.' },
-	{ id:'a', name:'App de agendamento', icon:'phone', t:'#7cb7ff', d:1, parent:'n', sum:'App em React Native com API própria.' },
-	{ id:'ap', name:'API do app', icon:'server', t:'#6fd3a8', d:2, parent:'a', sum:'Node com Postgres, na mesma VPS do site.' },
-	{ id:'k', name:'App do Clube', icon:'phone', t:'#c8c8cc', d:0, sum:'App em React Native, desligado em 2025.', arch:true }
+	{ id:'g', name:'Grupo Aurora', icon:'building', t:'#B8A4F8', d:0, sum:'A empresa e os produtos dela.' },
+	{ id:'l', name:'Loja Aurora', icon:'cart', t:'#F2C66D', d:1, parent:'g', sum:'E-commerce em Next.js com Supabase e pagamentos por Pix.' },
+	{ id:'c', name:'API de Cobranças', icon:'card', t:'#86DBBC', d:1, parent:'g', sum:'NestJS que emite boletos e assinaturas; só correções.' },
+	{ id:'n', name:'Estúdio Norte', icon:'brush', t:'#F49A86', d:0, sum:'Cliente de design: site e app de agendamento.' },
+	{ id:'a', name:'App de agendamento', icon:'phone', t:'#8CC4F7', d:1, parent:'n', sum:'App em React Native com API própria.' },
+	{ id:'ap', name:'API do app', icon:'server', t:'#C2DE80', d:2, parent:'a', sum:'Node com Postgres, na mesma VPS do site.' },
+	{ id:'k', name:'App do Clube', icon:'phone', t:'#F0A2C8', d:0, sum:'App em React Native, desligado em 2025.', arch:true }
 ];
 const T = Object.fromEntries(tree.map((n) => [n.id, n]));
 let tsel = 'l';
@@ -435,7 +525,7 @@ const path = (n) => n.parent ? [...path(T[n.parent]), n.name] : [n.name];
 const archived = (n) => n.arch || (n.parent && archived(T[n.parent]));
 function drawTree() {
 	const live = tree.filter((n) => !archived(n));
-	$('#tree').innerHTML = live.map((n) => `<button class="node d${n.d}" type="button" role="listitem" data-n="${n.id}" aria-current="${n.id === tsel}"><span class="tile" style="--t:${n.t}">${ic(n.icon)}</span>${esc(n.name)}${kids(n.id).length ? `<small>${kids(n.id).length} dentro</small>` : ''}</button>`).join('') || '<p class="empty" style="color:inherit">Tudo arquivado.</p>';
+	$('#tree').innerHTML = live.map((n) => `<button class="node d${n.d}" type="button" data-n="${n.id}" aria-current="${n.id === tsel}"><span class="tile" style="--t:${n.t}">${ic(n.icon)}</span>${esc(n.name)}${kids(n.id).length ? `<small>${kids(n.id).length} dentro</small>` : ''}</button>`).join('') || '<p class="empty" style="color:inherit">Tudo arquivado.</p>';
 	const n = T[tsel];
 	const arch = tree.filter((x) => x.arch);
 	let d = '';
@@ -444,7 +534,7 @@ function drawTree() {
 		d = `<span class="crumb">${path(n).map(esc).join(' › ')}</span><h3>${esc(n.name)}</h3><p>${esc(n.sum)}</p>
 			<div class="row"><button class="btn q" type="button" data-arch="${n.id}">${ic('archive')}Arquivar${inside ? ` com ${inside} ${inside > 1 ? 'subprojetos' : 'subprojeto'}` : ''}</button></div>`;
 	} else d = `<span class="crumb">Ajustes › Arquivados</span><h3>Fora do caminho</h3><p>Arquivados não aparecem na lateral, nas buscas nem na barra de menus.</p>`;
-	d += `<div class="arch"><h4>Ajustes › Arquivados</h4><ul>${arch.map((x) => `<li><span class="tile" style="--t:${x.t}">${ic(x.icon)}</span>${esc(x.name)}${all(x.id).length > 1 ? ` <small style="color:var(--mute)">+${all(x.id).length - 1}</small>` : ''}<button class="btn q sm" type="button" data-back="${x.id}">Trazer de volta</button></li>`).join('')}</ul></div>`;
+	d += `<div class="arch"><h4>Ajustes › Arquivados</h4><ul>${arch.map((x) => `<li><span class="tile" style="--t:${x.t}">${ic(x.icon)}</span>${esc(x.name)}${all(x.id).length > 1 ? ` <small style="color:var(--mute)">+${all(x.id).length - 1}</small>` : ''}<button class="btn q sm" type="button" data-back="${x.id}" aria-label="Desarquivar ${esc(x.name)}">Desarquivar</button></li>`).join('')}</ul></div>`;
 	$('#tree-detail').innerHTML = d;
 }
 $('#tree').addEventListener('click', (e) => { const b = e.target.closest('[data-n]'); if (!b) return; tsel = b.dataset.n; drawTree(); });
@@ -454,6 +544,51 @@ $('#tree-detail').addEventListener('click', (e) => {
 	if (b) { T[b.dataset.back].arch = false; tsel = b.dataset.back; say(`${T[b.dataset.back].name} voltou`, false); drawTree(); }
 });
 drawTree();
+
+/* ---------- Um acesso aberto ---------- */
+const accRefs = ['loja|0', 'grupo|0', 'loja|1', 'cobrancas|1'];
+let accCur = accRefs[0];
+function drawAccs() {
+	$('#accs').innerHTML = accRefs.map((ref) => { const a = accOf(ref), p = byId[ref.split('|')[0]];
+		return `<button class="node" type="button" data-ref="${ref}" aria-current="${ref === accCur}">${tile(a)}<span><b>${esc(a.title)}</b><small>${esc([p.name, a.folder].filter(Boolean).join(' · '))}</small></span></button>`; }).join('');
+	$('#acc-panel').innerHTML = panelHTML(accOf(accCur), accCur);
+}
+$('#accs').addEventListener('click', (e) => { const b = e.target.closest('[data-ref]'); if (!b) return; accCur = b.dataset.ref; drawAccs(); $(`#accs [data-ref="${accCur}"]`).focus({ preventScroll:true }); });
+$('#acc-panel').addEventListener('click', (e) => { const t = e.target.closest('button'); if (t) panelClick(t, () => { drawAccs(); drawPanel(); }); });
+drawAccs();
+
+/* ---------- O agente SSH ---------- */
+// The question is worded as the agent words it: what for, which key, and which program asked.
+const fpHTML = lock.querySelector('.fp').innerHTML;
+const ssh = [
+	{ q:'Entrar num servidor', cmd:'ssh deploy@loja.example.com', ask:'entrar em loja.example.com como deploy com a chave Servidor de produção, a pedido de ssh (Terminal)',
+	  yes:'deploy@loja:~$ ', no:'deploy@loja.example.com: Permission denied (publickey).', t:'Entrou, e a chave não saiu do chip.', p:'Quem assinou foi o Secure Enclave. O ssh recebeu só a assinatura.' },
+	{ q:'Enviar código para o GitHub', cmd:'git push', ask:'entrar em github.com como git com a chave GitHub pessoal, a pedido de ssh (Terminal)',
+	  yes:'To github.com:example/loja-aurora.git\n   4f1c2aa..9be07d1  main -> main', no:'git@github.com: Permission denied (publickey).', t:'Enviado.', p:'Se fizer isso o dia todo, a chave pode lembrar a aprovação por 1, 5 ou 15 minutos, só para o mesmo programa e o mesmo host.' },
+	{ q:'Assinar um commit', cmd:'git commit -S -m "fix: frete"', ask:'assinar para git com a chave GitHub pessoal, a pedido de ssh-keygen (Terminal)',
+	  yes:'[main 9be07d1] fix: frete', no:'fatal: failed to write commit object', t:'Commit assinado.', p:'Isso pede três passos antes: liberar a chave para commits, ligar o SSH_AUTH_SOCK nos Ajustes e rodar no Git os comandos que o Keys mostra.' },
+	{ q:'Um programa que você não chamou', cmd:'', ask:'entrar em loja.example.com como deploy com a chave Servidor de produção, a pedido de ssh (Atualizador)',
+	  yes:'', no:'', t:'Assinado, porque você deixou.', p:'O Keys mostra quem pediu e para onde, e a decisão é sua. Se você não chamou nada, recuse.', odd:true }
+];
+let ki = 0, kst = 'ask', kT = 0;
+function drawKeys() {
+	const x = ssh[ki], out = kst === 'yes' ? x.yes : kst === 'no' ? x.no : '';
+	$('#ks').innerHTML = ssh.map((k, i) => `<button class="qb" type="button" data-k="${i}" aria-pressed="${i === ki}">${esc(k.q)}${ic('chev')}</button>`).join('');
+	$('#kterm').innerHTML = (x.odd ? '<span class="c"># você não digitou nada, mas chegou um pedido</span>' : `<span class="c">~/Code/loja-aurora $</span> ${esc(x.cmd)}`) + (out ? `\n<span class="${kst === 'no' ? 'no' : 'yes'}">${esc(out)}</span>` : '');
+	$('#kask').innerHTML = kst === 'ask'
+		? `<div class="sysq"><span class="app-ic" aria-hidden="true"><svg class="k"><use href="#key"/></svg></span><b>“Keys” está tentando ${esc(x.ask)}.</b><p>Toque no Touch ID ou digite sua senha para permitir.</p><button class="fp" type="button" data-kv="yes" aria-label="Encostar o dedo no Touch ID" title="Encostar o dedo">${fpHTML}</button><span class="tbtns"><button type="button" data-kv="no">Recusar</button></span></div>`
+		: `<div class="kout"><span class="pill${kst === 'yes' ? ' s' : ''}">${kst === 'yes' ? ic('check') + 'Assinado' : ic('cross') + 'Recusado'}</span><h3>${esc(kst === 'yes' ? x.t : 'Você recusou, e nada foi assinado.')}</h3><p>${esc(kst === 'yes' ? x.p : x.odd ? 'O pedido fica no registro do agente, com o programa, a chave e a decisão.' : 'O programa recebe uma recusa, e o pedido fica no registro do agente.')}</p><button class="btn q sm" type="button" data-kv="ask">${ic('refresh')}De novo</button></div>`;
+}
+$('#ks').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; clearTimeout(kT); ki = +b.dataset.k; kst = 'ask'; drawKeys(); $(`#ks [data-k="${ki}"]`).focus({ preventScroll:true }); });
+$('#kask').addEventListener('click', (e) => {
+	const b = e.target.closest('[data-kv]'); if (!b) return;
+	clearTimeout(kT);
+	const next = () => { kst = b.dataset.kv; drawKeys(); $('#kask [data-kv]').focus({ preventScroll:true }); };
+	if (b.dataset.kv !== 'yes' || still) return next();
+	b.closest('.sysq').classList.add('read');
+	kT = setTimeout(next, 900);
+});
+drawKeys();
 
 /* ---------- Importar um .env ---------- */
 const envSets = {
@@ -498,7 +633,7 @@ drawSeg(); drawEnv(false);
 /* ---------- A barra de menus, como o painel do app ---------- */
 const items = [];
 for (const p of projects) {
-	for (const a of p.acc) items.push({ pid:p.id, kind:'acc', name:a.title, detail:a.user || a.label, user:a.user, hay:`${p.name} ${a.title} ${a.user} ${a.addr} ${a.kind === 'db' ? 'database banco' : ''}`, val:a.pass, prod:/produção/i.test(a.title) });
+	for (const a of p.acc) items.push({ pid:p.id, kind:'acc', name:a.title, detail:[a.folder, a.user || a.label].filter(Boolean).join(' · '), user:a.user, hay:`${p.name} ${a.folder || ''} ${a.title} ${a.user} ${a.addr} ${a.kind === 'db' ? 'database banco' : ''}`, val:a.pass, prod:/produção/i.test(a.title) });
 	for (const e of p.envs) for (const v of e.vars) items.push({ pid:p.id, kind:'var', name:v[0], detail:e.name, hay:`${p.name} ${v[0]} ${e.name}`, val:v[1], secret:!!v[2] });
 }
 const norm = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -514,7 +649,7 @@ function drawMb() {
 	input.placeholder = inside ? `Buscar em ${inside.name}` : 'Buscar acesso ou variável';
 	const byName = (a, b) => a.name.localeCompare(b.name, 'pt');
 	const ps = inside ? kidsOf(inside.id).filter((p) => match(p.name)).sort(byName)
-		: words.length ? projects.filter((p) => match(p.name + ' ' + p.tags.join(' '))) : projects.filter((p) => !p.parent);
+		: words.length ? projects.filter((p) => match(p.name + ' ' + p.tags.join(' '))).slice(0, 4) : projects.filter((p) => !p.parent);
 	const scope = inside ? subtree(inside.id) : null;
 	const its = items.filter((x) => (inside ? (words.length ? scope.includes(x.pid) : x.pid === inside.id) : words.length) && match(x.hay + (x.prod ? ' production prod' : ''))).slice(0, 6);
 	let h = '';
@@ -539,17 +674,21 @@ const typeIn = new IntersectionObserver(([e]) => {
 	if (!e.isIntersecting) return; typeIn.disconnect();
 	if (still) return;
 	const q = $('#mb-q'), text = q.value; q.value = ''; drawMb(); $('#mpanel').classList.add('drop');
-	[...text].forEach((c, i) => setTimeout(() => { q.value += c; drawMb(); }, 700 + i * 110));
+	const typing = [...text].map((c, i) => setTimeout(() => { q.value += c; drawMb(); }, 700 + i * 110));
+	// Whoever uses the panel meanwhile has it: the typing stops there.
+	for (const type of ['pointerdown', 'keydown']) $('#mpanel').addEventListener(type, () => typing.forEach(clearTimeout), { once:true, capture:true });
 }, { threshold:0.6 });
 typeIn.observe($('.desk'));
 $('#mb-btn').addEventListener('click', (e) => { const p = $('#mpanel'), open = p.hidden; p.hidden = !open; e.currentTarget.setAttribute('aria-expanded', open); });
+$('#mb-lock').innerHTML = ic('lock');
+$('#mb-lock').addEventListener('click', () => say('No app, tranca o cofre', false, 'lock'));
 drawMb();
 
 /* ---------- Segurança: o que protege e o que não ---------- */
 for (const el of document.querySelectorAll('.ico[data-i]')) el.innerHTML = ic(el.dataset.i);
 const cases = [
 	{ q:'Alguém copia o arquivo do cofre', ok:true, t:'Não abre.', p:'Seja de um disco de backup, de uma pasta na nuvem ou de outro usuário, o arquivo sem este Mac é inútil: a chave dele está no Secure Enclave.' },
-	{ q:'Alguém usa o Mac com o cofre trancado', ok:true, t:'Pede Touch ID ou a senha do Mac.', p:'Quem exige é o Secure Enclave, não só o app. O cofre também tranca quando o Mac dorme ou a tela bloqueia.' },
+	{ q:'Alguém usa o Mac com o cofre trancado', ok:true, t:'Pede Touch ID ou a senha do Mac.', p:'Quem exige é o Secure Enclave, não só o app. Quem tem o seu Mac e sabe a senha dele também abre. Por padrão, o cofre também tranca quando o Mac dorme ou a tela bloqueia.' },
 	{ q:'Você troca de Mac', ok:true, t:'Leva por um backup com senha.', p:'Exporte um backup protegido por uma senha que só você sabe e abra no Mac novo. A partir daí ele abre com o Touch ID de lá.' },
 	{ q:'Um programa malicioso com o cofre aberto', ok:false, t:'Isso o Keys não segura.', p:'Com o cofre aberto, o conteúdo está na memória do app. Um tempo de destrancado mais curto diminui essa janela.' },
 	{ q:'O Mac some, sem backup exportado', ok:false, t:'O cofre não abre em outro lugar.', p:'É o preço de não ter senha mestra. Exporte um backup de vez em quando e guarde fora do Mac.' }
@@ -586,28 +725,49 @@ $('#pw-copy').innerHTML = ic('copy');
 // Esta senha é de verdade e fica na área de transferência: nada de prometer os 30 segundos.
 $('#pw-copy').addEventListener('click', () => copy(pwEl.textContent, 'Senha copiada', false));
 newPw();
+// The app's order: breached, reused, weak, old. Its button opens the access on its fields, where the
+// generator offers a password and nothing changes until it is chosen; here the row opens in place.
 const review = [
-	{ name:'Painel da hospedagem', why:'Fraca: 8 caracteres, só letras' },
-	{ name:'E-mail do suporte', why:'Repetida em 3 acessos' },
-	{ name:'VPS de staging', why:'Sem troca há mais de 2 anos' },
-	{ name:'Postgres antigo', why:'Apareceu em vazamentos de senhas' }
+	{ kind:'vazada', name:'Painel da hospedagem', why:'Site institucional · Apareceu em 3.861 vazamentos', hot:true },
+	{ kind:'repetida', name:'E-mail do suporte', why:'Grupo Aurora · Igual a Painel do frete' },
+	{ kind:'repetida', name:'Painel do frete', why:'Loja Aurora · Igual a E-mail do suporte' },
+	{ kind:'fraca', name:'Painel do estoque', why:'Loja Aurora · Senha fraca' },
+	{ kind:'antiga', name:'VPS de staging', why:'API de Cobranças · Sem troca há mais de 2 anos' }
 ];
+let rOpen = -1, rNew = '';
 function drawRev() {
-	$('#rev').innerHTML = review.map((r, i) => `<div class="rr"><div><b>${esc(r.name)}</b><small>${esc(r.done ? 'Trocada agora por uma de ' + r.done + ' caracteres' : r.why)}</small></div>${r.done ? `<span class="done">${ic('check')}Feito</span>` : `<button class="btn q sm" type="button" data-r="${i}">Trocar</button>`}</div>`).join('');
+	// Changing one of two equal passwords settles the other as well.
+	const settled = (r) => r.kind === 'repetida' && review.some((x) => x.kind === 'repetida' && x.done);
+	const left = review.filter((r) => !r.done && !settled(r)), kinds = [...new Set(left.map((r) => r.kind))];
+	const count = (k) => left.filter((r) => r.kind === k).length;
+	$('#rchips').innerHTML = left.length ? kinds.map((k) => `<span class="pill${k === 'vazada' ? ' hot' : ''}">${plural(count(k), k, k + 's')}</span>`).join('') : `<span class="pill">${ic('check')}Tudo em ordem</span>`;
+	$('#rev').innerHTML = review.map((r, i) => settled(r) && !r.done ? '' : `<div class="rr${i === rOpen ? ' open' : ''}"><div><b>${esc(r.name)}</b><small${r.hot && !r.done ? ' class="hot"' : ''}>${esc(r.done ? r.why.split(' · ')[0] + ' · Senha nova, de ' + r.done + ' caracteres' : r.why)}</small></div>`
+		+ (r.done ? `<span class="done">${ic('check')}Trocada</span>` : i === rOpen ? '' : `<button class="btn q sm" type="button" data-r="${i}" aria-label="Trocar a senha de ${esc(r.name)}">Trocar senha</button>`)
+		+ (i === rOpen ? `<span class="nw"><span class="mono">${esc(rNew)}</span><button class="btn q sm" type="button" data-other>Outra</button><button class="btn sm" type="button" data-use>Usar esta senha</button></span>` : '') + '</div>').join('');
 }
-$('#rev').addEventListener('click', (e) => { const b = e.target.closest('[data-r]'); if (!b) return; review[+b.dataset.r].done = +lenEl.value; newPw(); drawRev(); say('Senha nova gerada e guardada no acesso', false); });
+$('#rev').addEventListener('click', (e) => {
+	const b = e.target.closest('button'); if (!b) return;
+	let next = '[data-use]';
+	if (b.dataset.r) { rOpen = +b.dataset.r; rNew = generate(+lenEl.value); }
+	else if ('other' in b.dataset) { rNew = generate(+lenEl.value); next = '[data-other]'; }
+	else { review[rOpen].done = rNew.length; rOpen = -1; next = '[data-r]'; say('Trocada neste exemplo', false); }
+	drawRev();
+	$('#rev').querySelector(next)?.focus({ preventScroll:true });
+});
 drawRev();
 
 /* ---------- Código aberto e dúvidas ---------- */
 $('#cmd-copy').addEventListener('click', () => copy($('#cmd').textContent.split('\n').filter((l) => !l.startsWith('#')).join('\n'), 'Comandos copiados', false));
 const faq = [
 	['Quanto custa?', 'Nada. O Keys é código aberto, sob a licença MIT: dá para usar, ler o código, mudar e distribuir.'],
-	['Preciso criar uma conta?', 'Não. Não existe conta nem servidor. O cofre fica no seu Mac e abre com Touch ID ou com a senha do Mac.'],
+	['Preciso criar uma conta?', 'Não. Hoje não existe conta nem servidor. O cofre fica no seu Mac e abre com Touch ID ou com a senha do Mac.'],
 	['Funciona no Windows, no Linux ou no iPhone?', 'Hoje, só no Mac, com macOS 26 ou mais novo, num Mac com Secure Enclave: Apple silicon, ou Intel com chip T2.'],
-	['Como instalo?', 'Ainda não há um instalador pronto. O app é montado a partir do código, com os comandos da faixa acima.'],
-	['O Keys manda alguma coisa pela internet?', 'Duas coisas, e cada uma pode ser desligada nos Ajustes. A checagem de senhas vazadas envia os 5 primeiros caracteres do hash da senha, nunca a senha. E o ícone de cada site é pedido ao próprio site, nunca a um serviço de ícones, sem o resto do endereço, o usuário ou a senha.'],
+	['Vai ter sincronização, versão web ou app para iPhone?', 'A conta para sincronizar os aparelhos e o app para iPhone estão em construção. O cofre na web está planejado para depois. Nada disso pode ser usado ainda.'],
+	['Como instalo?', 'Ainda não há um instalador pronto. O app é montado a partir do código, com os comandos da seção acima. Precisa do Xcode 26 ou mais novo.'],
+	['O Keys manda alguma coisa pela internet?', 'Duas coisas, e cada uma pode ser desligada nos Ajustes. A checagem de senhas vazadas envia os 5 primeiros caracteres do hash da senha, nunca a senha. E o ícone de cada site é perguntado ao próprio site, nunca a um serviço de ícones, sem o resto do endereço, o usuário ou a senha. Se o site guarda o ícone em outro servidor, o arquivo vem de lá.'],
 	['E se eu perder o Mac?', 'Sem um backup exportado, o cofre não abre em outro lugar. Exporte um de vez em quando, com uma senha longa, e guarde fora do Mac.'],
-	['E se eu esquecer a senha do backup?', 'Ela não fica guardada em lugar nenhum, então aquele backup não abre mais. O cofre no Mac continua abrindo com Touch ID: exporte um backup novo.']
+	['E se eu esquecer a senha do backup?', 'Ela não fica guardada em lugar nenhum, então aquele backup não abre mais. O cofre no Mac continua abrindo com Touch ID: exporte um backup novo.'],
+	['As chaves SSH vão no backup?', 'Vão, protegidas pela senha do backup. A exceção são as criadas no Secure Enclave, que só funcionam no Mac em que nasceram. Por isso vale cadastrar uma chave de reserva nos mesmos servidores.']
 ];
 $('#faq').innerHTML = faq.map(([q, a]) => `<details><summary>${esc(q)}${ic('chev')}</summary><p>${esc(a)}</p></details>`).join('');
 }

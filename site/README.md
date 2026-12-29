@@ -10,8 +10,11 @@ The page at `keys.serkover.com`, in Portuguese. Plain HTML, CSS and JavaScript, 
 | `public/_headers` | The security headers Cloudflare sends with every file |
 | `wrangler.jsonc` | The Cloudflare Worker that serves `public/` at `keys.serkover.com` |
 
-The app window, the menu bar panel and the other demos run on the same made-up vault as `Keys --sample`
-(`Sources/Keys/SampleVault.swift`). Keep them in step with the app when its screens change.
+The app window, the menu bar panel and the open access run on the same made-up vault as `Keys --sample`
+(`Sources/Keys/SampleVault.swift`), with Gmail in place of Vercel and recovery codes added. `gmail.png` is
+what `SiteIcon` gets from `mail.google.com`, drawn by the steps of `IconImage`. The SSH agent, password
+review and `.env` demos have examples of their own. Keep them all in step with the app when its screens,
+or the words of the Touch ID prompt (`AgentService.describe`), change.
 
 The page loads nothing from anyone else: no fonts, scripts, images or analytics. The policy in
 `_headers` enforces it, so a script written in the HTML or an address from outside won't run.
