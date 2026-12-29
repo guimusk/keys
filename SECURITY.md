@@ -42,7 +42,7 @@ defends against.
   would skip all of it. Text you copy from notes or from the context is an ordinary copy.
 - Old secrets left in a comment. In a set of variables, `# API_TOKEN=…` is recognized by the name, hidden
   on screen and copied as a secret. One written any other way ("the password is…") can't be told from
-  the rest of the comment, and is shown.
+  the rest of the comment: it is shown, and a search finds it.
 - Private keys, even with the vault open. They are in a keyring sealed under another key of the Secure
   Enclave, or born in it, and each use or export asks for Touch ID or the Mac's password, unless you
   let a key remember a login. Identical requests in a row, such as a rebase signing commits, share one

@@ -155,3 +155,82 @@ func typedInEditor(_ text: String, adding more: String) -> (told: [String], colo
     view.undoManager?.undo()
     return (seen, colors.count, view.string)
 }
+
+/// ⌘/ pressed in the editor with the caret in `part`.
+@MainActor
+func slashInEditor(_ text: String, caretIn part: String) -> (text: String, told: [String], afterUndo: String, inMenu: Bool) {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: .titled, backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    let view = editor(text)
+    window.contentView = view
+    window.makeFirstResponder(view)
+    var told: [String] = []
+    let coordinator = DotEnvEditor.Coordinator(text: Binding(get: { view.string }, set: { told.append($0) }))
+    view.delegate = coordinator
+    view.setSelectedRange(NSRange(location: (text as NSString).range(of: part).location, length: 0))
+    let event = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber, context: nil,
+        characters: "/", charactersIgnoringModifiers: "/", isARepeat: false, keyCode: 44
+    )!
+    _ = window.performKeyEquivalent(with: event)
+    let after = view.string
+    let seen = told
+    view.undoManager?.undo()
+    let inMenu = view.menu(for: event)?.items.contains { $0.action == #selector(DotEnvEditorView.toggleComments(_:)) } == true
+    return (after, seen, view.string, inMenu)
+}
+
+// MARK: The field of a comment
+
+enum CommentKey { case enter, optionEnter, escape, paste(String) }
+
+@MainActor
+private func comment(_ text: String) -> CommentTextView {
+    let view = CommentTextView()
+    view.string = text
+    return view
+}
+
+@MainActor
+func copiedInComment(_ part: String, of text: String) -> String? {
+    let view = comment(text)
+    var copied: String?
+    view.copyOut = { copied = said($0) }
+    view.setSelectedRange((text as NSString).range(of: part))
+    view.copy(nil as Any?)
+    return copied
+}
+
+@MainActor
+func waysOutOfComment(_ text: String) -> [String] {
+    let view = comment(text)
+    view.selectAll(nil)
+    return openWays(out: view)
+}
+
+/// What the field of the comment "one" says after a key at its end, and whether it closed.
+@MainActor
+func pressedInComment(_ key: CommentKey, severalLines: Bool = true) -> String {
+    let view = comment("one")
+    var text = "one"
+    var ended = ""
+    let field = CommentField(
+        text: Binding(get: { text }, set: { text = $0 }), severalLines: severalLines, isSecret: { _ in false },
+        close: { ended = " closed" }, cancel: { ended = " cancelled" }
+    )
+    let coordinator = CommentField.Coordinator(field: field)
+    view.delegate = coordinator
+    // Typing in a view that isn't being edited ends the editing at once.
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: .titled, backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    window.contentView = view
+    window.makeFirstResponder(view)
+    view.setSelectedRange(NSRange(location: 3, length: 0))
+    switch key {
+    case .enter: view.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+    case .optionEnter: view.doCommand(by: #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)))
+    case .escape: view.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+    case .paste(let more): view.insertText(more, replacementRange: view.selectedRange())
+    }
+    return text + ended
+}

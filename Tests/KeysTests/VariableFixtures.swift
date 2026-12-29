@@ -133,3 +133,45 @@ func textsThatChangeWhenSavedAgain(_ count: Int) -> [String] {
     }
     return wrong
 }
+
+/// `text`, with the selection between "[" and "]", after ⌘/, marked the same way.
+func toggled(_ text: String) -> String? {
+    let start = (text as NSString).range(of: "[").location
+    let end = (text as NSString).range(of: "]").location - 1
+    let plain = text.replacingOccurrences(of: "[", with: "").replacingOccurrences(of: "]", with: "")
+    guard let edit = DotEnv.togglingComments(in: plain, at: NSRange(location: start, length: end - start)) else { return nil }
+    let result = NSMutableString(string: (plain as NSString).replacingCharacters(in: edit.range, with: edit.text))
+    result.insert("]", at: NSMaxRange(edit.selection))
+    result.insert("[", at: edit.selection.location)
+    return result as String
+}
+
+/// Of `count` made-up texts, those ⌘/ twice on a made-up selection doesn't leave as they were.
+/// Without quotes: a value over several lines comes back on one.
+func textsThatSlashTwiceChanges(_ count: Int) -> [String] {
+    var state: UInt64 = 11
+    func next(_ bound: Int) -> Int {
+        state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+        return Int(state >> 33) % bound
+    }
+    // Nor "##": out of one comment, it is still another.
+    let lines = ["A=1", "  B=2", "# note", "#tight", "", "  ", "é🚀=x", "words", "C=1 # x"]
+    var wrong: [String] = []
+    for _ in 0..<count {
+        let written = (0..<(1 + next(6))).map { _ in lines[next(lines.count)] }
+        let text = written.joined(separator: next(3) == 0 ? "\r\n" : "\n") as NSString
+        let start = next(text.length + 1)
+        let selection = NSRange(location: start, length: next(text.length - start + 1))
+        guard let once = DotEnv.togglingComments(in: text as String, at: selection) else { continue }
+        let after = text.replacingCharacters(in: once.range, with: once.text)
+        // "#tight" on its own comes back as "# tight": the same comment.
+        guard let twice = DotEnv.togglingComments(in: after, at: once.selection) else { wrong.append(text as String); continue }
+        let back = (after as NSString).replacingCharacters(in: twice.range, with: twice.text)
+        if back.replacingOccurrences(of: "# tight", with: "#tight") != text as String { wrong.append(text as String) }
+    }
+    return wrong
+}
+
+func variableNames(_ matches: [QuickMatch]) -> [String] {
+    matches.compactMap { if case .variable(let variable, _) = $0.item { variable.key } else { nil } }
+}

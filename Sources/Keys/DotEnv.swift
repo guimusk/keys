@@ -210,7 +210,7 @@ enum DotEnv {
     }
 
     /// `text` as a single line: some characters break lines on screen though not in a file.
-    private static func oneLine(_ text: String) -> String {
+    static func oneLine(_ text: String) -> String {
         text.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
     }
 
@@ -260,6 +260,17 @@ enum DotEnv {
         return nil
     }
 
+    /// A comment's line as shown: the value of a secret in it masked unless `revealing`.
+    static func shown(comment: String, revealing: Bool, isSecret: (String) -> Bool) -> String {
+        guard !revealing, let part = secretPart(ofComment: comment, isSecret: isSecret) else { return comment }
+        return comment[..<part.lowerBound] + mask
+    }
+
+    /// What a comment's line says, without its "#".
+    static func commentText(_ line: String) -> String {
+        line.drop { $0 == " " }.dropFirst().trimmingCharacters(in: .whitespaces)
+    }
+
     /// Plain when that is safe, in single quotes when the value has no single quote or line break
     /// (they keep `$` from being expanded by loaders that do), double quotes with escapes otherwise.
     static func quoted(_ value: String) -> String {
@@ -292,6 +303,100 @@ enum DotEnv {
             let hidden = variable.isSecret && !revealing && !variable.value.isEmpty
             return DisplayLine(key: variable.key, value: hidden ? mask : quoted(variable.value), masked: hidden)
         }
+    }
+
+    // MARK: Turning lines into comments
+
+    /// An edit to a text: what goes in place of a range, and what is selected after it.
+    struct Edit: Equatable {
+        let range: NSRange
+        let text: String
+        let selection: NSRange
+    }
+
+    /// Makes comments of the lines `selection` touches, or lines again when they are all comments.
+    /// Blank ones are left alone. Nil when there is nothing to do.
+    ///
+    /// A value that spans several lines goes with all of them, on one line as `format` writes it:
+    /// line by line, only the first would be known for a secret and hidden.
+    static func togglingComments(in text: String, at selection: NSRange) -> Edit? {
+        let string = text as NSString
+        func start(ofLineAt place: Int) -> Int {
+            let end = string.range(of: "\n", options: [.backwards, .literal], range: NSRange(location: 0, length: place))
+            return end.location == NSNotFound ? 0 : NSMaxRange(end)
+        }
+        func end(ofLineAt place: Int) -> Int {
+            let end = string.range(of: "\n", options: .literal, range: NSRange(location: place, length: string.length - place))
+            return end.location == NSNotFound ? string.length : end.location
+        }
+        var first = start(ofLineAt: selection.location)
+        // A selection that ends where a line begins doesn't touch it.
+        var last = end(ofLineAt: selection.length > 0 ? NSMaxRange(selection) - 1 : selection.location)
+
+        /// The variables with a value over several lines that the selection touches, by their start.
+        var long: [Int: Int] = [:]
+        for place in placesOfLongValues(in: text) {
+            let place = (start: start(ofLineAt: place.location), end: end(ofLineAt: NSMaxRange(place)))
+            guard place.start <= last, place.end >= first else { continue }
+            long[place.start] = place.end
+            first = min(first, place.start)
+            last = max(last, place.end)
+        }
+
+        // In a file from Windows, the whole line break stays out.
+        if last > first, string.character(at: last - 1) == 13 { last -= 1 }
+
+        var lines: [String] = []
+        var place = first
+        while place <= last {
+            let end = min(long[place] ?? end(ofLineAt: place), last)
+            let line = string.substring(with: NSRange(location: place, length: end - place))
+            lines.append(long[place] == nil ? line : String(format(parse(line)).dropLast()))
+            place = end + 1
+        }
+        func isBlank(_ line: String) -> Bool { line.allSatisfy(\.isWhitespace) }
+        func isComment(_ line: String) -> Bool { line.first { !$0.isWhitespace } == "#" }
+        let written = lines.filter { !isBlank($0) }
+        guard !written.isEmpty else { return nil }
+        let undoing = long.isEmpty && written.allSatisfy(isComment)
+        let result = lines.map { line in
+            if isBlank(line) { return line }
+            guard undoing, let mark = line.firstIndex(of: "#") else { return "# \(line)" }
+            let rest = line[line.index(after: mark)...]
+            return String(line[..<mark] + (rest.hasPrefix(" ") ? rest.dropFirst() : rest))
+        }.joined(separator: "\n")
+
+        let range = NSRange(location: first, length: last - first)
+        let length = result.utf16.count
+        let after = selection.length > 0
+            ? NSRange(location: first, length: length)
+            // The caret stays by the same letter.
+            : NSRange(location: min(max(first, selection.location + length - range.length), first + length), length: 0)
+        return Edit(range: range, text: result, selection: after)
+    }
+
+    /// Where the variables with a value over several lines are, from the name to the value's end.
+    private static func placesOfLongValues(in text: String) -> [NSRange] {
+        // Only a quoted value can, and most texts have none open at the end of a line.
+        guard text.contains(where: { $0 == "\"" || $0 == "'" || $0 == "`" }) else { return [] }
+        let characters = Array(text)
+        var places: [NSRange] = []
+        var key: Token?
+        var counted = 0
+        var length = 0
+        /// The place in UTF-16 of a character. They come in order.
+        func place(_ index: Int) -> Int {
+            length += characters[counted..<index].reduce(0) { $0 + $1.utf16.count }
+            counted = index
+            return length
+        }
+        for token in tokens(text) {
+            if token.kind == .key { key = token }
+            guard token.kind == .value, let key, characters[token.range].contains(where: { $0 == "\n" || $0 == "\r\n" }) else { continue }
+            let start = place(key.range.lowerBound)
+            places.append(NSRange(location: start, length: place(token.range.upperBound) - start))
+        }
+        return places
     }
 
     static func isValidKey(_ key: String) -> Bool {

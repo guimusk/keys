@@ -9,9 +9,17 @@ extension EnvironmentSet {
 
     var displayName: String { name.isEmpty ? localized("Sem título") : name }
 
-    /// The variables `query` finds, by their own name or the set's title; all of them without one.
+    /// The variables `query` finds, by their own name, their comments or the set's title; all of
+    /// them without one.
     func variables(matching query: String) -> [Variable] {
-        variables.filter { Search.contains(query, in: [$0.key, name]) }
+        variables.filter { Search.contains(query, in: [$0.key, name] + searchableComments(of: $0)) }
+    }
+
+    /// A variable's own comments, for a search: without the secrets they give (see `secretPart`).
+    func searchableComments(of variable: Variable) -> [String] {
+        (variable.ownComments + [variable.comment]).filter { !$0.isEmpty }.map { comment in
+            DotEnv.secretPart(ofComment: comment, isSecret: isSecret).map { String(comment[..<$0.lowerBound]) } ?? comment
+        }
     }
 
     /// Whether the set is worth listing for `query`: its title is found, or one of its variables is.
@@ -63,9 +71,21 @@ extension EnvironmentSet {
         return (named, DotEnv.trimmedBelow(waiting + below))
     }
 
-    /// Whether a variable called `name` is a secret here: as the set has it, or else by its name.
+    /// Whether a variable called `name` is a secret here: as the set has it, or had it before it was
+    /// commented out, or else by its name.
     func isSecret(_ name: String) -> Bool {
-        variables.last { $0.key == name }?.isSecret ?? Variable.looksSecret(name)
+        variables.last { $0.key == name }?.isSecret ?? (secretNames.contains(name) || Variable.looksSecret(name))
+    }
+
+    /// Keeps in `secretNames` those of `before`, the variables until now, and those already there
+    /// that a comment gives a value to.
+    mutating func rememberSecrets(of before: [Variable]) {
+        let names = secretNames + before.filter { $0.isSecret && !Variable.looksSecret($0.key) }.map(\.key)
+        guard !names.isEmpty else { return }
+        let comments = comments.joined().filter { $0.contains("=") }
+        secretNames = Set(names).filter { name in
+            comments.contains { DotEnv.secretPart(ofComment: $0, isSecret: { $0 == name }) != nil }
+        }.sorted()
     }
 
     /// Only the variables `query` finds, with the comments that are theirs and not of a whole part
@@ -102,6 +122,7 @@ extension EnvironmentSet {
     mutating func removeVariable(_ id: Variable.ID) -> RemovedVariable? {
         guard let index = variables.firstIndex(where: { $0.id == id }) else { return nil }
         let variable = variables.remove(at: index)
+        defer { rememberSecrets(of: [variable]) }
         let before = linesAbove(index)
         var staying = Array(variable.above.dropLast(variable.ownComments.count))
         if before.first == "", staying.last == "" { staying.removeLast() }
@@ -134,14 +155,39 @@ extension EnvironmentSet {
 }
 
 extension Variable {
-    init(_ entry: DotEnv.Entry) {
-        self.init(key: entry.key, value: entry.value, isSecret: Variable.looksSecret(entry.key), above: entry.above, comment: entry.comment)
+    init(_ entry: DotEnv.Entry, isSecret: Bool) {
+        self.init(key: entry.key, value: entry.value, isSecret: isSecret, above: entry.above, comment: entry.comment)
     }
 
     var hasComments: Bool { !comment.isEmpty || above.contains { !$0.isEmpty } }
 
     /// The comments right above it, up to the first blank line.
     var ownComments: [String] { Array(above.suffix(above.count - (above.lastIndex(of: "").map { $0 + 1 } ?? 0))) }
+
+    /// The comments and blank lines above it that are of a part of the set, not its own.
+    var linesOfPart: [String] { Array(above.dropLast(ownComments.count)) }
+
+    /// Its own comments as they are typed: a line each, without the "#".
+    var note: String { ownComments.map(DotEnv.commentText).joined(separator: "\n") }
+
+    /// Changes its own comments for what was typed, leaving the lines of the part alone. A line
+    /// `original` has, the comments when the typing began, stays exactly as it was.
+    mutating func setNote(_ text: String, keeping original: [String]) {
+        let typed = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+        let first = typed.firstIndex { !$0.isEmpty } ?? typed.count
+        let last = typed.lastIndex { !$0.isEmpty } ?? -1
+        above = linesOfPart + typed.indices.filter { $0 >= first && $0 <= last }.map { index in
+            let line = typed[index]
+            // A blank line would part it from its variable.
+            if line.isEmpty { return "#" }
+            return original.first { DotEnv.commentText($0) == line } ?? (line.hasPrefix("#") ? line : "# \(line)")
+        }
+    }
+
+    /// Changes the comment at the end of its line for what was typed, on one line.
+    mutating func setComment(_ text: String) {
+        comment = DotEnv.oneLine(String(text.trimmingCharacters(in: .whitespacesAndNewlines).drop { $0 == "#" }))
+    }
 
     /// Changes its comments for those of `entry`, where it has any.
     mutating func takeComments(from entry: DotEnv.Entry) {
@@ -152,7 +198,7 @@ extension Variable {
 
 extension EnvironmentDraft {
     var hasComments: Bool {
-        DotEnv.parse(text).contains { Variable($0).hasComments } || !DotEnv.linesBelow(text).isEmpty
+        DotEnv.parse(text).contains { Variable($0, isSecret: false).hasComments } || !DotEnv.linesBelow(text).isEmpty
     }
 }
 

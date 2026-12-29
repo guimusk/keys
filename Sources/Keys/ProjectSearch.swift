@@ -6,14 +6,14 @@ import Foundation
 /// letter or a digit, so "traf" finds "Tráfego", and "dot-pag", "dot_pag" and "dot pag" read
 /// alike. Every word of the query has to be found. A word counts most in the project's name (the
 /// whole word, then its start, then anywhere inside it), less in the names above it, its tags and
-/// its summary, and least in what it holds (accesses, links, variables, addresses, context), where
-/// only the start of a word counts: "fic" finds no "tráfico" in a note. Secret values are never
-/// searched.
+/// its summary, and least in what it holds (accesses, links, variables and their comments,
+/// addresses, context), where only the start of a word counts: "fic" finds no "tráfico" in a note.
+/// Secret values are never searched.
 enum ProjectSearch {
     /// Where a project was found, when it wasn't by its own name.
     enum Reason: Equatable {
         case path, tags, summary
-        case access(String), accessFolder(String), link(String), variable(String), variableSet(String), address, context, folder
+        case access(String), accessFolder(String), link(String), variable(String), comment(String), variableSet(String), address, context, folder
 
         var label: String {
             switch self {
@@ -24,6 +24,7 @@ enum ProjectSearch {
             case .accessFolder(let name): localized("pasta \(name)")
             case .link(let title): localized("link \(title)")
             case .variable(let key): localized("variável \(key)")
+            case .comment(let key): localized("comentário de \(key)")
             case .variableSet(let name): localized("conjunto \(name)")
             case .address: localized("num endereço")
             case .context: localized("no contexto")
@@ -92,6 +93,9 @@ enum ProjectSearch {
         fields += project.folders.map { Field(words: words($0.name), weight: 10, allowInside: false, reason: .accessFolder($0.displayName)) }
         fields += project.links.map { Field(words: words($0.title), weight: 10, allowInside: false, reason: .link($0.title.isEmpty ? unnamed : $0.title)) }
         fields += project.environments.flatMap(\.variables).map { Field(words: words($0.key), weight: 8, allowInside: false, reason: .variable($0.key)) }
+        fields += project.environments.flatMap { set in
+            set.variables.map { Field(words: set.searchableComments(of: $0).flatMap(words), weight: 5, allowInside: false, reason: $0.key.isEmpty ? .variableSet(set.displayName) : .comment($0.key)) }
+        }
         // Only sets with something in them: every project starts with an empty "development".
         fields += project.environments.filter { !$0.variables.isEmpty }.map { Field(words: words($0.name), weight: 8, allowInside: false, reason: .variableSet($0.displayName)) }
         fields.append(Field(words: (project.credentials.map(\.url) + project.links.map(\.url)).flatMap(words), weight: 6, allowInside: false, reason: .address))

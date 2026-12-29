@@ -88,7 +88,7 @@ struct VaultVersionTests {
             "id", "kind", "title", "url", "username", "password", "notes", "symbol", "image", "updatedAt", "movedAt", "recoveryCodes",
             "passwordChangedAt", "breachCount", "breachCheckedAt", "folderID",
         ])
-        #expect(fields(of: EnvironmentSet(name: "")) == ["id", "name", "variables", "below"])
+        #expect(fields(of: EnvironmentSet(name: "")) == ["id", "name", "variables", "below", "secretNames"])
         #expect(fields(of: Variable()) == ["id", "key", "value", "isSecret", "above", "comment"])
         #expect(fields(of: ProjectLink()) == ["id", "title", "url"])
         #expect(fields(of: RecoveryCode(code: "")) == ["id", "code", "usedAt"])
