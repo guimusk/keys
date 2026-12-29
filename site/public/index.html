@@ -92,6 +92,8 @@ svg.f{width:15px;height:15px;fill:currentColor;flex:none}
 /* A picture of its own: a site's icon or the one picked for a project. */
 .tile.pic,.it .tile.pic{background:var(--t);color:#fff}
 .tile.pic svg{width:46%;height:46%}
+.tile.img,.it .tile.img,.pic1 .tile.img,.accs .node .tile.img{background:#fff;box-shadow:inset 0 0 0 1px rgb(125 125 125/.22)}
+.tile.img img{display:block;width:68%;height:68%}
 .proj .n{font-size:11.5px;color:rgb(250 250 250/.6);flex:none!important;padding-right:4px}
 .tile.home{color:rgb(250 250 250/.8);background:rgb(250 250 250/.08)}
 .main{position:relative;display:flex;flex-direction:column;overflow:hidden;min-width:0}
@@ -670,7 +672,7 @@ footer.band{padding-block:48px}
 				<p class="lead">Um acesso abre para ler: usuário, senha, site, notas e os códigos de recuperação que o serviço deu. Para mudar alguma coisa, aí sim, Editar.</p>
 			</div>
 			<div class="split">
-				<div class="card accs"><div id="accs" role="group" aria-label="Acessos de exemplo"></div><p class="cap">Acessos inventados. Escolha um e toque numa linha para copiar.</p></div>
+				<div class="card accs"><div id="accs" role="group" aria-label="Acessos de exemplo"></div><p class="cap">Acessos inventados. Escolha um e toque numa linha para copiar. Gmail é uma marca do Google, sem ligação com o Keys.</p></div>
 				<div class="stage"><div class="pan" id="acc-panel" role="group" aria-label="Acesso aberto"></div></div>
 			</div>
 			<ul class="points">
@@ -753,7 +755,7 @@ LOG_LEVEL=warn</textarea>
 					<div class="mfoot"><span>Abrir o Keys</span><span>Ajustes</span><span>Sair</span></div>
 				</div>
 			</div>
-			<p class="cap">Busca de exemplo. Tente “cobrancas staging” ou “vercel”, ou apague e toque num projeto.</p>
+			<p class="cap">Busca de exemplo. Tente “cobrancas staging” ou “gmail”, ou apague e toque num projeto.</p>
 			<ul class="points">
 				<li><b>⌘F na janela</b><p>A busca desce no topo da lateral; ↓ e ↑ andam pelos resultados e Esc fecha.</p></li>
 				<li><b>Cópia escondida</b><p>Segredos vão marcados como ocultos, e os gerenciadores de área de transferência que respeitam essa marca pulam.</p></li>

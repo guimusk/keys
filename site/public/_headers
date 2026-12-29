@@ -1,5 +1,5 @@
 # Sent with everything on the site. The page loads nothing from anyone else and talks to no one:
-# its own script and icon, and the styles written in it.
+# its own script and pictures, and the styles written in it.
 /*
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   Strict-Transport-Security: max-age=31536000

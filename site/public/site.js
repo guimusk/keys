@@ -99,7 +99,7 @@ const projects = [
 	  envs:[], links:[{ title:'Drive da empresa', url:'https://drive.example.com' }] },
 	{ id:'loja', parent:'grupo', name:'Loja Aurora', icon:'cart', t:'#F2C66D', summary:'E-commerce em Next.js com Supabase e pagamentos por Pix.', tags:['next.js','supabase','vercel'], folder:'~/Code/loja-aurora', when:'agora',
 	  ctx:['## Como rodar','npm install','npm run dev  # http://localhost:3000','','## Deploy','Push na main publica na Vercel. As migrations rodam com `supabase db push`.','','## Onde está o quê','- Pagamentos: app/api/checkout','- E-mails transacionais: emails/','','## Decisões','- O carrinho fica no banco, não no navegador, para recuperar carrinhos abandonados.','','## Contatos','- Design: Ana (Figma da loja)'],
-	  acc:[{ kind:'globe', pic:'#5E5CE6', title:'Vercel', user:'dev@example.com', addr:'vercel.com', pass:'sample-password-1', url:true, when:'agora', codes:['exemplo-4k7p-a','exemplo-9m2x-b','exemplo-3t8w-c','exemplo-6h5r-d'].map((c, i) => ({ c, used:!i })) }, { kind:'db', title:'Postgres de produção', user:'postgres', addr:'db.example.supabase.co', pass:'sample-password-2', folder:'Infraestrutura', when:'agora' }],
+	  acc:[{ kind:'globe', img:'/gmail.png', title:'Gmail', user:'loja@example.com', addr:'mail.google.com', pass:'sample-password-1', url:true, when:'agora', codes:['exemplo-4k7p-a','exemplo-9m2x-b','exemplo-3t8w-c','exemplo-6h5r-d'].map((c, i) => ({ c, used:!i })) }, { kind:'db', title:'Postgres de produção', user:'postgres', addr:'db.example.supabase.co', pass:'sample-password-2', folder:'Infraestrutura', when:'agora' }],
 	  folders:['Infraestrutura','Marketing'],
 	  keys:[{ kind:'SSH', icon:'terminal', name:'Deploy na Vercel', alg:'Ed25519', at:'pub', fp:'exmpK3vT', pub:'ssh-ed25519 AAAA-chave-publica-de-exemplo deploy@loja-aurora' }, { kind:'SSH', icon:'terminal', name:'Servidor de produção', alg:'ECDSA P-256', at:'chip', fp:'exmpR8wE', pub:'ecdsa-sha2-nistp256 AAAA-chave-publica-de-exemplo ana@macbook' }, { kind:'age', icon:'lock', name:'Backups do banco', alg:'X25519', at:'pub', fp:'exmp5qzn', pub:'age1-chave-publica-de-exemplo' }],
 	  envs:[{ name:'development', vars:[['NEXT_PUBLIC_SUPABASE_URL','http://127.0.0.1:54321',0],['SUPABASE_SERVICE_ROLE_KEY','sample-service-role-key',1],['PIX_WEBHOOK_SECRET','sample-webhook-secret',1]] },
@@ -119,7 +119,8 @@ const accOf = (ref) => { const [pid, i] = ref.split('|'); return byId[pid]?.acc[
 const S = { cur:'home', chip:'all', q:'', show:{}, fold:{ Marketing:true }, open:'' };
 const kidsOf = (id) => projects.filter((x) => x.parent === id);
 const nVars = (p) => p.envs.reduce((s, e) => s + e.vars.length, 0);
-const tile = (p) => p.pic ? `<span class="tile pic" style="--t:${p.pic}">${ic('ring')}</span>` : `<span class="tile"${p.t ? ` style="--t:${p.t}"` : ''}>${ic(p.icon || p.kind)}</span>`;
+// A site's own icon, see-through, sits on white with a margin, as the app draws it (IconTile).
+const tile = (p) => p.img ? `<span class="tile img"><img src="${p.img}" alt="" width="128" height="128"></span>` : p.pic ? `<span class="tile pic" style="--t:${p.pic}">${ic('ring')}</span>` : `<span class="tile"${p.t ? ` style="--t:${p.t}"` : ''}>${ic(p.icon || p.kind)}</span>`;
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 for (const el of document.querySelectorAll('[data-ic]')) el.innerHTML = ic(el.dataset.ic);
 function sideList() {
@@ -177,7 +178,7 @@ function panelHTML(a, ref, closes) {
 	const line = (label, attr, value) => `<button class="ln" type="button" ${attr} title="Clique para copiar"><span>${label}</span><b>${value}</b></button>`;
 	const left = a.codes?.filter((c) => !c.used).length;
 	return (closes ? `<button class="ib x" type="button" data-close aria-label="Fechar o acesso" title="Fechar">${ic('cross')}</button>` : '')
-		+ `<div class="pic1">${tile(a)}${a.pic ? `<button class="rf" type="button" data-rf aria-label="Atualizar o ícone do site" title="Atualizar o ícone do site"><span>${ic('refresh')}</span></button>` : ''}</div><h3>${esc(a.title)}</h3><p class="ed">Editado ${esc(a.when)}</p><div class="lines">`
+		+ `<div class="pic1">${tile(a)}${a.img ? `<button class="rf" type="button" data-rf aria-label="Atualizar o ícone do site" title="Atualizar o ícone do site"><span>${ic('refresh')}</span></button>` : ''}</div><h3>${esc(a.title)}</h3><p class="ed">Editado ${esc(a.when)}</p><div class="lines">`
 		+ (a.user ? line('Usuário', `data-cu="${esc(a.user)}"`, esc(a.user)) : '')
 		+ line('Senha', `data-cp="${esc(a.pass)}" aria-label="Copiar a senha"`, `<span class="dots">${MASK}</span><span class="sh mono">${esc(a.pass)}</span>`)
 		+ line('Site', `data-cl="${esc(a.addr)}"`, esc(a.addr)) + '</div>'
