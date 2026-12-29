@@ -73,6 +73,50 @@ class GuardedTextView: NSTextView {
     }
 }
 
+/// A `GuardedTextView` to type in, outside a field: plain text as wide as its place, ready to type
+/// when it is asked to be.
+class GuardedEditorView: GuardedTextView {
+    var takesFocus = false
+    /// A text view made this way doesn't keep its storage alive.
+    let storage: NSTextStorage
+    /// Its own: what was typed here can't be undone once the text is closed.
+    private let undoing = UndoManager()
+
+    init() {
+        let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        let layout = NSLayoutManager()
+        layout.addTextContainer(container)
+        let storage = NSTextStorage()
+        storage.addLayoutManager(layout)
+        self.storage = storage
+        super.init(frame: .zero, textContainer: container)
+        isRichText = false
+        allowsUndo = true
+        drawsBackground = false
+        isVerticallyResizable = true
+        maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        autoresizingMask = .width
+        insertionPointColor = NSColor(Theme.paper)
+        selectedTextAttributes = [.backgroundColor: NSColor(Theme.paper.opacity(0.24))]
+        turnOffAssistance()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override init(frame: NSRect, textContainer: NSTextContainer?) { fatalError("use init()") }
+
+    override var undoManager: UndoManager? { undoing }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard takesFocus, let window else { return }
+        takesFocus = false
+        window.makeFirstResponder(self)
+    }
+}
+
 // MARK: A field
 
 /// A field for a secret shown on screen. It is AppKit's own because SwiftUI's gives no say in what

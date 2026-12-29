@@ -46,59 +46,27 @@ struct DotEnvEditor: NSViewRepresentable {
     }
 }
 
-final class DotEnvEditorView: GuardedTextView {
+final class DotEnvEditorView: GuardedEditorView {
     var isSecret: (String) -> Bool = Variable.looksSecret
-    var takesFocus = false
     private var scheme: ColorScheme?
     /// Where the secrets are.
     private var secrets: [NSRange] = []
-    /// A text view made this way doesn't keep its storage alive.
-    private let storage: NSTextStorage
-    /// Its own: what was typed here can't be undone once the text is closed.
-    private let undoing = UndoManager()
 
-    init() {
-        let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
-        container.widthTracksTextView = true
-        let layout = NSLayoutManager()
-        layout.addTextContainer(container)
-        let storage = NSTextStorage()
-        storage.addLayoutManager(layout)
-        self.storage = storage
-        super.init(frame: .zero, textContainer: container)
-        isRichText = false
-        allowsUndo = true
-        drawsBackground = false
-        isVerticallyResizable = true
-        maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
-        autoresizingMask = .width
+    override init() {
+        super.init()
         typingAttributes = DotEnvStyle.base
-        insertionPointColor = NSColor(Theme.paper)
-        selectedTextAttributes = [.backgroundColor: NSColor(Theme.paper.opacity(0.24))]
-        turnOffAssistance()
         setAccessibilityLabel(localized("Variáveis como .env"))
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    override init(frame: NSRect, textContainer: NSTextContainer?) { fatalError("use init()") }
-
-    override var undoManager: UndoManager? { undoing }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        guard takesFocus, let window else { return }
-        takesFocus = false
-        window.makeFirstResponder(self)
-    }
-
     func show(_ text: String, in scheme: ColorScheme) {
         guard text != string || scheme != self.scheme else { return }
         self.scheme = scheme
         if text != string {
             string = text
-            undoing.removeAllActions()
+            undoManager?.removeAllActions()
         }
         color()
     }
@@ -142,5 +110,37 @@ final class DotEnvEditorView: GuardedTextView {
         let text = ranges.map((string as NSString).substring(with:)).joined()
         let secret = hasMarkedText() || ranges.contains { range in secrets.contains { NSIntersectionRange($0, range).length > 0 } }
         return DotEnvText.Copy(text: text, secret: secret)
+    }
+
+    // MARK: ⌘/
+
+    /// Makes comments of the selected lines, or lines again.
+    @objc func toggleComments(_ sender: Any?) {
+        guard !hasMarkedText(), let edit = DotEnv.togglingComments(in: string, at: selectedRange()) else { return }
+        // On its own in Undo, apart from what was being typed.
+        breakUndoCoalescing()
+        insertText(edit.text, replacementRange: edit.range)
+        breakUndoCoalescing()
+        setSelectedRange(edit.selection)
+        scrollRangeToVisible(edit.selection)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // The character and not the key: "/" is with Shift on some keyboards.
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control])
+        guard window?.firstResponder === self, modifiers == .command, event.charactersIgnoringModifiers == "/" else {
+            return super.performKeyEquivalent(with: event)
+        }
+        toggleComments(nil)
+        return true
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event)
+        let item = NSMenuItem(title: localized("Comentar ou descomentar as linhas"), action: #selector(toggleComments(_:)), keyEquivalent: "/")
+        item.target = self
+        menu?.addItem(.separator())
+        menu?.addItem(item)
+        return menu
     }
 }

@@ -75,6 +75,17 @@
 "Remover" = "Remove";
 
 /* Variables */
+"Comentar ou descomentar as linhas" = "Comment or uncomment the lines";
+"Escreva um comentário" = "Write a comment";
+"Return conclui, ⌥Return abre outra linha, Esc desfaz" = "Return finishes, ⌥Return starts another line, Esc undoes";
+"Return conclui, Esc desfaz" = "Return finishes, Esc undoes";
+"Comentário desta parte do conjunto. Para mudar, edite como texto." = "Comment of this part of the set. To change it, edit the set as text.";
+"Comentário do fim do conjunto. Para mudar, edite como texto." = "Comment at the end of the set. To change it, edit the set as text.";
+"Editar o comentário" = "Edit the comment";
+"Adicionar comentário" = "Add a comment";
+"Copiar sem comentários" = "Copy without comments";
+"Copiado sem comentários" = "Copied without comments";
+"comentário de %@" = "comment of %@";
 "Recortar" = "Cut";
 "Colar" = "Paste";
 "Selecionar tudo" = "Select all";
@@ -345,7 +356,7 @@
 "Ocultar os valores secretos" = "Hide secret values";
 "# Vazio. Use o lápis para escrever as variáveis." = "# Empty. Use the pencil to write the variables.";
 "Editar como texto (mostra os valores secretos)" = "Edit as text (shows secret values)";
-"Uma variável por linha, como CHAVE=valor. O que vem depois de # é comentário e fica guardado." = "One variable per line, as KEY=value. What comes after # is a comment, and is kept.";
+"Uma variável por linha, como CHAVE=valor. Comentários começam com # (⌘/)." = "One variable per line, as KEY=value. Comments start with # (⌘/).";
 "Comentários atualizados" = "Comments updated";
 "A linha %lld não é CHAVE=valor ou tem uma aspa sem par." = "Line %lld isn't KEY=value or has an unmatched quote.";
 "As linhas %@ não são CHAVE=valor ou têm uma aspa sem par." = "Lines %@ aren't KEY=value or have an unmatched quote.";

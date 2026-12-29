@@ -143,6 +143,9 @@ struct EnvironmentSet: Codable, Identifiable, Hashable {
     var variables: [Variable] = []
     /// The comments and blank lines after the last variable, as `Variable.above` has them.
     var below: [String] = []
+    /// Names the person marked secret, though they don't look it, that a comment still gives a value
+    /// to: commenting a variable out doesn't show what it hid (see `isSecret(_:)`).
+    var secretNames: [String] = []
 }
 
 struct Variable: Codable, Identifiable, Hashable {
@@ -261,7 +264,7 @@ extension EnvironmentSet {
                 }
                 variables[index].takeComments(from: entry)
             } else {
-                variables.append(Variable(entry))
+                variables.append(Variable(entry, isSecret: isSecret(entry.key)))
                 added += 1
             }
         }
@@ -301,7 +304,7 @@ extension EnvironmentSet {
                 return variable
             }
             added += 1
-            return Variable(entry)
+            return Variable(entry, isSecret: isSecret(entry.key))
         }
         let named = variables.filter { !$0.key.isEmpty }
         let removed = named.filter { last[$0.key] == nil }.count
@@ -312,9 +315,16 @@ extension EnvironmentSet {
             unnamed.comment = ""
             return unnamed
         }
+        let before = variables
         variables = result
         self.below = DotEnv.trimmedBelow(below)
+        rememberSecrets(of: before)
         return (added, updated, removed)
+    }
+
+    /// The set as a file with only its variables, for tools that trip on a comment.
+    var dotEnvWithoutComments: String {
+        DotEnv.format(asText.variables.map { DotEnv.Entry(key: $0.key, value: $0.value) })
     }
 
     var dotEnv: String {
@@ -591,12 +601,8 @@ extension [Project] {
 
 // MARK: Search
 
-// What the project's list search looks at: names, usernames and addresses, never a value or a
-// password, like every search in the app.
-
-extension Variable {
-    func matches(_ query: String) -> Bool { Search.contains(query, in: [key]) }
-}
+// What the project's list search looks at: names, usernames, addresses and the comments of
+// variables, never a value or a password, like every search in the app.
 
 extension Credential {
     var searchFields: [String] { [title, url, username, kind.rawValue] }
@@ -641,12 +647,15 @@ enum Search {
     }
 
     /// Accesses and variables whose project and own name, together, contain every word of
-    /// `query`: "loja prod database" finds the database URL in Loja's production set.
+    /// `query`: "loja prod database" finds the database URL in Loja's production set. Then the
+    /// variables that only their comments find.
     /// Archived projects are left out: they show only in Settings.
     static func quickMatches(in projects: [Project], query: String, limit: Int = 30) -> [QuickMatch] {
         let words = words(query)
         guard !words.isEmpty else { return [] }
-        return Array(projects.lazy.filter { !$0.isArchived }.flatMap { matches(in: $0, among: projects, words: words) }.prefix(limit))
+        let inUse = projects.lazy.filter { !$0.isArchived }
+        let named = Array(inUse.flatMap { matches(in: $0, among: projects, words: words) }.prefix(limit))
+        return named + inUse.flatMap { matches(in: $0, among: projects, words: words, onlyByComment: true) }.prefix(limit - named.count)
     }
 
     /// What the menu bar lists inside one project. While `query` is empty, the project's own
@@ -659,17 +668,19 @@ enum Search {
         let inside = ProjectTree.descendantIDs(of: project.id, in: projects)
         let scope = [project] + projects.filter { inside.contains($0.id) && !$0.isArchived }
         return scope.flatMap { matches(in: $0, among: projects, words: words) }
+            + scope.flatMap { matches(in: $0, among: projects, words: words, onlyByComment: true) }
     }
 
     /// The project's accesses and variables that contain every word, counting the names of the
     /// projects above it as part of each one ("aurora loja banco").
-    private static func matches(in project: Project, among projects: [Project], words: [String]) -> [QuickMatch] {
+    /// With `onlyByComment`, the variables left out otherwise that their comments find.
+    private static func matches(in project: Project, among projects: [Project], words: [String], onlyByComment: Bool = false) -> [QuickMatch] {
         func matches(_ text: String) -> Bool {
             words.allSatisfy { text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
         }
         var found: [QuickMatch] = []
         let base = ProjectTree.ancestors(of: project, in: projects).map(\.name) + [project.name] + project.tags
-        for credential in project.credentials {
+        for credential in project.credentials where !onlyByComment {
             let folder = project.folder(of: credential)?.displayName
             let text = (base + credential.searchFields + [folder ?? ""]).joined(separator: " ")
             if matches(text) { found.append(QuickMatch(projectID: project.id, projectName: project.name, item: .credential(credential), folder: folder)) }
@@ -677,7 +688,8 @@ enum Search {
         for environment in project.environments {
             for variable in environment.variables where !variable.key.isEmpty {
                 let text = (base + [environment.name, variable.key]).joined(separator: " ")
-                if matches(text) {
+                let isNamed = matches(text)
+                if onlyByComment ? !isNamed && matches(([text] + environment.searchableComments(of: variable)).joined(separator: " ")) : isNamed {
                     found.append(QuickMatch(projectID: project.id, projectName: project.name, item: .variable(variable, environment: environment.displayName)))
                 }
             }
@@ -770,6 +782,7 @@ extension EnvironmentSet {
         name = try container.value(.name, or: "")
         variables = try container.value(.variables, or: [])
         below = try container.value(.below, or: [])
+        secretNames = try container.value(.secretNames, or: [])
     }
 }
 

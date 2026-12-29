@@ -105,7 +105,10 @@ Its icon is a solid key pointing down.
   one, and the blank lines. They follow their variable when it changes, is copied with its set or is
   deleted and put back, and go along when the set is copied or saved as `.env`. Importing a file over
   a set brings the file's comments, and keeps yours where it has none. A secret commented out
-  (`# API_TOKEN=…`) is hidden like the others. The list doesn't show comments yet; the text does.
+  (`# API_TOKEN=…`) is hidden like the others, and so is a variable you had marked secret.
+- **Write them anywhere**: in the list, the `#` button of a variable adds or edits its comment, shown
+  above it; in the text, ⌘/ turns the selected lines into comments and back. For tools that trip on a
+  `#`, the set's menu has a copy without comments.
 - **Copy only what you need**: select any part of a set's `.env`, across lines if you want, and press
   ⌘C; double-click a name or a value to take it whole; or point at a line for buttons that copy its
   value or all of it. A hidden value (••••) is copied as the real one, and any copy with a secret in
@@ -137,8 +140,8 @@ Its icon is a solid key pointing down.
 
 **Everyday details**
 - **Search** everything with the magnifying glass beside the sidebar button, or ⌘F: names, summaries,
-  context, tags, folders, links, addresses, variable names and usernames, the best match first, each
-  saying where it was found. ↓ and ↑ move through the results; Esc closes it. Secret values are
+  context, tags, folders, links, addresses, usernames, variable names and their comments, the best
+  match first, each saying where it was found. ↓ and ↑ move through the results; Esc closes it. Secret values are
   never searched.
 - **The menu bar**: click the icon, click a project (and a subproject, if it has them), and search
   its accesses and variables, and those of what's inside it; each one copies with a click, without
@@ -159,6 +162,7 @@ Its icon is a solid key pointing down.
 | ⌘N | New project |
 | ⌘F | Search |
 | ⌘E | Edit the open access |
+| ⌘/ | In a set's text, turn the selected lines into comments and back |
 | ⌃⌘S | Show or hide the sidebar |
 | ⇧⌘L | Lock |
 | ⌘, | Settings |
@@ -375,6 +379,7 @@ Sources/Keys/              The Mac app
   DotEnv.swift             Reading and writing .env files
   DotEnvText.swift         What a copy of any part of a set's .env takes
   DotEnvReader.swift       A set's .env on screen: its colors, selecting, copying a line
+  VariableComments.swift   Comments in a set's list, to read and to write
   DotEnvEditor.swift       A set's .env to edit, in the same colors
   GuardedText.swift        Text with secrets, selected and copied only through Clipboard.swift
   PasswordGenerator.swift  Random passwords

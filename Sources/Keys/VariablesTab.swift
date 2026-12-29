@@ -75,8 +75,14 @@ struct EnvironmentSection: View {
                     ForEach(visible) { variable in
                         if variable.id != visible.first?.id { RowDivider() }
                         if let binding = binding(for: variable.id) {
-                            VariableRow(variable: binding) { remove(variable.id) }
+                            VariableRow(variable: binding, isSecret: environment.isSecret, showsPart: !searching) { remove(variable.id) }
                         }
+                    }
+                    if !searching, !environment.below.isEmpty {
+                        RowDivider()
+                        CommentLines(lines: environment.below.filter { !$0.isEmpty }, isSecret: environment.isSecret)
+                            .padding(.vertical, 8)
+                            .help(localized("Comentário do fim do conjunto. Para mudar, edite como texto."))
                     }
                 }
             }
@@ -222,6 +228,12 @@ struct EnvironmentSection: View {
             show(localized("Copiado como .env"))
         }
         .disabled(environment.isBlank)
+        // For tools that don't take a "#" at the end of a line.
+        Button(localized("Copiar sem comentários")) {
+            Clipboard.copy(environment.dotEnvWithoutComments, secret: true)
+            show(localized("Copiado sem comentários"))
+        }
+        .disabled(!environment.hasComments || environment.variables.isEmpty)
         Button(localized("Salvar arquivo .env…"), action: exportFile)
             .disabled(environment.isBlank)
         Divider()
@@ -575,7 +587,7 @@ struct DotEnvView: View {
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.muted)
                 } else {
-                    Text(localized("Uma variável por linha, como CHAVE=valor. O que vem depois de # é comentário e fica guardado."))
+                    Text(localized("Uma variável por linha, como CHAVE=valor. Comentários começam com # (⌘/)."))
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.muted)
                 }
@@ -632,10 +644,72 @@ struct DotEnvView: View {
 
 struct VariableRow: View {
     @Binding var variable: Variable
+    /// Whether a variable of this name is a secret in the set, for those its comments give.
+    var isSecret: (String) -> Bool = Variable.looksSecret
+    /// Shows the comments of the part of the set that starts here; not while a search hides some of it.
+    var showsPart = true
     let remove: () -> Void
     @State private var revealed = false
+    @State private var writing: Writing?
+
+    /// A comment being typed: which one, and the variable as it was, to put its comments back.
+    private struct Writing {
+        enum Place { case above, atTheEnd }
+        let place: Place
+        let before: Variable
+    }
+
+    private var part: [String] { showsPart ? variable.linesOfPart.filter { !$0.isEmpty } : [] }
+    private var hasComment: Bool { !variable.ownComments.isEmpty || !variable.comment.isEmpty }
+    /// Something the eye shows: its value, or one in a comment.
+    private var hidesSomething: Bool {
+        variable.isSecret || (part + variable.ownComments + [variable.comment]).contains { DotEnv.secretPart(ofComment: $0, isSecret: isSecret) != nil }
+    }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if !part.isEmpty {
+                CommentLines(lines: part, revealing: revealed, isSecret: isSecret)
+                    .padding(.bottom, 5)
+                    .help(localized("Comentário desta parte do conjunto. Para mudar, edite como texto."))
+            }
+            comment(.above, lines: variable.ownComments)
+            fields
+            comment(.atTheEnd, lines: variable.comment.isEmpty ? [] : ["# \(variable.comment)"])
+        }
+        .padding(.vertical, 6)
+    }
+
+    /// A comment to read, which a click opens to type in.
+    @ViewBuilder
+    private func comment(_ place: Writing.Place, lines: [String]) -> some View {
+        if let writing, writing.place == place {
+            let above = place == .above
+            CommentEditor(above ? variable.note : variable.comment, severalLines: above, isSecret: isSecret) { text in
+                if above { variable.setNote(text, keeping: writing.before.ownComments) } else { variable.setComment(text) }
+            } close: {
+                close(place)
+            } cancel: {
+                variable.above = writing.before.above
+                variable.comment = writing.before.comment
+                close(place)
+            }
+        } else if !lines.isEmpty {
+            Button { writing = Writing(place: place, before: variable) } label: {
+                CommentLines(lines: lines, revealing: revealed, isSecret: isSecret)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(localized("Editar o comentário"))
+        }
+    }
+
+    /// Unless another one is open by now.
+    private func close(_ place: Writing.Place) {
+        if writing?.place == place { writing = nil }
+    }
+
+    private var fields: some View {
         HStack(spacing: 8) {
             TextField("NAME", text: $variable.key)
                 .textFieldStyle(.code)
@@ -654,9 +728,20 @@ struct VariableRow: View {
             IconButton(symbol: revealed ? "eye.slash" : "eye", help: revealed ? localized("Ocultar") : localized("Mostrar")) {
                 withAnimation(.easeOut(duration: 0.15)) { revealed.toggle() }
             }
-            .opacity(variable.isSecret ? 1 : 0)
-            .disabled(!variable.isSecret)
+            .opacity(hidesSomething ? 1 : 0)
+            .disabled(!hidesSomething)
             CopyButton(value: variable.value, secret: variable.isSecret, help: localized("Copiar o valor"))
+            IconButton(
+                symbol: "number",
+                help: hasComment ? localized("Editar o comentário") : localized("Adicionar comentário"),
+                color: hasComment || writing != nil ? Theme.accent : Theme.paper.opacity(0.7)
+            ) {
+                if writing != nil {
+                    writing = nil
+                } else {
+                    writing = Writing(place: variable.ownComments.isEmpty && !variable.comment.isEmpty ? .atTheEnd : .above, before: variable)
+                }
+            }
             IconButton(
                 symbol: variable.isSecret ? "lock.fill" : "lock.open",
                 help: variable.isSecret ? localized("Secreta: oculta na tela") : localized("Marcar como secreta"),
@@ -666,7 +751,6 @@ struct VariableRow: View {
             }
             IconButton(symbol: "trash", help: localized("Remover"), action: remove)
         }
-        .padding(.vertical, 6)
     }
 }
 
