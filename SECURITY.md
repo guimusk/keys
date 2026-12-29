@@ -34,10 +34,13 @@ defends against.
 - An image meant to do harm, from a site or a file. Answers are limited in size, time and redirects;
   only common picture formats are read (not SVG), their dimensions are checked before decoding,
   and what is kept is a new 128 by 128 PNG without the original's metadata.
-- Copied secrets lingering. What Keys' own buttons copy is marked concealed and transient, which
+- Copied secrets lingering. What Keys' own buttons copy, and what you copy from a selection of a set's
+  `.env` or from the field of a secret shown on screen, is marked concealed and transient, which
   clipboard managers respect, kept on this Mac so Universal Clipboard doesn't offer it to your other
   devices, and cleared after 30 seconds by default, or when you quit Keys. Private keys are always
-  cleared within 30 seconds.
+  cleared within 30 seconds. That text can't be dragged out, sent to a Service or looked up, which
+  would skip all of it. Text you copy while editing (a set as text, notes, the context) is an ordinary
+  copy.
 - Private keys, even with the vault open. They are in a keyring sealed under another key of the Secure
   Enclave, or born in it, and each use or export asks for Touch ID or the Mac's password, unless you
   let a key remember a login. Identical requests in a row, such as a rebase signing commits, share one

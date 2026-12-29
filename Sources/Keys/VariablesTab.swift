@@ -423,8 +423,9 @@ struct ViewModePicker: View {
 }
 
 /// A set as its `.env` file reads: numbered lines, keys, values and the "=" between
-/// them in their own colors, as a code editor shows it. Secret values stay masked until asked;
-/// copying takes the real file. The pencil turns it into the file's text to edit, real values and
+/// them in their own colors, as a code editor shows it. Secret values stay masked until asked. Any
+/// part of it can be selected and copied, the line under the pointer has buttons to copy its value
+/// or all of it, and every copy takes the real values. The pencil turns it into the file's text to edit, real values and
 /// all; saving makes the set what the text says. The text being typed is a draft kept
 /// outside this view, so it opens again as it was left.
 struct DotEnvView: View {
@@ -442,6 +443,10 @@ struct DotEnvView: View {
     var bringIn: (EnvironmentDraft) -> Void = { _ in }
     @State private var revealed = false
     @State private var copied = false
+    /// The line under the pointer.
+    @State private var pointedLine: Int?
+    /// The width there is for the text.
+    @State private var textWidth: CGFloat = 0
     @State private var problem: EnvironmentDraft.Problem?
     @FocusState private var editorFocused: Bool
 
@@ -481,39 +486,48 @@ struct DotEnvView: View {
     }
 
     private var reader: some View {
-        let lines = DotEnv.displayLines(variables, revealing: revealed)
-        let showsSecrets = revealed && hasSecrets
-        let values = VStack(alignment: .leading, spacing: 3) {
-            ForEach(lines.indices, id: \.self) { index in
-                Text(Self.highlighted(lines[index]))
-                    .fixedSize()
-            }
-        }
+        let text = DotEnvText(variables, revealing: revealed)
+        let lines = text.variables.count
+        let pointed = pointedLine.flatMap { $0 < lines ? $0 : nil }
         return HStack(alignment: .top, spacing: 0) {
-            if lines.isEmpty {
+            if lines == 0 {
                 Text(localized("# Vazio. Use o lápis para escrever as variáveis."))
                     .foregroundStyle(Theme.paper.opacity(0.35))
+                Spacer(minLength: 0)
             } else {
-                VStack(alignment: .trailing, spacing: 3) {
-                    ForEach(lines.indices, id: \.self) { index in
+                VStack(alignment: .trailing, spacing: 0) {
+                    ForEach(0..<lines, id: \.self) { index in
                         Text("\(index + 1)")
                             .foregroundStyle(Theme.paper.opacity(0.28))
+                            .frame(height: DotEnvReader.lineHeight)
                     }
                 }
                 .padding(.trailing, 14)
                 .accessibilityHidden(true)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    // ⌘C on selected text would copy a secret unmarked, and nothing would clear it.
-                    if showsSecrets { values } else { values.textSelection(.enabled) }
+                    DotEnvReader(text: text, minWidth: textWidth, pointedLine: $pointedLine)
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { textWidth = $0 }
             }
-            Spacer(minLength: 0)
         }
         .font(.system(size: 12.5, design: .monospaced))
-        .lineSpacing(2)
-        .padding(.vertical, 12)
+        .padding(.vertical, Self.verticalPadding)
         .padding(.leading, 14)
         .padding(.trailing, 100)
+        .background(alignment: .top) {
+            if let pointed {
+                Theme.paper.opacity(0.05)
+                    .frame(height: DotEnvReader.lineHeight)
+                    .offset(y: Self.verticalPadding + CGFloat(pointed) * DotEnvReader.lineHeight)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if let pointed {
+                LineCopyButtons(text: text, line: pointed)
+                    .offset(y: Self.verticalPadding + CGFloat(pointed) * DotEnvReader.lineHeight)
+                    .padding(.trailing, 100)
+            }
+        }
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 2) {
                 if hasSecrets {
@@ -521,7 +535,7 @@ struct DotEnvView: View {
                         withAnimation(.easeOut(duration: 0.15)) { revealed.toggle() }
                     }
                 }
-                if !lines.isEmpty {
+                if lines > 0 {
                     IconButton(symbol: copied ? "checkmark" : "doc.on.doc", help: localized("Copiar como .env"), color: copied ? Theme.accent : Theme.paper.opacity(0.7)) {
                         Clipboard.copy(dotEnv, secret: true)
                         copied = true
@@ -542,6 +556,8 @@ struct DotEnvView: View {
             .padding(8)
         }
     }
+
+    private static let verticalPadding: CGFloat = 12
 
     private var editor: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -619,24 +635,6 @@ struct DotEnvView: View {
             localized("O texto não guarda nomes repetidos ou inválidos: \(names.joined(separator: ", ")). Corrija na lista antes de salvar.")
         }
     }
-
-    /// A line in an editor's colors: the key, a quiet "=", and the value, quoted ones in the
-    /// string color, masked ones dimmed.
-    static func highlighted(_ line: DotEnv.DisplayLine) -> AttributedString {
-        var key = AttributedString(line.key)
-        key.foregroundColor = Theme.color(.sky)
-        var equals = AttributedString("=")
-        equals.foregroundColor = Theme.paper.opacity(0.4)
-        var value = AttributedString(line.value)
-        if line.masked {
-            value.foregroundColor = Theme.paper.opacity(0.35)
-        } else if let first = line.value.first, first == "'" || first == "\"" {
-            value.foregroundColor = Theme.color(.mint)
-        } else {
-            value.foregroundColor = Theme.color(.amber)
-        }
-        return key + equals + value
-    }
 }
 
 struct VariableRow: View {
@@ -652,6 +650,9 @@ struct VariableRow: View {
             Group {
                 if variable.isSecret && !revealed {
                     SecureField(localized("valor"), text: $variable.value)
+                } else if variable.isSecret {
+                    SecretField(localized("valor"), text: $variable.value)
+                        .modifier(FieldSurface())
                 } else {
                     TextField(localized("valor"), text: $variable.value)
                 }

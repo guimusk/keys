@@ -341,6 +341,16 @@ struct FieldStyle: TextFieldStyle {
         configuration
             .textFieldStyle(.plain)
             .font(.system(size: 12.5, design: monospaced ? .monospaced : .default))
+            .modifier(FieldSurface(trailingRoom: trailingRoom))
+    }
+}
+
+/// The rounded surface a field is drawn on.
+struct FieldSurface: ViewModifier {
+    var trailingRoom: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
             .padding(.leading, 8)
             .padding(.trailing, 8 + trailingRoom)
             .padding(.vertical, 6)
