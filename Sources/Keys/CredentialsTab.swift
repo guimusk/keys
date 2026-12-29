@@ -436,7 +436,7 @@ struct CredentialEditor: View {
                     row(localized("Senha")) {
                         Group {
                             if revealed {
-                                TextField(localized("Senha"), text: $credential.password)
+                                SecretField(localized("Senha"), text: $credential.password)
                             } else {
                                 SecureField(localized("Senha"), text: $credential.password)
                             }

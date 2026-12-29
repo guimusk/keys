@@ -314,10 +314,11 @@ struct DotEnvTests {
 
     // MARK: Selecting
 
-    @Test func secretsOnScreenCannotBeSelected() {
+    @Test func secretsOnScreenCannotBeSelectedAsPlainText() {
         // ⌘C on a selection copies past `Clipboard`, which marks and clears secrets.
         #expect(selectableText(in: "CredentialsTab.swift") == ["Text(credential.notes)"])
-        #expect(selectableText(in: "VariablesTab.swift") == ["if showsSecrets { values } else { values.textSelection(.enabled) }"])
+        // Variables are selected in a view of their own, which copies through it (SelectionTests).
+        #expect(selectableText(in: "VariablesTab.swift").isEmpty)
     }
 
     @Test func aLineMadeForTheShellMayEndWithASemicolon() {

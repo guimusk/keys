@@ -75,6 +75,14 @@
 "Remover" = "Remove";
 
 /* Variables */
+"Recortar" = "Cut";
+"Colar" = "Paste";
+"Selecionar tudo" = "Select all";
+"Copiar a seleção" = "Copy the selection";
+"Copiar só o valor" = "Copy only the value";
+"Copiar a linha" = "Copy the line";
+"Valor" = "Value";
+"Variáveis como .env" = "Variables as .env";
 "Nenhum conjunto de variáveis" = "No sets of variables";
 "Novo conjunto de variáveis" = "New set of variables";
 "Novo conjunto" = "New set";

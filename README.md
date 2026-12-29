@@ -101,6 +101,10 @@ Its icon is a solid key pointing down.
   like `*_TOKEN`, `*_SECRET` or `DATABASE_URL` are marked secret on the way in. A line that can't be
   read, such as one with an unmatched quote, is pointed out by its number: the text editor won't save
   until you fix it, and an import brings in the rest, so look at those lines before deleting the file.
+- **Copy only what you need**: select any part of a set's `.env`, across lines if you want, and press
+  ⌘C; double-click a name or a value to take it whole; or point at a line for buttons that copy its
+  value or all of it. A hidden value (••••) is copied as the real one, and any copy with a secret in
+  it is marked and cleared like the others.
 - Copy a whole set as `.env`, or save it as a file next to the code, named after its title
   (`.env.payments`; a set called development is plain `.env`).
 
@@ -364,6 +368,9 @@ Sources/Keys/              The Mac app
   PasswordReview.swift     Which passwords are worth changing
   BreachCheck.swift        Asking whether a password was seen in a breach, without sending it
   DotEnv.swift             Reading and writing .env files
+  DotEnvText.swift         What a copy of any part of a set's .env takes
+  DotEnvReader.swift       A set's .env on screen: its colors, selecting, copying a line
+  GuardedText.swift        Text with secrets, selected and copied only through Clipboard.swift
   PasswordGenerator.swift  Random passwords
   SiteIcon.swift           Finds a site's own icon, asking only the site
   IconImage.swift          Turns any picture into a small, clean icon, and shows it
