@@ -160,15 +160,27 @@ button.ib:hover{background:rgb(250 250 250/.12);color:#fff}
 .it .ib,.lnk .ib,.tools2 .ib{width:26px;height:26px}.it .ib svg,.lnk .ib svg,.tools2 .ib svg{width:14px;height:14px}
 .env{margin-bottom:14px}
 .env header{display:flex;align-items:center;gap:6px;margin-bottom:8px}
-.env header b{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:13px}
+.env header b{font-weight:600;font-size:13px}
 .env header small{color:rgb(250 250 250/.62);font-size:12px;margin-right:auto}
 .vseg{display:flex;padding:2px;border-radius:999px;background:rgb(250 250 250/.07)}
 .vseg i{display:grid;place-items:center;width:26px;height:20px;border-radius:999px;color:rgb(250 250 250/.6)}
 .vseg i.on{background:rgb(250 250 250/.16);color:#FAFAFA}
 .vseg svg{width:12px;height:12px}
 .code{position:relative;border-radius:12px;background:rgb(250 250 250/.045);border:1px solid rgb(250 250 250/.08);padding:10px 14px;font-size:12.5px;line-height:1.75}
-.code>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.win .code>div{padding-right:84px}
+.cl{position:relative;min-height:1.75em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.win .cl{padding-right:84px}
+.code i,.code em,.lc{-webkit-user-select:none;user-select:none}
+.code ::selection{background:rgb(250 250 250/.26)}
+.nt{color:rgb(250 250 250/.62)}
+.code em{margin-left:12px;padding:1px 8px;border-radius:999px;background:rgb(250 250 250/.12);font:500 11px -apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif;color:rgb(250 250 250/.85)}
+/* Os botões da linha, com o ponteiro nela ou pelo teclado. */
+.lc{position:absolute;top:1px;right:0;display:flex;gap:4px;padding-left:18px;background:linear-gradient(90deg,transparent,#1b1b1c 16px);opacity:0;pointer-events:none}
+.win .lc{right:84px}
+.cl:hover,.cl:focus-within,.cl.at{background:rgb(250 250 250/.05)}
+.cl:hover .lc,.cl:focus-within .lc,.cl.at .lc{opacity:1;pointer-events:auto}
+.lc button{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 8px;border:1px solid rgb(250 250 250/.2);border-radius:999px;background:#0D0D0D;color:#FAFAFA;font:500 11px -apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif;cursor:pointer}
+.lc button:hover{background:rgb(250 250 250/.16)}
+.lc svg.i{width:11px;height:11px}
 .tools2{position:absolute;top:6px;right:8px;display:flex;gap:2px}
 .code i{display:inline-block;width:22px;color:rgb(250 250 250/.52);font-style:normal}
 .k1{color:#6cb6ff}.v1{color:#f1b660}.eq{color:rgb(250 250 250/.55)}.dots{color:rgb(250 250 250/.55);letter-spacing:.06em}
@@ -301,8 +313,6 @@ button.hc{cursor:pointer}button.hc:hover{background:rgb(250 250 250/.09)}
 @keyframes up{from{opacity:0;translate:0 10px}}
 .mpanel.drop{animation:menu .35s cubic-bezier(.2,.9,.3,1.1) both}
 @keyframes menu{from{opacity:0;translate:0 -6px;scale:.98}}
-.vr{animation:up .4s both}
-.vr:nth-child(3){animation-delay:.05s}.vr:nth-child(4){animation-delay:.1s}.vr:nth-child(5){animation-delay:.15s}.vr:nth-child(6){animation-delay:.2s}.vr:nth-child(7){animation-delay:.25s}
 .ans>*,.verdict>*,.detail>*{animation:up .4s both}
 .ans>:nth-child(2),.verdict>:nth-child(2),.detail>:nth-child(2){animation-delay:.05s}
 .ans>:nth-child(3),.verdict>:nth-child(3),.detail>:nth-child(3){animation-delay:.1s}
@@ -338,7 +348,8 @@ button.hc{cursor:pointer}button.hc:hover{background:rgb(250 250 250/.09)}
  .subs{margin-left:0}
  .hgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
  .fpr{display:none}
- .win .code>div{padding-right:0}
+ .win .cl{padding-right:0}
+ .win .lc{right:0}
  .tools2{position:static;justify-content:flex-end;margin:-4px -6px 2px}
  .lnk{flex-wrap:wrap}.lnk .field.mono{flex-basis:100%;order:3}
 }
@@ -414,13 +425,18 @@ button.hc{cursor:pointer}button.hc:hover{background:rgb(250 250 250/.09)}
 .seg button[aria-pressed=true]{background:var(--fg);color:var(--bg)}
 textarea{width:100%;min-height:220px;resize:vertical;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--surf);font:14px/1.7 ui-monospace,"SF Mono",Menlo,monospace;outline:0}
 textarea:focus{border-color:var(--fg)}
-.result{padding:18px}
-.result h4{margin:0 0 12px;font-size:15px;font-weight:600}
-.vr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:10px 0;border-top:1px solid var(--line);font-size:13.5px}
-.vr .mono{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.vr .key{color:var(--kc);font-weight:500}
-.vr .val{color:var(--mute);grid-column:1}
-.pills{display:flex;gap:6px;grid-row:1/3;grid-column:2;align-items:center}
+.paste textarea{flex:1;min-height:290px}
+.seg button svg{display:block;width:15px;height:15px}
+.seg input{flex:none;width:170px;min-height:38px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:var(--panel);font-size:14px;outline-offset:-2px}
+.result{display:flex;flex-direction:column;gap:14px;padding:18px;background:#0D0D0D;color:#FAFAFA}
+.result header{display:flex;align-items:center;gap:10px;min-height:44px}
+.result h4{margin:0;font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.result h4 small,.result header p{font-size:13px;font-weight:400;color:rgb(250 250 250/.62)}
+.result h4 small{margin-left:8px}
+.result header p{margin:0 auto 0 0}
+.result .none{margin:0;font-size:14px;color:rgb(250 250 250/.62)}
+.result .btn{background:#FAFAFA;color:#0D0D0D}
+.result .btn.q{background:rgb(250 250 250/.12);color:#FAFAFA}
 .pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:12.5px;font-weight:500;background:var(--surf);color:var(--mute)}
 .pill.s{background:var(--fg);color:var(--bg)}
 .pill svg{width:12px;height:12px}
@@ -545,6 +561,8 @@ footer.band{padding-block:48px}
  .points,.figs{grid-template-columns:minmax(0,1fr)}
  .layers{grid-template-columns:minmax(0,1fr)}
  .desk{min-height:560px}
+ .code em{display:none}
+ .paste textarea{min-height:380px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}html{scroll-behavior:auto}}
 </style>
@@ -713,27 +731,32 @@ footer.band{padding-block:48px}
 		<div class="wrap">
 			<div class="head">
 				<h2>Cole o .env. O Keys sabe o que é segredo.</h2>
-				<p class="lead">Um conjunto de variáveis por ambiente. Ao importar, o que já existe é atualizado, o que é novo entra, e nomes com cara de segredo já chegam escondidos.</p>
+				<p class="lead">Um conjunto para cada ambiente ou serviço, com o título que você quiser. Ao importar, o que já existe é atualizado, o que é novo entra, e nomes com cara de segredo, como TOKEN e PASSWORD, já chegam escondidos.</p>
 			</div>
 			<div class="imp">
 				<div class="card paste">
-					<div class="seg" id="env-seg" role="group" aria-label="Ambiente"></div>
+					<div class="seg" id="env-seg" role="group" aria-label="Conjunto de variáveis"></div>
 					<label for="env-in" class="cap" style="margin:0">Cole ou edite um .env de exemplo</label>
-					<textarea id="env-in" spellcheck="false"># Loja Aurora
+					<textarea id="env-in" spellcheck="false" autocapitalize="off"># Loja Aurora, produção
 NEXT_PUBLIC_SITE_URL=https://aurora.example.com
+LOG_LEVEL=warn # debug, só por um dia
+
+# A senha muda em janeiro
 DATABASE_URL=postgres://app:exemplo@db.example.com:5432/loja
-PAYMENTS_SECRET_KEY=sk_exemplo_9f3a2c71
-MAIL_API_TOKEN=tok_exemplo_51bd
-LOG_LEVEL=warn</textarea>
-					<div class="row"><button class="btn" type="button" id="env-go">Importar</button><button class="btn q" type="button" id="env-copy">Copiar como .env</button></div>
+
+# Pagamentos
+# PAYMENTS_SECRET_KEY=sk_exemplo_antiga
+PAYMENTS_SECRET_KEY=sk_exemplo_9f3a2c71</textarea>
+					<div class="row"><button class="btn" type="button" id="env-go">Importar</button></div>
 				</div>
-				<div class="card result" id="env-out" aria-live="polite"></div>
+				<div class="card result" id="env-out" role="group" aria-label="O conjunto, como o Keys mostra"></div>
 			</div>
+			<p class="cap">Valores inventados. Selecione um trecho e copie, ou use os botões de cada linha: o que está escondido é copiado de verdade, sem aparecer.</p>
 			<ul class="points">
-				<li><b>Segredo marcado na entrada</b><p>Nomes com SECRET, TOKEN, PASSWORD, KEY, AUTH, DSN ou DATABASE_URL.</p></li>
-				<li><b>Copiar o conjunto</b><p>Como .env, ou salvo como arquivo ao lado do código.</p></li>
-				<li><b>Arquivo só seu</b><p>Só o seu usuário do Mac lê o .env exportado, mas ele fica sem criptografia. Deixe fora do Git.</p></li>
-				<li><b>Valores fora da busca</b><p>A busca olha nomes, nunca o valor de um segredo.</p></li>
+				<li><b>Um título para cada conjunto</b><p>Um ambiente, um serviço, o que separar melhor. Dá para recolher, reordenar e duplicar.</p></li>
+				<li><b>Copie só o que precisa</b><p>Um trecho, um valor ou a linha inteira. Segredos copiados somem da área de transferência.</p></li>
+				<li><b>Os comentários ficam</b><p>Na lista, um botão # escreve um. No texto, ⌘/ comenta a linha. Um segredo comentado, como #&nbsp;TOKEN=…, também fica escondido.</p></li>
+				<li><b>Um .env quando precisar</b><p>Copie o conjunto, com ou sem comentários, ou salve o arquivo. Só o seu usuário do Mac lê o arquivo, mas ele fica sem criptografia: deixe fora do Git.</p></li>
 			</ul>
 		</div>
 	</section>
@@ -817,7 +840,7 @@ LOG_LEVEL=warn</textarea>
 				<li><b>Vazadas, sem mandar a senha</b><p>Só os 5 primeiros caracteres do hash vão ao Have I Been Pwned; a comparação é feita no Mac. Com o cofre aberto, o Keys confere de novo a cada semana.</p></li>
 				<li><b>Só dois motivos para usar a internet</b><p>Essa checagem e os ícones dos sites. As duas vêm ligadas e podem ser desligadas nos Ajustes.</p></li>
 				<li><b>E o seu e-mail?</b><p>Um atalho abre o Have I Been Pwned no navegador, para ver se um endereço seu apareceu em vazamentos.</p></li>
-				<li><b>Apagou sem querer?</b><p>O aviso traz Desfazer por alguns segundos, para acessos, variáveis, chaves, links e pastas. Projetos e ambientes não têm Desfazer: o app pergunta antes.</p></li>
+				<li><b>Apagou sem querer?</b><p>O aviso traz Desfazer por alguns segundos, para acessos, variáveis e seus conjuntos, chaves, links e pastas. Projetos não têm Desfazer: o app pergunta antes.</p></li>
 			</ul>
 		</div>
 	</section>
