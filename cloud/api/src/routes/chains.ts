@@ -10,7 +10,7 @@ import { Purpose, verifySigned } from "../signatures.js";
 /** What one read of the device lists returns at most, in bytes (always at least one). */
 const readBytes = 8 * MiB;
 
-type Table = "vault_versions" | "device_lists";
+export type Table = "vault_versions" | "device_lists";
 
 /** What the server checks of a version of either chain. */
 interface Link {

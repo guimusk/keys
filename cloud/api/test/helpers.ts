@@ -5,7 +5,7 @@ import { buildApp } from "../src/app.js";
 import { random, sha256 } from "../src/crypto.js";
 import type { Db } from "../src/db.js";
 import { migrate, postgresDb } from "../src/db.js";
-import { type ChainHead, type RecoveryKit, type Rotation, deliverySignedBytes, deviceListHash, deviceListSignedBytes, vaultLinkHash, vaultLinkSignedBytes } from "../src/formats.js";
+import { type ChainHead, type RecoveryKit, type Rotation, deliverySignedBytes, deviceListHash, deviceListSignedBytes, receiptSignedBytes, vaultLinkHash, vaultLinkSignedBytes } from "../src/formats.js";
 import { authenticatorStatement, kitRotationStatement, loginStatement, Purpose } from "../src/signatures.js";
 import { totpCode, totpURI } from "../src/totp.js";
 
@@ -147,6 +147,13 @@ export function blob(account: Pick<Account, "accountID" | "device" | "list">, ve
 export function delivery(accountID: string, sender: TestDevice, recipientID: string, listHead: ChainHead) {
   const item = { format: "keys-cloud-delivery/2", accountID: upper(accountID), recipientID: upper(recipientID), senderID: upper(sender.id), list: listHead, ephemeralKey: Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 1)]).toString("base64"), sealed: b64(120), signature: "" };
   item.signature = sender.sign(Purpose.keyDelivery, deliverySignedBytes(item as never));
+  return item;
+}
+
+/** `ReadReceipt`: `device`'s word that it read as far as `list` and `vault`. */
+export function receipt(account: Pick<Account, "accountID">, device: TestDevice, list: ChainHead, vault: ChainHead, createdAtMillis = 1, purpose: string = Purpose.receipt) {
+  const item = { format: "keys-cloud-receipt/2", accountID: upper(account.accountID), deviceID: upper(device.id), list, vault, createdAtMillis, signature: "" };
+  item.signature = device.sign(purpose, receiptSignedBytes(item as never));
   return item;
 }
 

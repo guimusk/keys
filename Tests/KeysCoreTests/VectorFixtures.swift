@@ -35,6 +35,8 @@ private struct Vectors: Codable {
         var recoveryKey: String
         var contents: String
         var devices: DeviceListContents
+        /// The Mac's word that it read all this.
+        var receipt: ReadReceipt
     }
 
     /// A new authenticator, set with the recovery kit before the removal. Its code is made up:
@@ -134,7 +136,7 @@ func writeVectors() throws {
             change: try AuthenticatorChange(authenticator, email: email, loginSecret: loginSecret, newCode: "000000", recovery: recovery, accountID: accountID, at: date.addingTimeInterval(90)),
             uri: authenticator.uri(email: email)
         ),
-        rotation: .init(rotation: removed.rotation, kit: try recovery.confirm(removed.rotation, at: date.addingTimeInterval(90)), vaultKey: removed.held.vaultKey.rawRepresentation, secretKey: sheet.secretKey.text, recoveryKey: sheet.recovery.text, contents: last, devices: removed.held.list.contents),
+        rotation: .init(rotation: removed.rotation, kit: try recovery.confirm(removed.rotation, at: date.addingTimeInterval(90)), vaultKey: removed.held.vaultKey.rawRepresentation, secretKey: sheet.secretKey.text, recoveryKey: sheet.recovery.text, contents: last, devices: removed.held.list.contents, receipt: try ReadReceipt(of: removed.held, by: mac.signer, at: date.addingTimeInterval(120))),
         around: .init(
             refused: stolen, seen: found.seen, login: try LoginProof(signer: newest.signer, accountID: accountID, at: date.addingTimeInterval(150)), rotation: around.rotation,
             kit: try sheet.recovery.confirm(around.rotation, at: date.addingTimeInterval(150)), vaultKey: around.held.vaultKey.rawRepresentation, contents: after, devices: around.held.list.contents
@@ -211,6 +213,11 @@ func vectorMismatches() -> [String] {
             guard let delivery = sent.deliveries.first(where: { $0.recipientID == all.keys.recipientID }), let sender = after.devices.managingKey(of: delivery.senderID) else { return false }
             let payload = try delivery.open(as: all.keys.recipientID, agreementKey: key, accountID: id, senderKey: sender)
             return payload.vaultKey == after.vaultKey && payload.secretKey == AccountSecretKey(after.secretKey)?.bytes && sent.deliveries.count == 2
+        }
+        check("the receipt after a removal") {
+            let walked = try DeviceList.walk(all.deviceLists.map(\.list) + [sent.list], from: nil, with: newKey, accountID: id)
+            let standings = ReadReceipt.standings([after.receipt], but: all.keys.recipientID, lists: walked, vault: sent.blob.head, accountID: id)
+            return standings == [.init(deviceID: all.account.login.deviceID, answer: .confirmed, isAhead: false, receipt: after.receipt)] && after.receipt.vault == sent.blob.head
         }
         check("what the kit confirms") {
             let change = all.authenticator.change

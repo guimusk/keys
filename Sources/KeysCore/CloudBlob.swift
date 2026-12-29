@@ -291,6 +291,8 @@ public struct DeviceSigner: Sendable {
         /// The recovery kit in place of an authenticator code (`KitConfirmation.swift`).
         case kitRotation = "keys-cloud/sign/kit-rotation/1"
         case authenticator = "keys-cloud/sign/authenticator/1"
+        /// How far a device has read (`ReadReceipt`).
+        case receipt = "keys-cloud/sign/receipt/1"
     }
 
     public let deviceID: UUID

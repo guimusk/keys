@@ -40,7 +40,7 @@ public struct RecoverySheet: Equatable, Sendable {
 /// and so the way to sign in, the kit) open nothing that comes after, and sign nothing that a
 /// device that read the removal takes. One that hasn't read it yet still trusts the device
 /// removed, so a server on that device's side could go on showing it what the device writes: the
-/// signed receipts are to give that away.
+/// others then never see it confirm the removal (`ReadReceipt`).
 ///
 /// It is one value because it is one write: the server takes all of it or none, so there is never
 /// a key in force without the vault under it, an envelope that opens it, and the new keys waiting
