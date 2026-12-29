@@ -761,7 +761,7 @@ const faq = [
 	['Quanto custa?', 'Nada. O Keys é código aberto, sob a licença MIT: dá para usar, ler o código, mudar e distribuir.'],
 	['Preciso criar uma conta?', 'Não. Hoje não existe conta nem servidor. O cofre fica no seu Mac e abre com Touch ID ou com a senha do Mac.'],
 	['Funciona no Windows, no Linux ou no iPhone?', 'Hoje, só no Mac, com macOS 26 ou mais novo, num Mac com Secure Enclave: Apple silicon, ou Intel com chip T2.'],
-	['Vai ter sincronização, versão web ou app para iPhone?', 'Os três estão sendo construídos: uma conta para sincronizar os aparelhos, um cofre na web e um app para iPhone. Nenhum deles pode ser usado ainda.'],
+	['Vai ter sincronização, versão web ou app para iPhone?', 'A conta para sincronizar os aparelhos e o app para iPhone estão em construção. O cofre na web está planejado para depois. Nada disso pode ser usado ainda.'],
 	['Como instalo?', 'Ainda não há um instalador pronto. O app é montado a partir do código, com os comandos da seção acima. Precisa do Xcode 26 ou mais novo.'],
 	['O Keys manda alguma coisa pela internet?', 'Duas coisas, e cada uma pode ser desligada nos Ajustes. A checagem de senhas vazadas envia os 5 primeiros caracteres do hash da senha, nunca a senha. E o ícone de cada site é perguntado ao próprio site, nunca a um serviço de ícones, sem o resto do endereço, o usuário ou a senha. Se o site guarda o ícone em outro servidor, o arquivo vem de lá.'],
 	['E se eu perder o Mac?', 'Sem um backup exportado, o cofre não abre em outro lugar. Exporte um de vez em quando, com uma senha longa, e guarde fora do Mac.'],
