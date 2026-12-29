@@ -39,9 +39,12 @@ enum SampleVault {
                 ],
                 environments: [
                     EnvironmentSet(name: "development", variables: [
-                        Variable(key: "NEXT_PUBLIC_SUPABASE_URL", value: "http://127.0.0.1:54321"),
+                        Variable(key: "NEXT_PUBLIC_SUPABASE_URL", value: "http://127.0.0.1:54321", above: ["# Supabase local: npx supabase start"]),
                         Variable(key: "SUPABASE_SERVICE_ROLE_KEY", value: "sample-service-role-key", isSecret: true),
-                        Variable(key: "PIX_WEBHOOK_SECRET", value: "sample-webhook-secret", isSecret: true),
+                        Variable(
+                            key: "PIX_WEBHOOK_SECRET", value: "sample-webhook-secret", isSecret: true,
+                            above: ["", "# Pagamentos", "# PIX_WEBHOOK_SECRET=sample-old-secret"], comment: "sandbox"
+                        ),
                     ]),
                     EnvironmentSet(name: "production", variables: [
                         Variable(key: "NEXT_PUBLIC_SUPABASE_URL", value: "https://example.supabase.co"),

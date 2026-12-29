@@ -818,11 +818,11 @@ final class Vault: ObservableObject {
     }
 
     /// Puts back a variable deleted from an environment, where it was.
-    func restoreVariable(_ variable: Variable, at index: Int, in environmentID: EnvironmentSet.ID, of projectID: Project.ID) {
+    func restoreVariable(_ removed: RemovedVariable, in environmentID: EnvironmentSet.ID, of projectID: Project.ID) {
         guard let p = projects.firstIndex(where: { $0.id == projectID }),
               let e = projects[p].environments.firstIndex(where: { $0.id == environmentID }),
-              !projects[p].environments[e].variables.contains(where: { $0.id == variable.id }) else { return }
-        projects[p].environments[e].variables.insert(variable, at: min(index, projects[p].environments[e].variables.count))
+              !projects[p].environments[e].variables.contains(where: { $0.id == removed.variable.id }) else { return }
+        projects[p].environments[e].restoreVariable(removed)
         projects[p].updatedAt = Date()
     }
 

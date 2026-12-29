@@ -13,7 +13,7 @@ struct VaultBackup: Codable, Equatable {
     static let formatName = "keys-backup"
     /// From version 2 on, private keys go next to the contents (see `BackupPayload`). A higher
     /// version is written only for what an earlier app would lose: it refuses the file instead.
-    static let currentVersion = 3
+    static let currentVersion = 4
     static let fileExtension = "keys-backup"
     /// PBKDF2 rounds for a new backup: about half a second on a recent Mac, to make guessing slow.
     static let defaultIterations = 1_000_000
@@ -221,7 +221,8 @@ extension Project {
 
 extension EnvironmentSet {
     /// This set with the variables only `older` has. A name it has too comes first, as the last
-    /// one in a .env wins, and not at all with the same value.
+    /// one in a .env wins, and not at all with the same value. Comments are this set's, as the values
+    /// are; a variable only `older` has brings its own.
     fileprivate func merging(olderCopy older: EnvironmentSet) -> EnvironmentSet {
         let known = Set(variables.map(\.id))
         let missing = older.variables.filter { variable in

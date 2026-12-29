@@ -31,8 +31,8 @@ struct EnvironmentSection: View {
     var body: some View {
         if let environment {
             let visible = environment.variables(matching: query)
-            // An empty set being written as text shows it whichever way the others are seen.
-            let asText = asDotEnv || (environment.variables.isEmpty && draft.wrappedValue != nil)
+            // One with no variables that is being written as text, or has comments, shows it whichever way the others are seen.
+            let asText = asDotEnv || (environment.variables.isEmpty && !(environment.isBlank && draft.wrappedValue == nil))
             let typing = open && asText && !searching && draft.wrappedValue?.isChanged == true
             VStack(alignment: .leading, spacing: 8) {
                 header(environment, typing: typing)
@@ -52,18 +52,21 @@ struct EnvironmentSection: View {
 
     @ViewBuilder
     private func content(_ environment: EnvironmentSet, visible: [Variable], asText: Bool) -> some View {
-        if environment.variables.isEmpty && draft.wrappedValue == nil {
+        if environment.isBlank && draft.wrappedValue == nil {
             if !searching { start }
         } else if asText && (!visible.isEmpty || !searching) {
-            DotEnvView(variables: visible, dotEnv: environment.dotEnv, draft: draft, canEdit: !searching) { draft in
+            DotEnvView(set: searching ? environment.found(by: query) : environment, dotEnv: environment.dotEnv, draft: draft, canEdit: !searching) { draft in
                 var result = (added: 0, updated: 0, removed: 0)
+                let comments = environment.comments
                 update { result = (try? $0.save(draft)) ?? result }
                 if result != (0, 0, 0) {
                     show(localized("\(result.added) novas, \(result.updated) atualizadas, \(result.removed) removidas"))
+                } else if self.environment?.comments != comments {
+                    show(localized("Comentários atualizados"))
                 }
             } bringIn: { draft in
                 var result = (added: 0, updated: 0)
-                update { result = $0.merge(draft.changes) }
+                update { result = $0.join(draft) }
                 show(localized("\(result.added) novas, \(result.updated) atualizadas"))
             }
         } else if !visible.isEmpty {
@@ -79,7 +82,7 @@ struct EnvironmentSection: View {
             }
         }
         // Not under the text being edited: a variable added there would leave it out of date.
-        if !searching && !environment.variables.isEmpty && !(asText && draft.wrappedValue != nil) {
+        if !searching && !environment.isBlank && !(asText && draft.wrappedValue != nil) {
             Button(action: addVariable) {
                 Label(localized("Adicionar variável"), systemImage: "plus")
                     .font(.system(size: 11.5, weight: .medium))
@@ -160,7 +163,7 @@ struct EnvironmentSection: View {
                     let isNew = naming?.isNew == true
                     naming = nil
                     // Given up on before anything went in it: as if it had never been made.
-                    if isNew, let set = self.environment, set.name.isEmpty, set.variables.isEmpty, draft.wrappedValue == nil {
+                    if isNew, let set = self.environment, set.name.isEmpty, set.isBlank, draft.wrappedValue == nil {
                         _ = project.removeSet(environmentID)
                     }
                 }
@@ -218,9 +221,9 @@ struct EnvironmentSection: View {
             Clipboard.copy(environment.dotEnv, secret: true)
             show(localized("Copiado como .env"))
         }
-        .disabled(environment.variables.isEmpty)
+        .disabled(environment.isBlank)
         Button(localized("Salvar arquivo .env…"), action: exportFile)
-            .disabled(environment.variables.isEmpty)
+            .disabled(environment.isBlank)
         Divider()
         Button(localized("Renomear…")) { naming = SetNaming(id: environmentID) }
         Button(localized("Duplicar")) {
@@ -234,7 +237,7 @@ struct EnvironmentSection: View {
         Divider()
         Button(localized("Apagar…"), role: .destructive) {
             // An empty set takes nothing with it, and can be put back.
-            if environment.variables.isEmpty && draft.wrappedValue?.isChanged != true { delete() } else { confirmingDelete = true }
+            if environment.isBlank && draft.wrappedValue?.isChanged != true { delete() } else { confirmingDelete = true }
         }
     }
 
@@ -248,13 +251,13 @@ struct EnvironmentSection: View {
 
     /// Takes a variable out, with a way to put it back for a few seconds.
     private func remove(_ id: Variable.ID) {
-        guard let index = environment?.variables.firstIndex(where: { $0.id == id }),
-              let gone = environment?.variables[index] else { return }
-        update { $0.variables.remove(at: index) }
+        var removed: RemovedVariable?
+        update { removed = $0.removeVariable(id) }
+        guard let removed else { return }
         let projectID = project.id
         let environmentID = self.environmentID
         Toaster.shared.deleted(localized("Variável apagada")) {
-            vault.restoreVariable(gone, at: index, in: environmentID, of: projectID)
+            vault.restoreVariable(removed, in: environmentID, of: projectID)
         }
     }
 
@@ -285,7 +288,7 @@ struct EnvironmentSection: View {
             return
         }
         var result = (added: 0, updated: 0)
-        update { result = $0.merge(entries) }
+        update { result = $0.merge(entries, below: DotEnv.linesBelow(text)) }
         vault.foldedSets.remove(environmentID)
         let counts = localized("\(result.added) novas, \(result.updated) atualizadas")
         let invalid = DotEnv.invalidLines(text)
@@ -422,14 +425,15 @@ struct ViewModePicker: View {
     }
 }
 
-/// A set as its `.env` file reads: numbered lines, keys, values and the "=" between
-/// them in their own colors, as a code editor shows it. Secret values stay masked until asked. Any
+/// A set as its `.env` file reads: numbered lines, with keys, values and comments in colors of
+/// their own, as a code editor shows it. Secret values stay masked until asked. Any
 /// part of it can be selected and copied, the line under the pointer has buttons to copy its value
-/// or all of it, and every copy takes the real values. The pencil turns it into the file's text to edit, real values and
-/// all; saving makes the set what the text says. The text being typed is a draft kept
+/// or all of it, and every copy takes the real values. The pencil turns it into the file's text to
+/// edit, real values and all; saving makes the set what the text says. The text being typed is a draft kept
 /// outside this view, so it opens again as it was left.
 struct DotEnvView: View {
-    let variables: [Variable]
+    /// What to show: the set, or what a search finds in it.
+    let set: EnvironmentSet
     /// The whole set as a file, for copying and as the text to edit.
     let dotEnv: String
     /// The text being typed; nil while only reading.
@@ -448,17 +452,12 @@ struct DotEnvView: View {
     /// The width there is for the text.
     @State private var textWidth: CGFloat = 0
     @State private var problem: EnvironmentDraft.Problem?
-    @FocusState private var editorFocused: Bool
 
     private var editing: Bool { canEdit && (startsEditing || draft.wrappedValue != nil) }
 
     /// The draft's text. Writing to it does nothing once the draft is gone.
     private var text: Binding<String> {
         Binding(get: { draft.wrappedValue?.text ?? dotEnv }, set: { draft.wrappedValue?.text = $0 })
-    }
-
-    private var hasSecrets: Bool {
-        variables.contains { $0.isSecret && !$0.value.isEmpty }
     }
 
     var body: some View {
@@ -486,9 +485,10 @@ struct DotEnvView: View {
     }
 
     private var reader: some View {
-        let text = DotEnvText(variables, revealing: revealed)
-        let lines = text.variables.count
-        let pointed = pointedLine.flatMap { $0 < lines ? $0 : nil }
+        let text = DotEnvText(set, revealing: revealed)
+        let lines = text.lines.count
+        // A blank line has nothing to copy.
+        let pointed = pointedLine.flatMap { text.wholeLine($0) == nil ? nil : $0 }
         return HStack(alignment: .top, spacing: 0) {
             if lines == 0 {
                 Text(localized("# Vazio. Use o lápis para escrever as variáveis."))
@@ -530,7 +530,7 @@ struct DotEnvView: View {
         }
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 2) {
-                if hasSecrets {
+                if text.hasSecrets {
                     IconButton(symbol: revealed ? "eye.slash" : "eye", help: revealed ? localized("Ocultar os valores secretos") : localized("Mostrar os valores secretos")) {
                         withAnimation(.easeOut(duration: 0.15)) { revealed.toggle() }
                     }
@@ -549,7 +549,6 @@ struct DotEnvView: View {
                     IconButton(symbol: "pencil", help: localized("Editar como texto (mostra os valores secretos)")) {
                         draft.wrappedValue = EnvironmentDraft(base: dotEnv, text: dotEnv)
                         problem = nil
-                        editorFocused = true
                     }
                 }
             }
@@ -561,17 +560,11 @@ struct DotEnvView: View {
 
     private var editor: some View {
         VStack(alignment: .leading, spacing: 10) {
-            TextEditor(text: text)
-                .font(.system(size: 12.5, design: .monospaced))
-                .lineSpacing(2)
-                .scrollContentBackground(.hidden)
-                .autocorrectionDisabled()
-                .focused($editorFocused)
+            // Just opened, and not a draft from before: ready to type.
+            DotEnvEditor(text: text, isSecret: set.isSecret, takesFocus: draft.wrappedValue?.isChanged == false)
                 // About as tall as the lines, with room to add a few, up to a screenful.
                 .frame(height: min(max(CGFloat(text.wrappedValue.split(separator: "\n", omittingEmptySubsequences: false).count + 2) * 19, 120), 420))
                 .onChange(of: text.wrappedValue) { problem = nil }
-                // Just opened, and not a draft from before: ready to type.
-                .onAppear { if draft.wrappedValue?.isChanged == false { editorFocused = true } }
             HStack(spacing: 8) {
                 if let problem {
                     Label(message(for: problem), systemImage: "exclamationmark.triangle")
@@ -582,7 +575,7 @@ struct DotEnvView: View {
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.muted)
                 } else {
-                    Text(localized("Uma variável por linha, como CHAVE=valor. Linhas com # são ignoradas."))
+                    Text(localized("Uma variável por linha, como CHAVE=valor. O que vem depois de # é comentário e fica guardado."))
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.muted)
                 }
@@ -608,7 +601,7 @@ struct DotEnvView: View {
     /// Saves the text unless something would be lost by it, which is pointed out instead.
     private func commit() {
         guard let current = draft.wrappedValue else { return }
-        problem = current.problem(in: EnvironmentSet(name: "", variables: variables))
+        problem = current.problem(in: set)
         guard problem == nil else { return }
         if current.isChanged { save(current) }
         close()

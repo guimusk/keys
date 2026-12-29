@@ -345,7 +345,8 @@
 "Ocultar os valores secretos" = "Hide secret values";
 "# Vazio. Use o lápis para escrever as variáveis." = "# Empty. Use the pencil to write the variables.";
 "Editar como texto (mostra os valores secretos)" = "Edit as text (shows secret values)";
-"Uma variável por linha, como CHAVE=valor. Linhas com # são ignoradas." = "One variable per line, as KEY=value. Lines starting with # are ignored.";
+"Uma variável por linha, como CHAVE=valor. O que vem depois de # é comentário e fica guardado." = "One variable per line, as KEY=value. What comes after # is a comment, and is kept.";
+"Comentários atualizados" = "Comments updated";
 "A linha %lld não é CHAVE=valor ou tem uma aspa sem par." = "Line %lld isn't KEY=value or has an unmatched quote.";
 "As linhas %@ não são CHAVE=valor ou têm uma aspa sem par." = "Lines %@ aren't KEY=value or have an unmatched quote.";
 "%lld novas, %lld atualizadas, %lld removidas" = "%lld new, %lld updated, %lld removed";

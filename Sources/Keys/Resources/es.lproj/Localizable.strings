@@ -345,7 +345,8 @@
 "Ocultar os valores secretos" = "Ocultar los valores secretos";
 "# Vazio. Use o lápis para escrever as variáveis." = "# Vacío. Usa el lápiz para escribir las variables.";
 "Editar como texto (mostra os valores secretos)" = "Editar como texto (muestra los valores secretos)";
-"Uma variável por linha, como CHAVE=valor. Linhas com # são ignoradas." = "Una variable por línea, como CLAVE=valor. Las líneas con # se ignoran.";
+"Uma variável por linha, como CHAVE=valor. O que vem depois de # é comentário e fica guardado." = "Una variable por línea, como CLAVE=valor. Lo que va después de # es un comentario y se guarda.";
+"Comentários atualizados" = "Comentarios actualizados";
 "A linha %lld não é CHAVE=valor ou tem uma aspa sem par." = "La línea %lld no es CLAVE=valor o tiene una comilla sin cerrar.";
 "As linhas %@ não são CHAVE=valor ou têm uma aspa sem par." = "Las líneas %@ no son CLAVE=valor o tienen una comilla sin cerrar.";
 "%lld novas, %lld atualizadas, %lld removidas" = "%lld nuevas, %lld actualizadas, %lld eliminadas";

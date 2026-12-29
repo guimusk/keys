@@ -82,3 +82,54 @@ func setsAfterSaving(_ project: Project) -> Bool {
     let contents = VaultContents(projects: [project])
     return (try? Vault.decode(Vault.encode(contents))) == contents
 }
+
+// MARK: Comments
+
+/// The set of a project, as text, after merging two copies of it, the first changed last.
+func commentsAfterMerging(newer: String, older: String) -> String {
+    var set = EnvironmentSet(name: "production")
+    set.replaceVariables(with: DotEnv.parse(older), below: DotEnv.linesBelow(older))
+    let before = Project(name: "Shop", environments: [set], updatedAt: Date(timeIntervalSinceReferenceDate: 0))
+    var after = before
+    after.updatedAt = Date(timeIntervalSinceReferenceDate: 100)
+    after.environments[0].replaceVariables(with: DotEnv.parse(newer), below: DotEnv.linesBelow(newer))
+    return VaultContents(projects: [before]).merging(VaultContents(projects: [after])).contents.projects[0].environments[0].dotEnv
+}
+
+/// Of `count` made-up texts, those that lose or change something the second time they are saved,
+/// or whose comments aren't all there after the first. The same texts every time.
+func textsThatChangeWhenSavedAgain(_ count: Int) -> [String] {
+    var state: UInt64 = 7
+    func next(_ bound: Int) -> Int {
+        state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+        return Int(state >> 33) % bound
+    }
+    let keys = ["A", "B_TOKEN", "C.D", "export E", "F-1"]
+    let values = ["", "1", "'a # b'", "\"x\\ny\"", "it's", "`q`", "a b", "#x", "\"open", "'a' b", "é🚀", "\"two\nlines\"", "$X \"y\" 'z'"]
+    let comments = ["# note", "#", "## B_TOKEN=old", "# it's \"x", "  # in", "# a = b # c", "#é🚀"]
+    var wrong: [String] = []
+    for _ in 0..<count {
+        var written: [String] = []
+        let text = (0..<(1 + next(8))).map { _ -> String in
+            switch next(5) {
+            case 0: return ["", "  ", "\t"][next(3)]
+            case 1, 2:
+                let comment = comments[next(comments.count)]
+                written.append(comment.trimmingCharacters(in: .whitespaces))
+                return comment
+            default:
+                let line = "\(keys[next(keys.count)])=\(values[next(values.count)])"
+                return next(3) == 0 ? line + " " + comments[next(comments.count)] : line
+            }
+        }.joined(separator: next(4) == 0 ? "\r\n" : "\n")
+        var set = EnvironmentSet(name: "")
+        set.replaceVariables(with: DotEnv.parse(text), below: DotEnv.linesBelow(text))
+        var again = set
+        again.replaceVariables(with: DotEnv.parse(set.dotEnv), below: DotEnv.linesBelow(set.dotEnv))
+        let kept = set.variables.flatMap(\.above) + set.below
+        // A quote left open can take the lines after it into its value.
+        let allThere = text.contains("\"") || text.contains("'") || written.sorted() == kept.filter { !$0.isEmpty }.sorted()
+        if again != set || !allThere || !DotEnv.invalidLines(set.dotEnv).isEmpty { wrong.append(text) }
+    }
+    return wrong
+}
