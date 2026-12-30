@@ -1,17 +1,19 @@
 import { buildApp } from "./app.js";
 import { readConfig } from "./config.js";
 import { migrate, postgresDb } from "./db.js";
+import { smtpMailer } from "./mail.js";
 
 const config = readConfig();
 const db = postgresDb(config.databaseURL);
 await migrate(db);
-const app = await buildApp({ db, config, now: () => new Date(), logger: true });
+const app = await buildApp({ db, config, now: () => new Date(), mailer: smtpMailer(config.mail), logger: true });
 
 // What expired goes, every ten minutes.
 const sweep = setInterval(() => {
   void (async () => {
     const now = new Date();
     await db.query("DELETE FROM signups WHERE expires_at < $1", [now]);
+    await db.query("DELETE FROM mail_counts WHERE began < $1", [new Date(now.getTime() - 86_400_000)]);
     await db.query("DELETE FROM sessions WHERE expires_at < $1", [now]);
     await db.query("DELETE FROM pairing_channels WHERE expires_at < $1", [now]);
   })().catch((error: Error) => app.log.error({ err: { message: error.message } }, "sweep failed"));

@@ -48,7 +48,7 @@ describe("without a session", () => {
     }
     expect(open.sort()).toEqual([
       "DELETE /v1/pairing/:id", "GET /health", "GET /v1/pairing/:id/:slot", "POST /v1/authenticator", "POST /v1/deliveries/collect", "POST /v1/login/finish",
-      "POST /v1/login/start", "POST /v1/receipts", "POST /v1/signup/finish", "POST /v1/signup/start", "PUT /v1/pairing/:id/:slot",
+      "POST /v1/login/start", "POST /v1/receipts", "POST /v1/signup/confirm", "POST /v1/signup/finish", "POST /v1/signup/start", "PUT /v1/pairing/:id/:slot",
     ]);
     // The rest were really there.
     expect(all).toEqual(expect.arrayContaining(["GET /v1/vault", "GET /v1/vault/:version", "POST /v1/vault", "POST /v1/devices", "POST /v1/devices/:id/remove", "POST /v1/rotation", "PUT /v1/envelopes"]));

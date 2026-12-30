@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { normalizedEmail } from "../src/crypto.js";
-import { advance, b64, codeFor, confirmation, deviceList, envelopes, type Harness, harness, logIn, signUp, TestDevice, TestKit, upper } from "./helpers.js";
+import { advance, b64, codeFor, confirmation, confirmedStart, deviceList, envelopes, finishing, type Harness, harness, logIn, signUp, TestDevice, TestKit, upper } from "./helpers.js";
 
 let h: Harness;
 beforeEach(async () => { h = await harness(); });
@@ -25,19 +25,19 @@ describe("signing up", () => {
     for (const [typed, kept] of same) expect(normalizedEmail(typed)).toBe(kept);
 
     expect((await post("/v1/signup/start", { email: "  Pessoa@Example.COM\n" })).statusCode).toBe(200);
-    expect((await post("/v1/signup/start", { email: "a b@c.d" })).statusCode).toBe(200);
     expect((await post("/v1/signup/start", { email: "no-at-sign" })).statusCode).toBe(400);
     expect((await post("/v1/signup/start", { email: "a@b\u0007.c" })).statusCode).toBe(400);
     const emails = (await h.db.query<{ email: string }>("SELECT email FROM signups ORDER BY email")).map((row) => row.email);
-    expect(emails).toEqual(["a b@c.d", "pessoa@example.com"]);
+    expect(emails).toEqual(["pessoa@example.com"]);
   });
 
+  // An address each: one mailbox gets five messages an hour.
+  let people = 0;
   async function finish(change: (payload: Record<string, unknown>, start: { accountID: string; serverSalt: string; totp: { uri: string } }, device: TestDevice) => void) {
-    const start = (await post("/v1/signup/start", { email: "a@b.co" })).json();
-    expect(start.format).toBe(2);
+    const email = `pessoa${people++}@b.co`, start = await confirmedStart(h, email);
     const device = new TestDevice();
     const payload: Record<string, unknown> = {
-      accountID: upper(start.accountID), email: "a@b.co", loginSecret: b64(32), totpCode: codeFor(start.totp.uri, h.clock.now),
+      accountID: upper(start.accountID), email, loginSecret: b64(32), totpCode: codeFor(start.totp.uri, h.clock.now),
       device: device.proof(start.accountID, h.clock.now), envelopes: envelopes(start.accountID, start.serverSalt), deviceList: deviceList(start.accountID, device).list,
     };
     change(payload, start, device);
@@ -81,9 +81,11 @@ describe("signing up", () => {
   });
 
   it("refuses an email already taken", async () => {
-    await signUp(h, "a@b.co");
-    advance(h, 30);
-    expect((await finish(() => {})).json().error).toBe("emailTaken");
+    // Two sign-ups under way, both by who reads the mail: one account.
+    const [one, other] = [await confirmedStart(h, "a@b.co"), await confirmedStart(h, "a@b.co")];
+    const send = (started: typeof one) => post("/v1/signup/finish", finishing(h, "a@b.co", started, new TestDevice()).payload);
+    expect((await send(one)).statusCode).toBe(200);
+    expect((await send(other)).json()).toEqual({ error: "emailTaken" });
   });
 
   it("refuses malformed input without saying more", async () => {
@@ -225,6 +227,11 @@ describe("attempts from one address", () => {
     expect((await from("1.1.1.1, 10.0.0.1")).statusCode).toBe(200);
     expect((await from("2.2.2.2, 10.0.0.1")).statusCode).toBe(200);
     expect((await from("3.3.3.3, 10.0.0.1")).statusCode).toBe(429);
+    // The addresses an IPv6 line has to itself are one.
+    expect((await from("2001:db8:0:1::1")).statusCode).toBe(200);
+    expect((await from("2001:db8:0:2::1")).statusCode).toBe(200);
+    expect((await from("2001:db8:0:ff::1")).statusCode).toBe(429);
+    expect((await from("2001:db8:0:100::1")).statusCode).toBe(200);
     await strict.close();
   });
 });

@@ -1,6 +1,6 @@
 # Keys Cloud API. In Coolify: Build Pack "Dockerfile", base directory cloud, Dockerfile location
 # api/Dockerfile, port 3480. (The API is built with cloud/core beside it.)
-# Secrets (DATABASE_URL, SECRETS_KEY) are pasted in Coolify, never here.
+# Secrets (DATABASE_URL, SECRETS_KEY, SMTP_URL) are pasted in Coolify, never here.
 FROM node:24-alpine AS packages
 WORKDIR /app
 RUN npm install -g pnpm@12.21.0
