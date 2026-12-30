@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { base64Length } from "keys-cloud-core";
 
 export const sha256 = (data: Uint8Array | string): Buffer => createHash("sha256").update(data).digest();
@@ -16,6 +16,9 @@ export function newToken(): { token: string; hash: Buffer } {
   const token = randomBytes(32).toString("base64url");
   return { token, hash: sha256(token) };
 }
+
+/** Eight digits, for a code sent by email: not to be taken for the authenticator's six. */
+export const newCode = (): string => String(randomInt(100_000_000)).padStart(8, "0");
 
 export function sameBytes(a: Buffer, b: Buffer): boolean {
   return a.length === b.length && timingSafeEqual(a, b);

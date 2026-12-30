@@ -6,6 +6,7 @@ import { random, sha256 } from "../src/crypto.js";
 import type { Db } from "../src/db.js";
 import { migrate, postgresDb } from "../src/db.js";
 import { type ChainHead, type RecoveryKit, type Rotation, deliverySignedBytes, deviceListHash, deviceListSignedBytes, receiptSignedBytes, vaultLinkHash, vaultLinkSignedBytes } from "../src/formats.js";
+import type { Message } from "../src/mail.js";
 import { authenticatorStatement, kitRotationStatement, loginStatement, Purpose } from "../src/signatures.js";
 import { totpCode, totpURI } from "../src/totp.js";
 
@@ -48,19 +49,26 @@ export interface Harness {
   app: FastifyInstance;
   db: Db;
   clock: { now: Date };
+  /** What was sent, the last one last; and what stops it, or holds it back, while there is something. */
+  mail: { sent: (Message & { to: string })[]; failure: Error | null; held: Promise<void> | null };
+  /** What was logged, a line each. */
+  log: string[];
   close(): Promise<void>;
 }
 
-export async function harness(options: { webOrigin?: string; authPerMinute?: number; quotaBytes?: number } = {}): Promise<Harness> {
+export async function harness(options: { webOrigin?: string; authPerMinute?: number; quotaBytes?: number; signupsPerHour?: number; mailsPerDay?: number; secretsKey?: string } = {}): Promise<Harness> {
   const db = process.env.TEST_DATABASE_URL ? await freshPostgres(process.env.TEST_DATABASE_URL) : pgliteDb(new PGlite());
   await migrate(db);
   const clock = { now: new Date("2026-12-02T12:00:00Z") };
+  const mail: Harness["mail"] = { sent: [], failure: null, held: null }, log: string[] = [];
   const app = await buildApp({
-    db,
-    config: { port: 0, databaseURL: "pglite", secretsKey, webOrigin: options.webOrigin ?? null, sessionDays: 30, authPerMinute: options.authPerMinute ?? 1000, trustProxyHops: 1, loginHashCost: 10, quotaBytes: options.quotaBytes ?? 256 * 1024 * 1024 },
+    db, logger: { write: (line) => { log.push(line); } },
+    mailer: { async send(to, message) { if (mail.failure) throw mail.failure; mail.sent.push({ to, ...message }); await mail.held; } },
+    config: { port: 0, databaseURL: "pglite", secretsKey: options.secretsKey ?? secretsKey, webOrigin: options.webOrigin ?? null, sessionDays: 30, authPerMinute: options.authPerMinute ?? 1000, trustProxyHops: 1, loginHashCost: 10, quotaBytes: options.quotaBytes ?? 256 * 1024 * 1024,
+      signupsPerHour: options.signupsPerHour ?? 1000, mailsPerDay: options.mailsPerDay ?? 1000, mail: { host: "localhost", port: 0, tls: "none", user: null, password: "", from: "conta@example.com" } },
     now: () => clock.now,
   });
-  return { app, db, clock, close: async () => { await app.close(); await db.close(); } };
+  return { app, db, clock, mail, log, close: async () => { await app.close(); await db.close(); } };
 }
 
 export const b64 = (length: number, fill = 7): string => Buffer.alloc(length, fill).toString("base64");
@@ -218,20 +226,34 @@ export interface Account {
   auth: { authorization: string };
 }
 
+/** The code in the last message sent. */
+export const lastCode = (h: Harness): string => /^\d{8}$/m.exec(h.mail.sent.at(-1)?.text ?? "")?.[0] ?? "";
+
+/** Starts a sign-up and gives back the code sent to `email`: what a device goes on with. */
+export async function confirmedStart(h: Harness, email: string): Promise<{ accountID: string; serverSalt: string; iterations: number; totp: { uri: string } }> {
+  const start = await h.app.inject({ method: "POST", url: "/v1/signup/start", payload: { email } });
+  const { accountID } = start.json();
+  const confirmed = await h.app.inject({ method: "POST", url: "/v1/signup/confirm", payload: { accountID: upper(accountID), code: lastCode(h) } });
+  if (confirmed.statusCode !== 200) throw new Error(`not confirmed: ${start.body} ${confirmed.body}`);
+  return { accountID, ...confirmed.json() };
+}
+
+/** What finishes the sign-up `started`, on `device`. */
+export function finishing(h: Harness, email: string, { accountID, serverSalt, totp }: Awaited<ReturnType<typeof confirmedStart>>, device: TestDevice, kit = new TestKit()) {
+  const first = deviceList(accountID, device, 1, zeros, 1, { kit: kit.record });
+  const payload = { accountID: upper(accountID), email, loginSecret: b64(32, 5), totpCode: codeFor(totp.uri, h.clock.now), device: device.proof(accountID, h.clock.now), envelopes: envelopes(accountID, serverSalt), deviceList: first.list };
+  return { payload, hash: first.hash };
+}
+
 /** Signs up an account through the API, as a Mac would. */
 export async function signUp(h: Harness, email = "pessoa@example.com", device = new TestDevice()): Promise<Account> {
-  const start = await h.app.inject({ method: "POST", url: "/v1/signup/start", payload: { email } });
-  const { accountID, serverSalt, totp } = start.json();
-  const loginSecret = b64(32, 5);
+  const started = await confirmedStart(h, email), { accountID, serverSalt, totp } = started;
   const kit = new TestKit();
-  const first = deviceList(accountID, device, 1, zeros, 1, { kit: kit.record });
-  const finish = await h.app.inject({
-    method: "POST", url: "/v1/signup/finish",
-    payload: { accountID: upper(accountID), email, loginSecret, totpCode: codeFor(totp.uri, h.clock.now), device: device.proof(accountID, h.clock.now), envelopes: envelopes(accountID, serverSalt), deviceList: first.list },
-  });
+  const { payload, hash } = finishing(h, email, started, device, kit);
+  const finish = await h.app.inject({ method: "POST", url: "/v1/signup/finish", payload });
   if (finish.statusCode !== 200) throw new Error(`sign-up failed: ${finish.body}`);
   const { token, id } = finish.json();
-  return { accountID, email, serverSalt, totpURI: totp.uri, loginSecret, device, deviceID: device.id, kit, list: { version: 1, hash: first.hash, epoch: 1 }, token, sessionID: id, auth: { authorization: `Bearer ${token}` } };
+  return { accountID, email, serverSalt, totpURI: totp.uri, loginSecret: payload.loginSecret, device, deviceID: device.id, kit, list: { version: 1, hash, epoch: 1 }, token, sessionID: id, auth: { authorization: `Bearer ${token}` } };
 }
 
 /** Signs `device` in to `account` (a fresh authenticator step first): the response. */

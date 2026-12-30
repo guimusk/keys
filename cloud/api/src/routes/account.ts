@@ -1,10 +1,11 @@
 import { createECDH } from "node:crypto";
-import type { FastifyInstance } from "fastify";
+import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import { z } from "zod";
 import { type Context, holdAccount, type Session, parse, Refusal, requireSession } from "../app.js";
 import { bytes, type Db } from "../db.js";
-import { canonicalBase64, hashLoginSecret, hmac, newID, newToken, random, sameBytes, sha256, uuidFrom } from "../crypto.js";
+import { canonicalBase64, hashLoginSecret, hmac, newCode, newID, newToken, random, sameBytes, sha256, uuidFrom } from "../crypto.js";
 import { deviceListHash, deviceListSchema, deviceListSignedBytes, email, type Envelope, envelopeMethod, envelopesSchema, formatNumber, type KitProof, type LoginProof, loginProofSchema, loginSecret, uuidString } from "../formats.js";
+import { codeMessage, deliverable, languages, mailbox, takenMessage } from "../mail.js";
 import { loginStatement, Purpose, verifySigned } from "../signatures.js";
 import { totpURI, verifyTOTP } from "../totp.js";
 import { kitOf } from "./chains.js";
@@ -14,6 +15,12 @@ export const iterations = 650_000;
 /** Authenticator codes tried after a right login secret, and login secrets with the kit's word, per window, before the account waits. */
 const maximumTries = 10;
 const tryWindowMinutes = 15;
+/** How long the code sent to an address is good for, and what comes after it. */
+const codeMinutes = 15, signupMinutes = 30;
+/** Wrong codes taken for one sign-up. */
+const maximumCodes = 5;
+/** Messages sent to one mailbox, whoever asks, and in a day to a domain that isn't a provider's. */
+const mailsPerMailbox = [{ hours: 1, maximum: 5 }, { hours: 24, maximum: 15 }], mailsPerDomain = 50;
 /** Stands in for the kit of an email without an account, so checking takes the same work. */
 const nobodysKey = createECDH("prime256v1").generateKeys();
 const nobody = "00000000-0000-0000-0000-000000000000";
@@ -27,28 +34,72 @@ const confirmation = z.object({ loginSecret, totpCode: z.string() });
 export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise<void> {
   const authLimit = { config: { rateLimit: { max: ctx.config.authPerMinute, timeWindow: "1 minute" } } };
   const fakeKey = sha256(`keys-cloud/unknown-email/1|${ctx.config.secretsKey}`);
+  const codeKey = sha256(`keys-cloud/email-code/1|${ctx.config.secretsKey}`);
+  const mailKey = sha256(`keys-cloud/mail-count/1|${ctx.config.secretsKey}`);
 
-  /** Starts an account: its id, salt and rounds (what the device derives with, along with the password and the secret key) and an authenticator seed. */
-  app.post("/signup/start", authLimit, async (request) => {
-    const body = parse(z.object({ email }), request.body);
-    const accountID = newID();
-    const serverSalt = random(32);
-    const seed = random(20);
-    await ctx.db.query("INSERT INTO signups (account_id, email, server_salt, totp_secret, expires_at) VALUES ($1, $2, $3, $4, $5)", [
-      accountID, body.email, serverSalt, ctx.totpBox.seal(seed, accountID), new Date(ctx.now().getTime() + 30 * 60_000),
-    ]);
-    return { format: formatNumber, accountID, serverSalt: serverSalt.toString("base64"), iterations, totp: { uri: totpURI(seed, body.email) } };
+  const codeHash = (accountID: string, code: string): Buffer => hmac(codeKey, `${accountID}|${code}`);
+
+  /**
+   * Starts an account: sends a code to the address, which only who reads its mail can give back.
+   * One that already has an account gets a message that says so instead, and whoever asked gets the
+   * same answer, after the same work: only the address's owner is told.
+   */
+  app.post("/signup/start", { config: { rateLimit: { max: ctx.config.signupsPerHour, timeWindow: "1 hour" } } }, async (request) => {
+    const body = parse(z.object({ email, language: z.enum(languages).catch("en") }), request.body);
+    const to = deliverable(body.email);
+    if (!to) throw new Refusal(400, "badEmail");
+    const accountID = newID(), code = newCode();
+    const taken = await ctx.db.transaction(async (db) => {
+      await reserveMail(db, ctx, mailKey, to, request.log);
+      await db.query("INSERT INTO signups (account_id, email, server_salt, totp_secret, code_hash, expires_at) VALUES ($1, $2, $3, $4, $5, $6)", [
+        accountID, body.email, random(32), ctx.totpBox.seal(random(20), accountID), codeHash(accountID, code), new Date(ctx.now().getTime() + codeMinutes * 60_000),
+      ]);
+      return (await db.query("SELECT 1 FROM accounts WHERE email = $1", [body.email])).length > 0;
+    });
+    try {
+      await ctx.mailer.send(to, taken ? takenMessage(body.language) : codeMessage(code, body.language));
+    } catch (error) {
+      // Never its message: a mail server's names the address.
+      const { code: reason, responseCode } = error as { code?: unknown; responseCode?: unknown };
+      request.log.error({ mail: { reason, responseCode } }, "mail not sent");
+      throw new Refusal(503, "mailNotSent");
+    }
+    return { format: formatNumber, accountID };
   });
 
   /**
-   * Finishes it once the device has derived the login secret, sealed the vault key in a password
+   * The code from the message, for the account's salt and rounds (what the device derives with,
+   * along with the password and the secret key) and an authenticator seed. Each wrong one is
+   * counted as it is checked, so many at once get no more than one after another. The right one
+   * can be sent again, for an answer that was lost.
+   */
+  app.post("/signup/confirm", authLimit, async (request) => {
+    const body = parse(z.object({ accountID: uuid, code: z.string().regex(/^\d{8}$/) }), request.body);
+    const now = ctx.now();
+    const [signup] = await ctx.db.query<{ email: string; server_salt: unknown; totp_secret: unknown; given: boolean }>(
+      `UPDATE signups SET
+         tries = tries + CASE WHEN code_hash = $2 THEN 0 ELSE 1 END,
+         expires_at = CASE WHEN code_hash = $2 AND NOT confirmed THEN $3 ELSE expires_at END,
+         confirmed = confirmed OR code_hash = $2
+       WHERE account_id = $1 AND expires_at > $4 AND tries < $5
+       RETURNING email, server_salt, totp_secret, code_hash = $2 AS given`,
+      [body.accountID, codeHash(body.accountID, body.code), new Date(now.getTime() + signupMinutes * 60_000), now, maximumCodes],
+    );
+    if (!signup) throw new Refusal(404, "signupExpired");
+    if (!signup.given) throw new Refusal(400, "wrongCode");
+    const seed = ctx.totpBox.open(bytes(signup.totp_secret), body.accountID);
+    return { serverSalt: bytes(signup.server_salt).toString("base64"), iterations, totp: { uri: totpURI(seed, signup.email) } };
+  });
+
+  /**
+   * Finishes it once the address is confirmed and the device has derived the login secret, sealed the vault key in a password
    * and a recovery envelope, written and signed the first device list, proved it holds its signing
    * key, and the authenticator gave a code.
    */
   app.post("/signup/finish", authLimit, async (request) => {
     const body = parse(z.object({ accountID: uuid, email, loginSecret, totpCode: z.string(), device: loginProofSchema, envelopes: envelopesSchema, deviceList: deviceListSchema }), request.body);
     const [signup] = await ctx.db.query<{ server_salt: unknown; totp_secret: unknown }>(
-      "SELECT server_salt, totp_secret FROM signups WHERE account_id = $1 AND email = $2 AND expires_at > $3",
+      "SELECT server_salt, totp_secret FROM signups WHERE account_id = $1 AND email = $2 AND confirmed AND expires_at > $3",
       [body.accountID, body.email, ctx.now()],
     );
     if (!signup) throw new Refusal(404, "signupExpired");
@@ -238,6 +289,36 @@ async function readLogin(ctx: Context, accountID: string | null, secret: string,
   const [account] = await ctx.db.query<{ login_salt: unknown; login_hash: unknown; totp_secret: unknown }>("SELECT login_salt, login_hash, totp_secret FROM accounts WHERE id = $1", [accountID ?? nobody]);
   const hash = await hashLoginSecret(canonicalBase64(secret)!, account ? bytes(account.login_salt) : sha256(`unknown|${email}`).subarray(0, 16), ctx.config.loginHashCost);
   return account && accountID ? { accountID, hash, seed: bytes(account.totp_secret), right: sameBytes(hash, bytes(account.login_hash)) } : null;
+}
+
+/**
+ * Counts a message about to go to `to`, or refuses once too many went to its mailbox, its domain
+ * or everyone (inside a transaction, so one refused counts nowhere). They count before they are sent,
+ * so many asked for at once are no more than one after another.
+ */
+async function reserveMail(db: Db, ctx: Context, key: Buffer, to: string, log: FastifyBaseLogger): Promise<void> {
+  const reserve = async (name: string, hours: number, maximum: number): Promise<boolean> => {
+    const now = ctx.now();
+    const reserved = await db.query(
+      `INSERT INTO mail_counts (key, began, sent) VALUES ($1, $2, 1)
+       ON CONFLICT (key) DO UPDATE SET
+         sent = CASE WHEN mail_counts.began <= $3 THEN 1 ELSE mail_counts.sent + 1 END,
+         began = CASE WHEN mail_counts.began <= $3 THEN $2 ELSE mail_counts.began END
+       WHERE mail_counts.began <= $3 OR mail_counts.sent < $4 RETURNING sent`,
+      [hmac(key, name), now, new Date(now.getTime() - hours * 3_600_000), maximum],
+    );
+    return reserved.length > 0;
+  };
+  // Everyone's first, always: two at once wait for each other in the same order.
+  if (!(await reserve("everyone", 24, ctx.config.mailsPerDay))) {
+    log.error("no more mail today: MAILS_PER_DAY");
+    throw new Refusal(503, "mailNotSent");
+  }
+  const { name, domain } = mailbox(to);
+  if (domain && !(await reserve(`domain|${domain}`, 24, mailsPerDomain))) throw new Refusal(429, "tooManyCodes");
+  for (const { hours, maximum } of mailsPerMailbox) {
+    if (!(await reserve(`${hours}|${name}`, hours, maximum))) throw new Refusal(429, "tooManyCodes");
+  }
 }
 
 /** Reserves one of the tries an account has per window, before what was tried is checked: a burst of requests at once gets no more than one after another. */

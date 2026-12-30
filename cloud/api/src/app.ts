@@ -4,6 +4,7 @@ import type { Config } from "./config.js";
 import { bytes, type Db } from "./db.js";
 import { SecretBox, sha256 } from "./crypto.js";
 import { MiB } from "./formats.js";
+import type { Mailer } from "./mail.js";
 import { accountRoutes } from "./routes/account.js";
 import { authenticatorRoutes } from "./routes/authenticator.js";
 import { chainRoutes } from "./routes/chains.js";
@@ -16,6 +17,7 @@ export interface Context {
   db: Db;
   config: Config;
   now: () => Date;
+  mailer: Mailer;
   totpBox: SecretBox;
 }
 
@@ -67,19 +69,20 @@ export async function holdAccount(db: Db, session: Session): Promise<void> {
  * and that each version follows the one before. Every response says not to cache it; nothing is
  * logged beyond method, path and status.
  */
-export async function buildApp(context: Omit<Context, "totpBox"> & { logger?: boolean }): Promise<FastifyInstance> {
+export async function buildApp(context: Omit<Context, "totpBox"> & { logger?: boolean | { write(line: string): void } }): Promise<FastifyInstance> {
   const ctx: Context = { ...context, totpBox: new SecretBox(context.config.secretsKey, "totp") };
   const app = Fastify({
     // Method, path and status only: no addresses, headers or bodies.
     logger: context.logger
-      ? { serializers: { req: (request: { method: string; url: string }) => ({ method: request.method, url: request.url.split("?")[0] }), res: (reply: { statusCode: number }) => ({ statusCode: reply.statusCode }) } }
+      ? { ...(typeof context.logger === "object" && { stream: context.logger }), serializers: { req: (request: { method: string; url: string }) => ({ method: request.method, url: request.url.split("?")[0] }), res: (reply: { statusCode: number }) => ({ statusCode: reply.statusCode }) } }
       : false,
     // The first N hops back (Traefik), never an address a client wrote further down the header.
     trustProxy: (_address: string, hop: number) => hop < ctx.config.trustProxyHops,
     bodyLimit: MiB,
   });
 
-  await app.register(rateLimit, { max: 300, timeWindow: "1 minute" });
+  // An IPv6 line has many addresses: homes get up to a /56, which counts as one.
+  await app.register(rateLimit, { max: 300, timeWindow: "1 minute", ipv6Subnet: 56 });
 
   app.decorateRequest("session", null);
 

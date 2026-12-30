@@ -33,7 +33,18 @@ export const migrations: string[][] = [
       email text NOT NULL,
       server_salt bytea NOT NULL,
       totp_secret bytea NOT NULL,
+      -- The code sent to the address (keyed: eight digits could be guessed from a plain hash), how
+      -- many were tried, and whether it was given.
+      code_hash bytea NOT NULL,
+      tries integer NOT NULL DEFAULT 0,
+      confirmed boolean NOT NULL DEFAULT false,
       expires_at timestamptz NOT NULL
+    )`,
+    // Messages sent since each window began: to a mailbox (keyed, so it isn't a list of addresses), and to everyone.
+    `CREATE TABLE mail_counts (
+      key bytea PRIMARY KEY,
+      began timestamptz NOT NULL,
+      sent integer NOT NULL
     )`,
     `CREATE TABLE devices (
       account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,

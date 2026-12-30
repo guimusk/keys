@@ -1,3 +1,5 @@
+import { type MailConfig, readMail } from "./mail.js";
+
 /** What the API reads from its environment. Secrets are pasted in Coolify, never committed. */
 export interface Config {
   port: number;
@@ -12,6 +14,11 @@ export interface Config {
   sessionDays: number;
   /** Sign-up and sign-in attempts allowed per address per minute. */
   authPerMinute: number;
+  /** Sign-ups started per address (of whoever asks) per hour: each sends a message to an address nobody has checked. */
+  signupsPerHour: number;
+  /** Messages sent in a day, to everyone: someone with many addresses can't use the API to flood others' mailboxes. */
+  mailsPerDay: number;
+  mail: MailConfig;
   /**
    * Proxies in front of the API whose X-Forwarded-For is trusted (Traefik in Coolify: 1). The rate
    * limits key on the address this leaves, so it must not count a hop a client controls.
@@ -49,6 +56,9 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
     webOrigin,
     sessionDays: Math.min(Math.max(wholeNumber(env, "SESSION_DAYS", 30), 1), 90),
     authPerMinute: Math.max(wholeNumber(env, "AUTH_PER_MINUTE", 10), 1),
+    signupsPerHour: Math.max(wholeNumber(env, "SIGNUPS_PER_HOUR", 10), 1),
+    mailsPerDay: Math.max(wholeNumber(env, "MAILS_PER_DAY", 500), 1),
+    mail: readMail(env),
     trustProxyHops: Math.max(wholeNumber(env, "TRUST_PROXY_HOPS", 1), 0),
     quotaBytes: Math.max(wholeNumber(env, "QUOTA_MIB", 256), 1) * 1024 * 1024,
     loginHashCost: 16,
