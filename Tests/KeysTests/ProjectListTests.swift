@@ -4,7 +4,7 @@ import Testing
 @Suite("Project list search")
 struct ProjectListTests {
     @Test func anEmptySearchKeepsEverything() {
-        #expect(projectListMatches("").count == 2 + 6 + 3)
+        #expect(projectListMatches("").count == 2 + 8 + 3)
     }
 
     @Test func searchesNamesUsernamesAndAddresses() {

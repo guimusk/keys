@@ -91,7 +91,65 @@ addEventListener('click', (e) => {
 	}, { once:true });
 }, true);
 
+/* ---------- Um .env, lido e escrito como no app (DotEnv.swift) ---------- */
+// A set: its variables, each with the comments and blank lines above it, and the lines below the last one.
+function looksSecret(k) { return ['SECRET','TOKEN','PASSWORD','PASSWD','PASS','KEY','PRIVATE','CREDENTIAL','AUTH','DSN','DATABASE_URL'].some((w) => k.toUpperCase().includes(w)); }
+function readEnv(text) {
+	const vars = []; let above = [];
+	for (const raw of text.split(/\r?\n/)) {
+		const line = raw.trim();
+		if (!line || line.startsWith('#')) { above.push(line); continue; }
+		const m = line.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=(.*)$/); if (!m) continue;
+		const quoted = m[2].trim().match(/^(['"`])(.*?)\1\s*;?\s*(#.*)?$/), at = m[2].search(/\s#/);
+		const v = quoted ? quoted[2] : (at < 0 ? m[2] : m[2].slice(0, at)).trim(), c = quoted ? quoted[3] || '' : at < 0 ? '' : m[2].slice(at + 1);
+		vars.push({ k:m[1], v, c:c.replace(/^#+/, '').trim(), s:looksSecret(m[1]), above }); above = [];
+	}
+	while (above.length && !above[above.length - 1]) above.pop();
+	return { vars, below:above };
+}
+const quote = (v) => /^[\w\-./:@,+=%]*$/.test(v) ? v : v.includes("'") ? `"${v.replace(/[\\"]/g, '\\$&')}"` : `'${v}'`;
+const varLine = (x) => `${x.k}=${quote(x.v)}`;
+function envText(set, bare) {
+	const lines = bare ? set.vars.map(varLine) : [...set.vars.flatMap((x) => [...x.above, varLine(x) + (x.c ? ` # ${x.c}` : '')]), ...set.below];
+	return lines.length ? lines.join('\n') + '\n' : '';
+}
+// The comments right above a variable are its own; a blank line keeps the title of a part apart.
+const ownNotes = (x) => x.above.slice(x.above.lastIndexOf('') + 1);
+// The value of a secret in a comment, as in "# OLD_TOKEN=…": what comes before it, and it.
+function splitNote(text) {
+	for (const m of text.matchAll(/([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*/g)) { const end = m.index + m[0].length; if (end < text.length && looksSecret(m[1])) return [text.slice(0, end), text.slice(end)]; }
+	return [text, ''];
+}
+// A set as the app shows it. Each line copies its value or all of it; a mask knows what it hides, for a selection to take.
+function envHTML(set, on, mark = {}) {
+	let n = 0;
+	const hide = (v, cls) => on ? `<span class="${cls}">${esc(v)}</span>` : `<span class="dots" data-v="${esc(v)}">${MASK}</span>`;
+	const note = (text) => { const [a, b] = splitNote(text); return `<span class="nt">${esc(a)}</span>${b ? hide(b, 'nt') : ''}`; };
+	const but = (label, name, text, secret) => `<button type="button" ${secret ? 'data-cp' : 'data-cl'}="${esc(text)}" aria-label="${esc(name)}" title="${esc(name)}">${ic('copy')}${label}</button>`;
+	const row = (html, buts, cls = '') => `<div class="cl${cls}"><i>${++n}</i>${html}${buts ? `<span class="lc">${buts}</span>` : ''}</div>`;
+	const noteRow = (text) => row(text ? note(text) : '', text ? but('Linha', 'Copiar a linha do comentário', text, !!splitNote(text)[1]) : '');
+	return set.vars.map((x) => x.above.map(noteRow).join('')
+		+ row(`<span class="k1">${esc(x.k)}</span><span class="eq">=</span>${x.v ? x.s ? hide(quote(x.v), 'v1') : `<span class="v1">${esc(quote(x.v))}</span>` : ''}${x.c ? note(` # ${x.c}`) : ''}${mark[x.k] ? `<em>${mark[x.k]}</em>` : ''}`,
+			(x.v ? but('Valor', `Copiar o valor de ${x.k}`, x.v, x.s) : '') + but('Linha', `Copiar a linha de ${x.k}`, varLine(x), x.s && x.v))).join('') + set.below.map(noteRow).join('');
+}
+// A part of it selected and copied: whole values instead of the masks, and no line numbers. A double click takes a whole name or value.
+const inCode = (node) => (node.nodeType === 1 ? node : node.parentElement)?.closest('.code');
+addEventListener('copy', (e) => {
+	const sel = getSelection(); if (!sel.rangeCount || sel.isCollapsed) return;
+	const range = sel.getRangeAt(0), top = range.commonAncestorContainer;
+	if (!inCode(top)) return;
+	const one = (top.nodeType === 1 ? top : top.parentElement).closest('.dots[data-v]'), part = range.cloneContents();
+	for (const el of part.querySelectorAll('i, em, .lc, .tools2')) el.remove();
+	const masks = part.querySelectorAll('.dots[data-v]'); for (const el of masks) el.textContent = el.dataset.v;
+	const rows = [...part.querySelectorAll('.cl')], text = one ? one.dataset.v : rows.length ? rows.map((r) => r.textContent.trim()).join('\n') : part.textContent;
+	if (!text) return;
+	e.preventDefault(); e.clipboardData.setData('text/plain', text);
+	const secret = !!one || masks.length > 0; say(secret ? 'Copiado. No app, some em 30 s.' : 'Copiado', secret, 'clip');
+});
+addEventListener('dblclick', (e) => { const word = e.target.closest?.('.code .k1, .code .v1, .code .dots'); if (word) getSelection().selectAllChildren(word); });
+
 /* ---------- O cofre de exemplo ---------- */
+const env = (name, text) => ({ name, ...readEnv(text) });
 const projects = [
 	{ id:'grupo', name:'Grupo Aurora', icon:'building', t:'#B8A4F8', summary:'A empresa e os produtos dela.', tags:['empresa'], folder:'', when:'ontem',
 	  ctx:['## Contatos','- Financeiro: Bia','- Infra: Rafa','','## Decisões','- Cada produto tem o próprio banco; o login é compartilhado.'],
@@ -102,13 +160,23 @@ const projects = [
 	  acc:[{ kind:'globe', img:'/gmail.png', title:'Gmail', user:'loja@example.com', addr:'mail.google.com', pass:'sample-password-1', url:true, when:'agora', codes:['exemplo-4k7p-a','exemplo-9m2x-b','exemplo-3t8w-c','exemplo-6h5r-d'].map((c, i) => ({ c, used:!i })) }, { kind:'db', title:'Postgres de produção', user:'postgres', addr:'db.example.supabase.co', pass:'sample-password-2', folder:'Infraestrutura', when:'agora' }],
 	  folders:['Infraestrutura','Marketing'],
 	  keys:[{ kind:'SSH', icon:'terminal', name:'Deploy na Vercel', alg:'Ed25519', at:'pub', fp:'exmpK3vT', pub:'ssh-ed25519 AAAA-chave-publica-de-exemplo deploy@loja-aurora' }, { kind:'SSH', icon:'terminal', name:'Servidor de produção', alg:'ECDSA P-256', at:'chip', fp:'exmpR8wE', pub:'ecdsa-sha2-nistp256 AAAA-chave-publica-de-exemplo ana@macbook' }, { kind:'age', icon:'lock', name:'Backups do banco', alg:'X25519', at:'pub', fp:'exmp5qzn', pub:'age1-chave-publica-de-exemplo' }],
-	  envs:[{ name:'development', vars:[['NEXT_PUBLIC_SUPABASE_URL','http://127.0.0.1:54321',0],['SUPABASE_SERVICE_ROLE_KEY','sample-service-role-key',1],['PIX_WEBHOOK_SECRET','sample-webhook-secret',1]] },
-	        { name:'production', vars:[['NEXT_PUBLIC_SUPABASE_URL','https://example.supabase.co',0],['SUPABASE_SERVICE_ROLE_KEY','sample-production-key',1],['PIX_WEBHOOK_SECRET','sample-production-secret',1]] }],
+	  envs:[env('development', `# Supabase local: npx supabase start
+NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321
+SUPABASE_SERVICE_ROLE_KEY=sample-service-role-key
+
+# Pagamentos
+# PIX_WEBHOOK_SECRET=sample-old-secret
+PIX_WEBHOOK_SECRET=sample-webhook-secret # sandbox`), env('production', `NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=sample-production-key
+PIX_WEBHOOK_SECRET=sample-production-secret`), env('E-mails', `# Trocar junto com o domínio
+MAIL_FROM=loja@example.com
+MAIL_API_TOKEN=sample-mail-token`)],
 	  links:[{ title:'Repositório', url:'https://github.com/example/loja-aurora' },{ title:'Produção', url:'https://aurora.example.com' },{ title:'Supabase', url:'https://supabase.com/dashboard/project/example' }] },
 	{ id:'cobrancas', parent:'grupo', name:'API de Cobranças', icon:'card', t:'#86DBBC', summary:'NestJS que emite boletos e assinaturas; só correções.', tags:['nestjs','postgres','docker'], folder:'~/Code/api-cobrancas', when:'há 3 dias',
 	  ctx:['## Como rodar','docker compose up -d','npm run start:dev','','## Armadilhas','- O webhook do gateway reenvia eventos: toda escrita precisa ser idempotente.'],
 	  acc:[{ kind:'server', title:'VPS de staging', user:'deploy', addr:'203.0.113.10', pass:'sample-password-3', when:'há 3 dias' }, { kind:'keyline', title:'Gateway (sandbox)', user:'', label:'Chave de API', addr:'sandbox.example.com', pass:'sample-api-key', url:true, when:'há 3 dias' }],
-	  envs:[{ name:'development', vars:[['DATABASE_URL','postgres://postgres:postgres@localhost:5432/cobrancas',1],['GATEWAY_API_KEY','sample-sandbox-key',1]] },{ name:'staging', vars:[['GATEWAY_API_KEY','sample-staging-key',1]] }],
+	  envs:[env('development', `DATABASE_URL=postgres://postgres:postgres@localhost:5432/cobrancas
+GATEWAY_API_KEY=sample-sandbox-key`), env('staging', 'GATEWAY_API_KEY=sample-staging-key')],
 	  links:[{ title:'Repositório', url:'https://github.com/example/api-cobrancas' }] },
 	{ id:'site', name:'Site institucional', icon:'globe', t:'#8CC4F7', pic:'#30B0C7', summary:'Astro, publicado no GitHub Pages.', tags:['astro'], folder:'', when:'mês passado', ctx:[], acc:[], envs:[], links:[] }
 ];
@@ -213,7 +281,8 @@ function page() {
 	const p = byId[S.cur], words = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
 	const hit = (...f) => words.every((w) => f.join(' ').toLowerCase().includes(w));
 	const acc = p.acc.filter((a) => hit(a.title, a.user, a.addr));
-	const envs = p.envs.map((e) => ({ name:e.name, vars:e.vars.filter((v) => hit(v[0], e.name)) })).filter((e) => e.vars.length);
+	// A search shows only the variables it finds, by name or comment, with the comments that are theirs.
+	const envs = !words.length ? p.envs : p.envs.map((e) => ({ name:e.name, below:[], vars:e.vars.filter((x) => hit(x.k, e.name, ...[...ownNotes(x), x.c].map((c) => splitNote(c)[0]))).map((x) => ({ ...x, above:ownNotes(x) })) })).filter((e) => e.vars.length);
 	const links = p.links.filter((l) => hit(l.title, l.url));
 	const own = p.keys || [], keys = own.filter((k) => hit(k.name, k.kind, k.alg));
 	const nVar = nVars(p), total = p.acc.length + nVar + own.length + p.links.length;
@@ -249,12 +318,12 @@ function page() {
 		h += (all ? `<p class="sec">Variáveis<small>${nVar}</small></p>` : '') + envs.map((e) => { const k = p.id + e.name, on = S.show[k];
 			return `<div class="env"><header><b>${esc(e.name)}</b><small>${e.vars.length}</small><span class="vseg" aria-hidden="true"><i>${ic('list')}</i><i class="on">${ic('doc')}</i></span><span class="ib" aria-hidden="true">${icf('dots')}</span></header>`
 				+ `<div class="code mono"><span class="tools2"><button class="ib" type="button" data-eye="${k}" aria-label="${on ? 'Ocultar' : 'Mostrar'} os valores secretos" title="${on ? 'Ocultar' : 'Mostrar'} os valores secretos">${ic(on ? 'eyeoff' : 'eye')}</button><button class="ib" type="button" data-env="${p.id}|${esc(e.name)}" aria-label="Copiar ${esc(e.name)} como .env" title="Copiar">${ic('copy')}</button><span class="ib" aria-hidden="true">${ic('pencil')}</span></span>`
-				+ `${e.vars.map((v, i) => `<div><i>${i + 1}</i><span class="k1">${esc(v[0])}</span><span class="eq">=</span>${v[2] && !on ? `<span class="dots">${MASK}</span>` : `<span class="v1">${esc(v[1])}</span>`}</div>`).join('')}</div></div>`; }).join(''); }
+				+ `${envHTML(e, on)}</div></div>`; }).join(''); }
 	if (show('key') && keys.length) { any = true;
 		h += (all ? `<p class="sec">Chaves<small>${keys.length}</small></p>` : '') + `<div class="list">${keys.map((k) => keyRow(k)).join('')}</div>`; }
 	if (show('link') && links.length) { any = true;
 		h += (all ? `<p class="sec">Links<small>${links.length}</small></p>` : '') + `<div class="list">${links.map((l) => `<div class="lnk"><span class="field">${esc(l.title)}</span><span class="field mono">${esc(l.url)}</span><button class="ib" type="button" data-cl="${esc(l.url)}" title="Copiar" aria-label="Copiar o link ${esc(l.title)}">${ic('copy')}</button><button class="ib" type="button" data-say="No app, abre ${esc(l.url)} no navegador" title="Abrir" aria-label="Abrir ${esc(l.title)}">${ic('out')}</button><span class="ib" aria-hidden="true">${ic('trash')}</span></div>`).join('')}</div>`; }
-	if (!any) h += `<p class="empty">${words.length ? 'Nada encontrado. A busca olha nomes, usuários e endereços, nunca os valores secretos.' : total ? 'Nada deste tipo neste projeto ainda.' : 'Nada por aqui ainda. Os acessos, as variáveis de ambiente, as chaves e os links do projeto aparecem aqui.'}</p>`;
+	if (!any) h += `<p class="empty">${words.length ? 'Nada encontrado. A busca olha nomes, usuários, endereços e comentários, nunca os valores secretos.' : total ? 'Nada deste tipo neste projeto ainda.' : 'Nada por aqui ainda. Os acessos, as variáveis de ambiente, as chaves e os links do projeto aparecem aqui.'}</p>`;
 	$('#app-body').innerHTML = h; $('#bar-name').textContent = p.name;
 }
 function render(enter) {
@@ -278,7 +347,7 @@ app.addEventListener('click', (e) => {
 	if (t.dataset.cl) return copy(t.dataset.cl, '', false);
 	if (t.dataset.say) return say(t.dataset.say, false);
 	if (t.dataset.env) { const [pid, name] = t.dataset.env.split('|'); const env = byId[pid].envs.find((x) => x.name === name);
-		return copy(env.vars.map((v) => `${v[0]}=${v[1]}`).join('\n') + '\n', '', true); }
+		return copy(envText(env), '', true); }
 });
 app.addEventListener('input', (e) => { if (e.target.id !== 'app-q') return; S.q = e.target.value; const pos = e.target.selectionStart; body(); const f = $('#app-q'); f.focus(); f.setSelectionRange(pos, pos); });
 app.addEventListener('keydown', (e) => { if (e.key !== 'Escape' || !S.open) return; const was = closePanel(); $(`#app-body [data-acc="${was}"]`)?.focus({ preventScroll:true }); });
@@ -342,7 +411,7 @@ render();
 
 /* ---------- A demonstração que se apresenta sozinha ---------- */
 // Depois que o cofre abre sozinho, um cursor percorre o app como alguém voltando a um projeto: abre a Loja Aurora,
-// lê o contexto, mostra e copia o .env de produção, busca o banco e copia a senha, e tranca de novo. O dedo no
+// lê o contexto, mostra o .env de produção e copia só um valor, busca o banco e copia a senha, e tranca de novo. O dedo no
 // Touch ID vem 3 s depois e tudo recomeça. Só anda com a janela na tela. Quem usa a janela fica com ela: a demonstração para
 // e só volta pelo botão.
 const tour = (() => {
@@ -390,6 +459,12 @@ const tour = (() => {
 		try { el.click(); } finally { copy.quiet = false; }
 		await nap(after, id);
 	}
+	// The buttons of a line show with the pointer on it, and this pointer is only drawn.
+	async function pressInLine(sel, id, after) {
+		app.querySelector(sel)?.closest('.cl').classList.add('at');
+		await press(sel, id, after);
+		app.querySelector('.cl.at')?.classList.remove('at');
+	}
 	async function write(text, id) {
 		pointer.classList.add('text'); typed = true;
 		for (let i = 1; i <= text.length; i++) { S.q = text.slice(0, i); body(); await nap(120, id); }
@@ -406,10 +481,10 @@ const tour = (() => {
 		await press('button.hc[data-p="loja"]', id, 900);       // abre a Loja Aurora pelo Início
 		await press('[data-chip="ctx"]', id, 400);              // como rodar, deploy, onde está o quê
 		await go('pre.ctxt', id); await nap(1800, id);
-		await press('[data-chip="var"]', id, 700);              // as variáveis por ambiente
+		await press('[data-chip="var"]', id, 700);              // os conjuntos de variáveis
 		await press('[data-eye="lojaproduction"]', id, 1500);   // mostra os segredos de produção
 		await press('[data-eye="lojaproduction"]', id, 300);    // e esconde de novo
-		await press('[data-env="loja|production"]', id, 1800);  // copia o production inteiro como .env
+		await pressInLine('[aria-label="Copiar o valor de SUPABASE_SERVICE_ROLE_KEY"][data-cp="sample-production-key"]', id, 1800); // copia só um valor
 		await press('[data-chip="all"]', id, 400);
 		await go('#app-q', id); await write('postgres', id);    // busca o banco
 		await press('#app-body [data-cp]', id, 2000);                     // copia a senha, que some em 30 s
@@ -490,8 +565,8 @@ const questions = [
 	{ q:'Como roda?', where:'Contexto', title:'Como rodar, no contexto do projeto',
 	  html:`<div class="md" style="display:block;padding:0">${md(L.ctx.slice(0, 3))}</div>`, note:'O contexto é um texto em Markdown, na aba Contexto do projeto.' },
 	{ q:'Qual .env a produção usou?', where:'Variáveis', title:'O conjunto de production',
-	  html:`<div class="code mono">${L.envs[1].vars.map((v, i) => `<div><i>${i + 1}</i><span class="k1">${esc(v[0])}</span><span class="eq">=</span>${v[2] ? `<span class="dots">${MASK}</span>` : `<span class="v1">${esc(v[1])}</span>`}</div>`).join('')}</div>`,
-	  note:'Um conjunto por ambiente, para copiar inteiro como .env.' },
+	  html:`<div class="code mono">${envHTML(L.envs[1], false)}</div>`,
+	  note:'Um conjunto por ambiente ou serviço, com título e comentários. Copie tudo, uma linha ou só um trecho.' },
 	{ q:'Qual era a senha do banco?', where:'Acessos', title:'Postgres de produção',
 	  html:`<div class="lst list" style="margin:0"><div class="it"><span class="tile">${ic('db')}</span><div><b>Postgres de produção</b><small>postgres</small></div><span class="dots mono">${MASK}</span></div></div>`,
 	  note:'Usuário, senha, endereço e notas. A senha copiada some em 30 segundos.' },
@@ -591,50 +666,80 @@ $('#kask').addEventListener('click', (e) => {
 drawKeys();
 
 /* ---------- Importar um .env ---------- */
-const envSets = {
-	development: { NEXT_PUBLIC_SITE_URL:'http://localhost:3000', LOG_LEVEL:'debug' },
-	staging: {},
-	production: { NEXT_PUBLIC_SITE_URL:'https://aurora.example.com', LOG_LEVEL:'info', DATABASE_URL:'postgres://app:antiga@db.example.com:5432/loja' }
-};
-let envName = 'production', parsed = [];
-const looksSecret = (k) => ['SECRET','TOKEN','PASSWORD','PASSWD','PASS','KEY','PRIVATE','CREDENTIAL','AUTH','DSN','DATABASE_URL'].some((w) => k.toUpperCase().includes(w));
-function parseEnv(text) {
-	const out = [];
-	for (let line of text.split(/\r?\n/)) {
-		line = line.trim(); if (!line || line.startsWith('#')) continue;
-		line = line.replace(/^export\s+/, '');
-		const i = line.indexOf('='); if (i < 1) continue;
-		const k = line.slice(0, i).trim(); let v = line.slice(i + 1).trim();
-		if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(k)) continue;
-		if (/^(['"]).*\1$/.test(v)) v = v.slice(1, -1); else v = v.replace(/\s+#.*$/, '');
-		out.push([k, v, looksSecret(k)]);
+const envSets = [
+	env('production', `NEXT_PUBLIC_SITE_URL=https://aurora.example.com
+LOG_LEVEL=info
+# Leitura e escrita, só para o app
+DATABASE_URL=postgres://app:antiga@db.example.com:5432/loja`),
+	env('E-mails', `# Trocar junto com o domínio
+MAIL_FROM=loja@example.com`)
+];
+let envAt = 0, envOn = false, envNew = false, envMark = {}, envHead = '';
+// As the app imports (EnvironmentSet.merge): the file's values and comments win; where it has no comment, the one there stays.
+function mergeEnv(set, file) {
+	const mark = {}; let added = 0, updated = 0;
+	for (const x of file.vars) {
+		const old = set.vars.findLast((o) => o.k === x.k);
+		if (!old) { set.vars.push(x); mark[x.k] = 'nova'; added++; continue; }
+		if (old.v !== x.v) { old.v = x.v; mark[x.k] ||= 'atualizada'; updated++; }
+		if (x.above.some(Boolean)) {
+			// The title of a part and the variable's own comments, each by itself.
+			const own = ownNotes(x), partOf = (v) => v.above.slice(0, v.above.length - ownNotes(v).length);
+			const mine = partOf(old).filter((l) => !l || !own.includes(l)), keeps = !partOf(x).some(Boolean) && mine.some(Boolean);
+			old.above = [...(keeps ? mine : partOf(x)), ...(own.length ? own : ownNotes(old).filter((l) => !x.above.includes(l)))];
+		}
+		if (x.c) old.c = x.c;
 	}
-	return out;
+	set.below.push(...file.below.filter((l) => l && !set.below.includes(l)));
+	return { mark, added, updated };
 }
-function drawSeg() { $('#env-seg').innerHTML = Object.keys(envSets).map((n) => `<button type="button" data-env="${n}" aria-pressed="${n === envName}">${n}</button>`).join(''); }
-function drawEnv(done) {
-	const set = envSets[envName];
-	const rows = done ? parsed : Object.entries(set).map(([k, v]) => [k, v, looksSecret(k)]);
-	const status = (k, v) => !done ? '' : !(k in set) ? '<span class="pill">nova</span>' : set[k] === v ? '<span class="pill">igual</span>' : '<span class="pill">atualizada</span>';
-	const n = (s) => done ? parsed.filter(([k, v]) => s(k, v)).length : 0;
-	const head = done ? `${envName}: ${n((k) => !(k in set))} novas, ${n((k, v) => k in set && set[k] !== v)} atualizadas` : `${envName} hoje, antes de importar`;
-	$('#env-out').innerHTML = `<h4>${esc(head)}</h4>` + (rows.length ? rows.map(([k, v, s]) => `<div class="vr"><span class="mono key">${esc(k)}</span><span class="pills">${status(k, v)}${s ? `<span class="pill s">${ic('lock')}segredo</span>` : ''}</span><span class="mono val">${s ? MASK : esc(v)}</span></div>`).join('') : '<p class="cap">Nenhuma variável ainda. Importe o .env ao lado.</p>');
+function drawSeg() {
+	$('#env-seg').innerHTML = envSets.map((e, i) => `<button type="button" data-set="${i}" aria-pressed="${i === envAt}">${esc(e.name)}</button>`).join('')
+		+ (envNew ? '<input id="env-name" type="text" maxlength="40" placeholder="Título do conjunto" aria-label="Título do conjunto" autocomplete="off">' : `<button type="button" data-newset aria-label="Novo conjunto" title="Novo conjunto">${ic('plus')}</button>`);
 }
-$('#env-seg').addEventListener('click', (e) => { const b = e.target.closest('[data-env]'); if (!b) return; envName = b.dataset.env; drawSeg(); drawEnv(false); });
-$('#env-go').addEventListener('click', () => {
-	parsed = parseEnv($('#env-in').value);
-	drawEnv(true);
-	const set = envSets[envName]; for (const [k, v] of parsed) set[k] = v;
-	say(`${parsed.length} variáveis importadas em ${envName}`, false);
+function drawEnv() {
+	const set = envSets[envAt], n = set.vars.length;
+	$('#env-out').innerHTML = `<header><h4>${esc(set.name)}<small>${n}</small></h4><p aria-live="polite">${esc(envHead)}</p>`
+		+ `<button class="ib" type="button" data-eye aria-label="${envOn ? 'Ocultar' : 'Mostrar'} os valores secretos" title="${envOn ? 'Ocultar' : 'Mostrar'} os valores secretos">${ic(envOn ? 'eyeoff' : 'eye')}</button></header>`
+		+ (n || set.below.length ? `<div class="code mono">${envHTML(set, envOn, envMark)}</div><div class="row"><button class="btn sm" type="button" data-all>Copiar como .env</button><button class="btn q sm" type="button" data-bare>Sem comentários</button></div>`
+			: '<p class="none">Conjunto vazio. Importe o .env ao lado.</p>');
+}
+const pickSet = (i) => { envAt = i; envNew = false; envMark = {}; envHead = ''; drawSeg(); drawEnv(); };
+function nameSet(name) {
+	if (!envNew) return;
+	name = name.trim(); if (!name) return pickSet(envAt);
+	const same = envSets.findIndex((e) => e.name === name);
+	pickSet(same >= 0 ? same : envSets.push(env(name, '')) - 1);
+}
+$('#env-seg').addEventListener('click', (e) => {
+	const b = e.target.closest('button'); if (!b) return;
+	if ('newset' in b.dataset) { envNew = true; drawSeg(); $('#env-name').focus({ preventScroll:true }); } else pickSet(+b.dataset.set);
 });
-$('#env-copy').addEventListener('click', () => { const set = envSets[envName]; copy(Object.entries(set).map(([k, v]) => `${k}=${v}`).join('\n') + '\n', `${envName} copiado como .env`, true); });
-drawSeg(); drawEnv(false);
+$('#env-seg').addEventListener('keydown', (e) => {
+	if (e.target.id !== 'env-name' || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+	nameSet(e.key === 'Enter' ? e.target.value : ''); $(`#env-seg [data-set="${envAt}"]`).focus({ preventScroll:true });
+});
+$('#env-seg').addEventListener('focusout', (e) => { if (e.target.id === 'env-name' && e.relatedTarget?.dataset.set === undefined) nameSet(e.target.value); });
+$('#env-go').addEventListener('click', () => {
+	const file = readEnv($('#env-in').value), { mark, added, updated } = mergeEnv(envSets[envAt], file);
+	envMark = mark; envHead = file.vars.length ? `${plural(added, 'nova', 'novas')}, ${plural(updated, 'atualizada', 'atualizadas')}` : 'Nenhuma variável encontrada';
+	drawEnv();
+});
+$('#env-out').addEventListener('click', (e) => {
+	const b = e.target.closest('button'); if (!b) return;
+	const d = b.dataset, set = envSets[envAt];
+	if ('eye' in d) { envOn = !envOn; drawEnv(); }
+	else if (d.cp) copy(d.cp, '', true);
+	else if (d.cl) copy(d.cl, '', false);
+	else if ('all' in d || 'bare' in d) copy(envText(set, 'bare' in d), '', true);
+});
+drawSeg(); drawEnv();
 
 /* ---------- A barra de menus, como o painel do app ---------- */
 const items = [];
 for (const p of projects) {
 	for (const a of p.acc) items.push({ pid:p.id, kind:'acc', name:a.title, detail:[a.folder, a.user || a.label].filter(Boolean).join(' · '), user:a.user, hay:`${p.name} ${a.folder || ''} ${a.title} ${a.user} ${a.addr} ${a.kind === 'db' ? 'database banco' : ''}`, val:a.pass, prod:/produção/i.test(a.title) });
-	for (const e of p.envs) for (const v of e.vars) items.push({ pid:p.id, kind:'var', name:v[0], detail:e.name, hay:`${p.name} ${v[0]} ${e.name}`, val:v[1], secret:!!v[2] });
+	for (const e of p.envs) for (const x of e.vars) items.push({ pid:p.id, kind:'var', name:x.k, detail:e.name, hay:`${p.name} ${x.k} ${e.name}`, val:x.v, secret:x.s });
 }
 const norm = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const subtree = (id) => [id, ...kidsOf(id).flatMap((k) => subtree(k.id))];

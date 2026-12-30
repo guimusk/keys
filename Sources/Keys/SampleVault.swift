@@ -51,6 +51,10 @@ enum SampleVault {
                         Variable(key: "SUPABASE_SERVICE_ROLE_KEY", value: "sample-production-key", isSecret: true),
                         Variable(key: "PIX_WEBHOOK_SECRET", value: "sample-production-secret", isSecret: true),
                     ]),
+                    EnvironmentSet(name: "E-mails", variables: [
+                        Variable(key: "MAIL_FROM", value: "loja@example.com", above: ["# Trocar junto com o domínio"]),
+                        Variable(key: "MAIL_API_TOKEN", value: "sample-mail-token", isSecret: true),
+                    ]),
                 ],
                 credentials: [
                     Credential(kind: .website, title: "Vercel", url: "https://vercel.com/login", username: "dev@example.com", password: "sample-password-1", image: icon(.systemIndigo, site: "vercel.com")),

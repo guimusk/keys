@@ -8,6 +8,7 @@ struct MenuBarTests {
             "Vercel", "Postgres de produção",
             "NEXT_PUBLIC_SUPABASE_URL@development", "SUPABASE_SERVICE_ROLE_KEY@development", "PIX_WEBHOOK_SECRET@development",
             "NEXT_PUBLIC_SUPABASE_URL@production", "SUPABASE_SERVICE_ROLE_KEY@production", "PIX_WEBHOOK_SECRET@production",
+            "MAIL_FROM@E-mails", "MAIL_API_TOKEN@E-mails",
         ])
     }
 
