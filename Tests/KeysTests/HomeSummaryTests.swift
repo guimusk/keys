@@ -26,7 +26,7 @@ struct HomeSummaryTests {
         shop.credentials = [Credential(title: "Vercel", password: "x"), Credential(title: "DB", password: "y")]
         shop.links = [ProjectLink(title: "Repo", url: "https://example.com")]
         shop.environments = [EnvironmentSet(name: "development", variables: [
-            Variable(key: "PORT", value: "3000"),
+            Variable(key: "PORT", value: "3000", isSecret: false),
             Variable(key: "TOKEN", value: "t", isSecret: true),
         ])]
         var archived = project("Archived", changed: 2, archived: true)

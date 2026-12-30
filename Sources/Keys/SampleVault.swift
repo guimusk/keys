@@ -52,7 +52,7 @@ enum SampleVault {
                         Variable(key: "PIX_WEBHOOK_SECRET", value: "sample-production-secret", isSecret: true),
                     ]),
                     EnvironmentSet(name: "E-mails", variables: [
-                        Variable(key: "MAIL_FROM", value: "loja@example.com", above: ["# Trocar junto com o domínio"]),
+                        Variable(key: "MAIL_FROM", value: "loja@example.com", isSecret: false, above: ["# Trocar junto com o domínio"]),
                         Variable(key: "MAIL_API_TOKEN", value: "sample-mail-token", isSecret: true),
                     ]),
                 ],

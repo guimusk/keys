@@ -137,8 +137,8 @@ struct DotEnvTests {
 
     @Test func showsEachVariableAsTheFileWritesIt() {
         let lines = DotEnv.displayLines([
-            Variable(key: "PORT", value: "3000"),
-            Variable(key: "GREETING", value: "hello world"),
+            Variable(key: "PORT", value: "3000", isSecret: false),
+            Variable(key: "GREETING", value: "hello world", isSecret: false),
         ], revealing: false)
         #expect(lines == [
             DotEnv.DisplayLine(key: "PORT", value: "3000", masked: false),
@@ -207,7 +207,7 @@ struct DotEnvTests {
     @Test func editingKeepsEachVariableAndWhetherItIsSecret() {
         var environment = EnvironmentSet(name: "production")
         environment.variables = [
-            Variable(key: "PORT", value: "3000"),
+            Variable(key: "PORT", value: "3000", isSecret: false),
             Variable(key: "API_KEY", value: "old", isSecret: true),
             Variable(key: "GONE", value: "x"),
         ]
@@ -219,6 +219,7 @@ struct DotEnvTests {
         #expect(environment.variables[0].isSecret)
         #expect(environment.variables[0].value == "new")
         #expect(environment.variables[1].id == before[0].id)
+        #expect(!environment.variables[1].isSecret)
         #expect(environment.variables[2].isSecret)
     }
 

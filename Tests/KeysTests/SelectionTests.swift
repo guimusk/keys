@@ -5,7 +5,7 @@ import Testing
 @Suite("Selecting variables")
 struct SelectionTests {
     private let variables = [
-        Variable(key: "PORT", value: "3000"),
+        Variable(key: "PORT", value: "3000", isSecret: false),
         Variable(key: "API_TOKEN", value: "abc def", isSecret: true),
         Variable(key: "", value: "no name, no line"),
         Variable(key: "EMPTY_KEY", value: "", isSecret: true),
@@ -52,7 +52,7 @@ struct SelectionTests {
     // MARK: On screen
 
     @Test @MainActor func aDoubleClickTakesAWholeNameOrValue() {
-        let variables = [Variable(key: "NEXT_PUBLIC.URL", value: "https://a.example.com/x-y"), Variable(key: "DB_TOKEN", value: "s", isSecret: true)]
+        let variables = [Variable(key: "NEXT_PUBLIC.URL", value: "https://a.example.com/x-y", isSecret: false), Variable(key: "DB_TOKEN", value: "s", isSecret: true)]
         #expect(doubleClicked(on: "PUBLIC", in: variables) == "NEXT_PUBLIC.URL")
         #expect(doubleClicked(on: "example", in: variables) == "https://a.example.com/x-y")
         #expect(doubleClicked(on: "•", in: variables) == DotEnv.mask)

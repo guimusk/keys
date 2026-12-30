@@ -8,7 +8,7 @@ struct CommentsKeptTests {
     private func set(_ text: String, hiding secrets: String...) -> EnvironmentSet {
         var set = EnvironmentSet(name: "production")
         set.replaceVariables(with: DotEnv.parse(text), below: DotEnv.linesBelow(text))
-        for index in set.variables.indices where secrets.contains(set.variables[index].key) { set.variables[index].isSecret = true }
+        for index in set.variables.indices { set.variables[index].isSecret = secrets.contains(set.variables[index].key) }
         return set
     }
 

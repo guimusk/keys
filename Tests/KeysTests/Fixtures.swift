@@ -130,7 +130,7 @@ func firstProjectDecoded(from json: String) -> String {
 /// Merges `file` into a set holding `existing`, and returns the counts and the result as
 /// "KEY=value" lines, with "(secret)" after secret ones.
 func merge(_ file: String, into existing: [(String, String)]) -> (added: Int, updated: Int, lines: [String]) {
-    var environment = EnvironmentSet(name: "development", variables: existing.map { Variable(key: $0.0, value: $0.1) })
+    var environment = EnvironmentSet(name: "development", variables: existing.map { Variable(key: $0.0, value: $0.1, isSecret: false) })
     let result = environment.merge(DotEnv.parse(file))
     let lines = environment.variables.map { "\($0.key)=\($0.value)\($0.isSecret ? " (secret)" : "")" }
     return (result.added, result.updated, lines)

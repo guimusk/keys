@@ -116,7 +116,7 @@ struct CommentsInListTests {
 
     @Test func whatThePersonHidStaysHiddenAsAComment() throws {
         var set = set("CITY=Lisbon\nA=1\n")
-        set.variables[0].isSecret = true
+        set.variables[1].isSecret = false
         try set.save(EnvironmentDraft(base: set.dotEnv, text: "# CITY=Lisbon\nA=1\n"))
         #expect(set.variables.map(\.key) == ["A"])
         #expect(DotEnvText(set, revealing: false).string == "# CITY=\(DotEnv.mask)\nA=1")
@@ -129,7 +129,6 @@ struct CommentsInListTests {
 
     @Test func deletingTheVariableDoesNotShowItsOldValue() {
         var set = set("# CITY=Porto\nA=1\nCITY=Lisbon\n")
-        set.variables[1].isSecret = true
         _ = set.removeVariable(set.variables[1].id)
         #expect(set.isSecret("CITY"))
         #expect(set.secretNames == ["CITY"])
