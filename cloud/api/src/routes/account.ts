@@ -5,7 +5,8 @@ import { type Context, holdAccount, type Session, parse, Refusal, requireSession
 import { bytes, type Db } from "../db.js";
 import { canonicalBase64, hashLoginSecret, hmac, newCode, newID, newToken, random, sameBytes, sha256, uuidFrom } from "../crypto.js";
 import { deviceListHash, deviceListSchema, deviceListSignedBytes, email, type Envelope, envelopeMethod, envelopesSchema, formatNumber, type KitProof, type LoginProof, loginProofSchema, loginSecret, uuidString } from "../formats.js";
-import { codeMessage, deliverable, languages, mailbox, takenMessage } from "../mail.js";
+import { codeMessage, deliverable, type Language, languages, mailbox, mailFailure, takenMessage } from "../mail.js";
+import { tell } from "../notices.js";
 import { loginStatement, Purpose, verifySigned } from "../signatures.js";
 import { totpURI, verifyTOTP } from "../totp.js";
 import { kitOf } from "./chains.js";
@@ -49,19 +50,17 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
     const to = deliverable(body.email);
     if (!to) throw new Refusal(400, "badEmail");
     const accountID = newID(), code = newCode();
-    const taken = await ctx.db.transaction(async (db) => {
+    const owner = await ctx.db.transaction(async (db) => {
       await reserveMail(db, ctx, mailKey, to, request.log);
-      await db.query("INSERT INTO signups (account_id, email, server_salt, totp_secret, code_hash, expires_at) VALUES ($1, $2, $3, $4, $5, $6)", [
-        accountID, body.email, random(32), ctx.totpBox.seal(random(20), accountID), codeHash(accountID, code), new Date(ctx.now().getTime() + codeMinutes * 60_000),
+      await db.query("INSERT INTO signups (account_id, email, language, server_salt, totp_secret, code_hash, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)", [
+        accountID, body.email, body.language, random(32), ctx.totpBox.seal(random(20), accountID), codeHash(accountID, code), new Date(ctx.now().getTime() + codeMinutes * 60_000),
       ]);
-      return (await db.query("SELECT 1 FROM accounts WHERE email = $1", [body.email])).length > 0;
+      return (await db.query<{ language: Language }>("SELECT language FROM accounts WHERE email = $1", [body.email]))[0];
     });
     try {
-      await ctx.mailer.send(to, taken ? takenMessage(body.language) : codeMessage(code, body.language));
+      await ctx.mailer.send(to, owner ? takenMessage(owner.language) : codeMessage(code, body.language));
     } catch (error) {
-      // Never its message: a mail server's names the address.
-      const { code: reason, responseCode } = error as { code?: unknown; responseCode?: unknown };
-      request.log.error({ mail: { reason, responseCode } }, "mail not sent");
+      request.log.error({ mail: mailFailure(error) }, "mail not sent");
       throw new Refusal(503, "mailNotSent");
     }
     return { format: formatNumber, accountID };
@@ -98,8 +97,8 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
    */
   app.post("/signup/finish", authLimit, async (request) => {
     const body = parse(z.object({ accountID: uuid, email, loginSecret, totpCode: z.string(), device: loginProofSchema, envelopes: envelopesSchema, deviceList: deviceListSchema }), request.body);
-    const [signup] = await ctx.db.query<{ server_salt: unknown; totp_secret: unknown }>(
-      "SELECT server_salt, totp_secret FROM signups WHERE account_id = $1 AND email = $2 AND confirmed AND expires_at > $3",
+    const [signup] = await ctx.db.query<{ language: Language; server_salt: unknown; totp_secret: unknown }>(
+      "SELECT language, server_salt, totp_secret FROM signups WHERE account_id = $1 AND email = $2 AND confirmed AND expires_at > $3",
       [body.accountID, body.email, ctx.now()],
     );
     if (!signup) throw new Refusal(404, "signupExpired");
@@ -122,8 +121,8 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
         const taken = await db.query("SELECT 1 FROM accounts WHERE email = $1", [body.email]);
         if (taken.length > 0) throw new Refusal(409, "emailTaken");
         await db.query(
-          "INSERT INTO accounts (id, email, server_salt, iterations, login_salt, login_hash, totp_secret, totp_last_step, totp_window, kit_window, kit_rotation_window, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $9, $9)",
-          [body.accountID, body.email, serverSalt, iterations, login.salt, login.hash, ctx.totpBox.seal(seed, body.accountID), step, ctx.now()],
+          "INSERT INTO accounts (id, email, language, server_salt, iterations, login_salt, login_hash, totp_secret, totp_last_step, totp_window, kit_window, kit_rotation_window, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $10, $10)",
+          [body.accountID, body.email, signup.language, serverSalt, iterations, login.salt, login.hash, ctx.totpBox.seal(seed, body.accountID), step, ctx.now()],
         );
         await db.query("INSERT INTO devices (account_id, device_id, signing_key) VALUES ($1, $2, $3)", [body.accountID, device.deviceID, device.signingKey]);
         await storeEnvelopes(db, body.accountID, body.envelopes);
@@ -163,7 +162,7 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
     const accountID = account?.id ?? null;
     const passed = await secondFactor(ctx, accountID, body, body.email);
     const device = checkProof(ctx, body.device, accountID!);
-    return ctx.db.transaction(async (db) => {
+    const signedIn = await ctx.db.transaction(async (db) => {
       // A device removed meanwhile, or whoever has an authenticator just replaced, doesn't come back.
       await holdPassed(db, passed);
       const [known] = await db.query<{ device_id: string; signing_key: unknown }>(
@@ -177,9 +176,12 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
         ]);
         // Two sign-ins of the same new device at once, or one key under two ids.
         if (added.length === 0) throw new Refusal(409, "deviceKeyChanged");
+        await tell(db, ctx, accountID!, "device");
       }
       return startSession(db, ctx, accountID!, device.deviceID);
     });
+    void app.sendNotices();
+    return signedIn;
   });
 
   app.post("/logout", async (request) => {
@@ -213,7 +215,9 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
       await holdPassed(db, passed);
       const removed = await db.query("DELETE FROM sessions WHERE id = $1 AND account_id = $2 RETURNING id", [id, session.accountID]);
       if (removed.length === 0) throw new Refusal(404, "notFound");
+      await tell(db, ctx, session.accountID, "signedOut");
     });
+    void app.sendNotices();
     return { ok: true };
   });
 
@@ -232,7 +236,9 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
       await holdPassed(db, passed);
       const removed = await db.query("DELETE FROM devices WHERE account_id = $1 AND device_id = $2 RETURNING device_id", [session.accountID, id]);
       if (removed.length === 0) throw new Refusal(404, "notFound");
+      await tell(db, ctx, session.accountID, "signedOut");
     });
+    void app.sendNotices();
     return { ok: true };
   });
 
@@ -254,7 +260,9 @@ export async function accountRoutes(app: FastifyInstance, ctx: Context): Promise
       await holdAccount(db, session);
       await holdPassed(db, passed);
       await replaceEnvelopes(db, session.accountID, body.envelopes);
+      await tell(db, ctx, session.accountID, "access");
     });
+    void app.sendNotices();
     return { ok: true };
   });
 }

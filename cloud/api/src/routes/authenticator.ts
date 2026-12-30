@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { type Context, holdAccount, parse, Refusal, requireSession } from "../app.js";
 import { canonicalBase64 } from "../crypto.js";
 import { authenticatorSchema } from "../formats.js";
+import { tell } from "../notices.js";
 import { authenticatorStatement, Purpose } from "../signatures.js";
 import { verifyTOTP } from "../totp.js";
 import { holdPassed, kitFactor, secondFactor } from "./account.js";
@@ -33,7 +34,7 @@ export async function authenticatorRoutes(app: FastifyInstance, ctx: Context): P
       ? await kitFactor(ctx, accountID, { loginSecret, kit }, Purpose.authenticator, authenticatorStatement(accountID ?? "", seed, kit.timestamp), email)
       : await secondFactor(ctx, accountID, { loginSecret, totpCode: totpCode! }, email);
 
-    return ctx.db.transaction(async (db) => {
+    await ctx.db.transaction(async (db) => {
       if (session) await holdAccount(db, session);
       await holdPassed(db, passed);
       // The kit's word is good once, and only if given after the last change (by the clock of
@@ -46,7 +47,9 @@ export async function authenticatorRoutes(app: FastifyInstance, ctx: Context): P
         [passed.accountID, ctx.totpBox.seal(seed, passed.accountID), step, kit?.timestamp ?? Math.floor(ctx.now().getTime() / 1000), !kit],
       );
       if (set.length === 0) throw new Refusal(409, "setJustNow");
-      return { ok: true };
+      await tell(db, ctx, passed.accountID, "authenticator", !!kit);
     });
+    void app.sendNotices();
+    return { ok: true };
   });
 }

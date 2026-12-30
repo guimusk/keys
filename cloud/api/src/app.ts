@@ -5,6 +5,7 @@ import { bytes, type Db } from "./db.js";
 import { SecretBox, sha256 } from "./crypto.js";
 import { MiB } from "./formats.js";
 import type { Mailer } from "./mail.js";
+import { NoticeSender } from "./notices.js";
 import { accountRoutes } from "./routes/account.js";
 import { authenticatorRoutes } from "./routes/authenticator.js";
 import { chainRoutes } from "./routes/chains.js";
@@ -32,6 +33,10 @@ export interface Session {
 declare module "fastify" {
   interface FastifyRequest {
     session: Session | null;
+  }
+  interface FastifyInstance {
+    /** Sends what is due of what owners are told (`notices.ts`). No request waits for it. */
+    sendNotices(): Promise<void>;
   }
 }
 
@@ -85,6 +90,9 @@ export async function buildApp(context: Omit<Context, "totpBox"> & { logger?: bo
   await app.register(rateLimit, { max: 300, timeWindow: "1 minute", ipv6Subnet: 56 });
 
   app.decorateRequest("session", null);
+  const notices = new NoticeSender(ctx, app.log);
+  app.decorate("sendNotices", () => notices.send());
+  app.addHook("onClose", () => notices.close());
 
   app.addHook("onRequest", async (request, reply) => {
     const origin = request.headers.origin;

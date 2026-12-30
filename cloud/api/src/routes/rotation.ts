@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { type Context, holdAccount, parse, Refusal, requireSession, signedIn } from "../app.js";
 import { bytes, type Db } from "../db.js";
 import { type ChainHead, confirmedRotationSchema, MiB, type Rotation } from "../formats.js";
+import { tell } from "../notices.js";
 import { kitRotationStatement, Purpose } from "../signatures.js";
 import { holdPassed, kitFactor, newLogin, replaceEnvelopes, secondFactor } from "./account.js";
 import { append, checkNext, headOf, listChain, vaultChain } from "./chains.js";
@@ -57,7 +58,7 @@ export async function rotationRoutes(app: FastifyInstance, ctx: Context): Promis
       : await secondFactor(ctx, session.accountID, { loginSecret: rotation.loginSecret, totpCode: totpCode! });
     const login = await newLogin(ctx, rotation.newLoginSecret);
 
-    return ctx.db.transaction(async (db) => {
+    const written = await ctx.db.transaction(async (db) => {
       const { point, removed } = await check(db);
       if (point) await goBack(db, session.accountID, point);
       for (const id of removed) await db.query("DELETE FROM devices WHERE account_id = $1 AND device_id = $2", [session.accountID, id]);
@@ -71,8 +72,11 @@ export async function rotationRoutes(app: FastifyInstance, ctx: Context): Promis
       // After the chains, so losing to another rotation still says where they stand.
       await holdPassed(db, passed);
       await db.query("UPDATE accounts SET login_salt = $2, login_hash = $3 WHERE id = $1", [session.accountID, login.salt, login.hash]);
+      await tell(db, ctx, session.accountID, "keys", !!kit);
       return { list, vault, removed };
     });
+    void app.sendNotices();
+    return written;
   });
 }
 

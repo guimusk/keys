@@ -9,6 +9,8 @@ export const migrations: string[][] = [
     `CREATE TABLE accounts (
       id uuid PRIMARY KEY,
       email text NOT NULL UNIQUE,
+      -- What its owner is written to in.
+      language text NOT NULL,
       server_salt bytea NOT NULL,
       iterations integer NOT NULL,
       login_salt bytea NOT NULL,
@@ -31,6 +33,7 @@ export const migrations: string[][] = [
     `CREATE TABLE signups (
       account_id uuid PRIMARY KEY,
       email text NOT NULL,
+      language text NOT NULL,
       server_salt bytea NOT NULL,
       totp_secret bytea NOT NULL,
       -- The code sent to the address (keyed: eight digits could be guessed from a plain hash), how
@@ -46,6 +49,18 @@ export const migrations: string[][] = [
       began timestamptz NOT NULL,
       sent integer NOT NULL
     )`,
+    // What accounts' owners are told by email (`notices.ts`): to be sent from next_try on, or, once that is null, kept for a day to be counted.
+    `CREATE TABLE notices (
+      id uuid PRIMARY KEY,
+      account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      event text NOT NULL,
+      by_kit boolean NOT NULL,
+      last boolean NOT NULL,
+      happened_at timestamptz NOT NULL,
+      tries integer NOT NULL DEFAULT 0,
+      next_try timestamptz
+    )`,
+    `CREATE INDEX notices_account ON notices (account_id)`,
     `CREATE TABLE devices (
       account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
       device_id uuid NOT NULL,
