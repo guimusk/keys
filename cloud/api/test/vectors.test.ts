@@ -130,7 +130,7 @@ describe("a sign-up, a removal and a way back as the app makes them", () => {
     // The id and salt this account was given are fixed in the vectors, so the start, confirmed, is put in by hand.
     const seed = random(20), nowCode = (secret: Buffer) => totpCode(secret, Math.floor(h.clock.now.getTime() / 30_000));
     h.clock.now = new Date(account.login.timestamp * 1000);
-    await h.db.query("INSERT INTO signups (account_id, email, server_salt, totp_secret, code_hash, confirmed, expires_at) VALUES ($1, $2, $3, $4, '', true, $5)", [
+    await h.db.query("INSERT INTO signups (account_id, email, language, server_salt, totp_secret, code_hash, confirmed, expires_at) VALUES ($1, $2, 'pt', $3, $4, '', true, $5)", [
       account.accountID.toLowerCase(), "pessoa@example.com", bytes(account.serverSalt), new SecretBox(secretsKey, "totp").seal(seed, account.accountID.toLowerCase()), new Date(h.clock.now.getTime() + 60_000),
     ]);
     const finish = await h.app.inject({

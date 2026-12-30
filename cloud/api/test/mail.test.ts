@@ -24,7 +24,7 @@ function selfSigned(): Certificate {
 }
 
 /** A mail server that keeps what it is told, and offers `extensions`; in TLS from the start with `implicit`, or when asked with `startTLS`. */
-async function mailServer(extensions: string[], { refuse, implicit, startTLS }: { refuse?: string; implicit?: Certificate; startTLS?: Certificate } = {}): Promise<{ port: number; heard: string[] }> {
+async function mailServer(extensions: string[], { refuse, shut, implicit, startTLS }: { refuse?: string; shut?: string; implicit?: Certificate; startTLS?: Certificate } = {}): Promise<{ port: number; heard: string[] }> {
   const heard: string[] = [];
   const talk = (socket: Socket): void => {
     let body = false, rest = "";
@@ -37,7 +37,7 @@ async function mailServer(extensions: string[], { refuse, implicit, startTLS }: 
         if (body) { if (line === ".") { body = false; socket.write("250 taken\r\n"); } continue; }
         const command = line.split(/[ :]/)[0]!.toUpperCase();
         if (command === "EHLO") socket.write(["mail.example.com", ...extensions].map((text, i, all) => `250${i === all.length - 1 ? " " : "-"}${text}\r\n`).join(""));
-        else if (command === "AUTH") socket.write("235 welcome\r\n");
+        else if (command === "AUTH") socket.write(`${shut ?? "235 welcome"}\r\n`);
         else if (command === "RCPT" && refuse) socket.write(`${refuse}\r\n`);
         else if (command === "DATA") { body = true; socket.write("354 go on\r\n"); }
         else if (command === "QUIT") socket.end("221 bye\r\n");
@@ -80,5 +80,9 @@ describe("a message", () => {
     const { port } = await mailServer([], { refuse: "550 no such user ana@example.com" });
     const error = await smtpMailer(config(port)).send("ana@example.com", codeMessage("01234567", "en")).catch((reason: unknown) => reason);
     expect(error).toMatchObject({ code: "EENVELOPE", responseCode: 550 });
+    // The API's own password refused isn't told as the address's trouble: notices go by it.
+    server!.close();
+    const other = await mailServer(["AUTH PLAIN"], { shut: "535 not you" });
+    await expect(smtpMailer(config(other.port, { user: "keys", password: "hunter2" })).send("ana@example.com", codeMessage("01234567", "en"))).rejects.toMatchObject({ code: "EAUTH", responseCode: 535 });
   });
 });

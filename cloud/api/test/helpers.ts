@@ -226,12 +226,12 @@ export interface Account {
   auth: { authorization: string };
 }
 
-/** The code in the last message sent. */
-export const lastCode = (h: Harness): string => /^\d{8}$/m.exec(h.mail.sent.at(-1)?.text ?? "")?.[0] ?? "";
+/** The last code sent. */
+export const lastCode = (h: Harness): string => h.mail.sent.map(({ text }) => /^\d{8}$/m.exec(text)?.[0]).findLast(Boolean) ?? "";
 
 /** Starts a sign-up and gives back the code sent to `email`: what a device goes on with. */
-export async function confirmedStart(h: Harness, email: string): Promise<{ accountID: string; serverSalt: string; iterations: number; totp: { uri: string } }> {
-  const start = await h.app.inject({ method: "POST", url: "/v1/signup/start", payload: { email } });
+export async function confirmedStart(h: Harness, email: string, language?: string): Promise<{ accountID: string; serverSalt: string; iterations: number; totp: { uri: string } }> {
+  const start = await h.app.inject({ method: "POST", url: "/v1/signup/start", payload: { email, language } });
   const { accountID } = start.json();
   const confirmed = await h.app.inject({ method: "POST", url: "/v1/signup/confirm", payload: { accountID: upper(accountID), code: lastCode(h) } });
   if (confirmed.statusCode !== 200) throw new Error(`not confirmed: ${start.body} ${confirmed.body}`);
@@ -246,8 +246,8 @@ export function finishing(h: Harness, email: string, { accountID, serverSalt, to
 }
 
 /** Signs up an account through the API, as a Mac would. */
-export async function signUp(h: Harness, email = "pessoa@example.com", device = new TestDevice()): Promise<Account> {
-  const started = await confirmedStart(h, email), { accountID, serverSalt, totp } = started;
+export async function signUp(h: Harness, email = "pessoa@example.com", device = new TestDevice(), language?: string): Promise<Account> {
+  const started = await confirmedStart(h, email, language), { accountID, serverSalt, totp } = started;
   const kit = new TestKit();
   const { payload, hash } = finishing(h, email, started, device, kit);
   const finish = await h.app.inject({ method: "POST", url: "/v1/signup/finish", payload });

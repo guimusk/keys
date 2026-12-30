@@ -92,13 +92,13 @@ describe("the code sent to the address", () => {
 
   it("is kept as nothing it can be guessed from without the server's key", async () => {
     const { accountID, code } = await started();
-    const columns = "account_id, email, server_salt, totp_secret, code_hash, expires_at";
+    const columns = "account_id, email, language, server_salt, totp_secret, code_hash, expires_at";
     const [row] = await h.db.query<Record<string, unknown>>(`SELECT ${columns} FROM signups`);
     expect(JSON.stringify([await h.db.query("SELECT account_id, email, encode(server_salt, 'hex'), encode(totp_secret, 'hex'), encode(code_hash, 'hex') FROM signups"), h.log])).not.toContain(code);
     // The same row under the same key is the same code, and under another it isn't.
     for (const [key, status] of [[undefined, 200], ["another-secrets-key-another-secrets-key", 400]] as const) {
       const server = await harness(key ? { secretsKey: key } : {});
-      await server.db.query(`INSERT INTO signups (${columns}) VALUES ($1, $2, $3, $4, $5, $6)`, Object.values(row!));
+      await server.db.query(`INSERT INTO signups (${columns}) VALUES ($1, $2, $3, $4, $5, $6, $7)`, Object.values(row!));
       expect((await post("confirm", { accountID, code }, server)).statusCode).toBe(status);
       await server.close();
     }
@@ -149,20 +149,18 @@ describe("whoever asked", () => {
 
 describe("the message", () => {
   it("is in the person's language, English for any other, and carries nothing of whoever asked", async () => {
-    await signUp(h, "dona@example.com");
-    h.mail.sent.length = 0;
-    const subjects: string[] = [];
-    for (const language of ["pt", "es", "en", "fr", undefined]) {
-      for (const email of ["livre", "dona"]) {
-        await h.db.query("DELETE FROM mail_counts");
-        await post("start", { email: `${email}@example.com`, language, name: "http://evil.example" });
-        subjects.push(h.mail.sent.at(-1)!.subject);
-      }
+    const asked = async (email: string, language?: string) => {
+      await h.db.query("DELETE FROM mail_counts");
+      await post("start", { email, language, name: "http://evil.example" });
+      return h.mail.sent.at(-1)!.subject;
+    };
+    const english = "Your code to create a Keys account";
+    for (const [language, code] of [["pt", "Seu código para criar uma conta no Keys"], ["es", "Tu código para crear una cuenta de Keys"], ["en", english], ["fr", english], [undefined, english]]) expect(await asked("livre@example.com", language)).toBe(code);
+    // Whoever has an account is written to in the language it was created in, whatever a stranger asks for.
+    for (const [language, taken] of [["pt", "Você já tem uma conta no Keys"], ["es", "Ya tienes una cuenta de Keys"], ["en", "You already have a Keys account"]]) {
+      await signUp(h, `${language}@example.com`, new TestDevice(), language);
+      for (const other of ["pt", "es", "en"]) expect(await asked(`${language}@example.com`, other)).toBe(taken);
     }
-    expect(subjects).toEqual([
-      "Seu código para criar uma conta no Keys", "Você já tem uma conta no Keys", "Tu código para crear una cuenta de Keys", "Ya tienes una cuenta de Keys",
-      ...Array(3).fill(["Your code to create a Keys account", "You already have a Keys account"]).flat(),
-    ]);
     for (const { text } of h.mail.sent) expect(text).not.toMatch(/evil|http|www|@/);
   });
 

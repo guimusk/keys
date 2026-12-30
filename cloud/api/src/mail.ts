@@ -88,6 +88,12 @@ export function smtpMailer({ host, port, tls, user, password, from }: MailConfig
   };
 }
 
+/** Why a message wasn't sent, to log: never the error's own words, since a mail server's name the address. */
+export function mailFailure(error: unknown): { reason: unknown; responseCode: unknown } {
+  const { code, responseCode } = error as { code?: unknown; responseCode?: unknown };
+  return { reason: code, responseCode };
+}
+
 export const languages = ["en", "es", "pt"] as const;
 export type Language = (typeof languages)[number];
 
@@ -148,7 +154,7 @@ export function takenMessage(language: Language): Message {
 
 If it was you, open Keys and sign in instead, with your master password and your authenticator.
 
-If it wasn't, there is nothing to do. Your account is as it was, and whoever asked wasn't told that it exists.
+If it wasn't, there is nothing to do about this request: it changed nothing in your account, and whoever asked wasn't told that it exists. If Keys wrote to you about anything else, do as that message says.
 `,
     },
     es: {
@@ -157,7 +163,7 @@ If it wasn't, there is nothing to do. Your account is as it was, and whoever ask
 
 Si fuiste tú, abre Keys e inicia sesión, con tu contraseña maestra y tu autenticador.
 
-Si no fuiste tú, no tienes que hacer nada. Tu cuenta sigue como estaba, y a quien lo pidió no se le dijo que existe.
+Si no fuiste tú, no tienes que hacer nada por esta petición: no cambió nada en tu cuenta, y a quien lo pidió no se le dijo que existe. Si Keys te escribió sobre otra cosa, haz lo que dice ese mensaje.
 `,
     },
     pt: {
@@ -166,7 +172,7 @@ Si no fuiste tú, no tienes que hacer nada. Tu cuenta sigue como estaba, y a qui
 
 Se foi você, abra o Keys e entre nela, com a sua senha mestra e o seu autenticador.
 
-Se não foi, não precisa fazer nada. A sua conta está como estava, e quem pediu não ficou sabendo que ela existe.
+Se não foi, não precisa fazer nada sobre este pedido: ele não mudou nada na sua conta, e quem pediu não ficou sabendo que ela existe. Se o Keys escreveu a você sobre outra coisa, faça o que aquela mensagem diz.
 `,
     },
   }[language];

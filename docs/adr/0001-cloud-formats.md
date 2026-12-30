@@ -359,8 +359,9 @@ version's is in its `link`, the lists are in `lists`).
 - **Printed one-time codes for a lost authenticator.** They would be one more thing to keep, and a
   secret that travels to the server. The sheet is already there, and already able to sign.
 - **A wait of some days before the kit's new authenticator counts,** so the owner could stop someone
-  with the sheet and the password. It would leave a stolen phone in the account meanwhile, and
-  nothing tells the owner yet. To weigh again once the server can write to them.
+  with the sheet and the password. It would keep whoever lost every device out for those days. The
+  server now tells the owner by email at once, without which a wait would be no use, but by then
+  whoever did it may have read the vault. Left for the outside review.
 - **Leaving what no device takes in the chain, and teaching devices to skip it.** The server would
   never drop anything, but every device, the web vault too, would need rules for what may be
   skipped, and one wrong rule there hides a removal. Going back needs none.
