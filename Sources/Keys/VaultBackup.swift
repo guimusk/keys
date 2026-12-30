@@ -231,6 +231,9 @@ extension EnvironmentSet {
         let names = Set(variables.map(\.key)).subtracting([""])
         var result = self
         result.variables = missing.filter { names.contains($0.key) } + variables + missing.filter { !names.contains($0.key) }
+        // What a comment that came with them hides stays hidden.
+        result.secretNames += older.secretNames
+        result.rememberSecrets()
         return result
     }
 }

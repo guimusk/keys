@@ -16,6 +16,8 @@ struct EnvironmentSection: View {
     var query = ""
     /// The set whose title is being typed, in any of the project's sections.
     @Binding var naming: SetNaming?
+    /// The variable whose name or comment is being typed, in any of the project's sections.
+    @Binding var typing: Variable.ID?
     let addVariable: () -> Void
     @State private var confirmingDelete = false
     @State private var notice: String?
@@ -30,17 +32,17 @@ struct EnvironmentSection: View {
 
     var body: some View {
         if let environment {
-            let visible = environment.variables(matching: query)
+            let visible = environment.variables(matching: query, or: typing)
             // One with no variables that is being written as text, or has comments, shows it whichever way the others are seen.
             let asText = asDotEnv || (environment.variables.isEmpty && !(environment.isBlank && draft.wrappedValue == nil))
-            let typing = open && asText && !searching && draft.wrappedValue?.isChanged == true
+            let writing = open && asText && !searching && draft.wrappedValue?.isChanged == true
             VStack(alignment: .leading, spacing: 8) {
-                header(environment, typing: typing)
+                header(environment, typing: writing)
                 if environment.name.isEmpty && !searching { suggestions }
                 if open { content(environment, visible: visible, asText: asText) }
             }
             // The time limit waits a little rather than lock over what is being typed.
-            .onChange(of: typing || isNaming, initial: true) { _, busy in vault.setUnsavedText(busy, for: environmentID) }
+            .onChange(of: writing || isNaming, initial: true) { _, busy in vault.setUnsavedText(busy, for: environmentID) }
             .onDisappear { vault.setUnsavedText(false, for: environmentID) }
             .confirmationDialog(localized("Apagar o conjunto \(environment.displayName)?"), isPresented: $confirmingDelete) {
                 Button(localized("Apagar conjunto"), role: .destructive, action: delete)
@@ -75,7 +77,11 @@ struct EnvironmentSection: View {
                     ForEach(visible) { variable in
                         if variable.id != visible.first?.id { RowDivider() }
                         if let binding = binding(for: variable.id) {
-                            VariableRow(variable: binding, isSecret: environment.isSecret, showsPart: !searching) { remove(variable.id) }
+                            VariableRow(variable: binding, isSecret: environment.isSecret, showsPart: !searching) { isTyping in
+                                if isTyping { typing = variable.id } else if typing == variable.id { typing = nil }
+                            } remove: {
+                                remove(variable.id)
+                            }
                         }
                     }
                     if !searching, !environment.below.isEmpty {
@@ -285,11 +291,7 @@ struct EnvironmentSection: View {
         guard let current = environment?.variables.first(where: { $0.id == id }) else { return nil }
         return Binding(
             get: { environment?.variables.first { $0.id == id } ?? current },
-            set: { new in
-                update { environment in
-                    if let index = environment.variables.firstIndex(where: { $0.id == id }) { environment.variables[index] = new }
-                }
-            }
+            set: { new in update { $0.change(to: new) } }
         )
     }
 
@@ -648,9 +650,12 @@ struct VariableRow: View {
     var isSecret: (String) -> Bool = Variable.looksSecret
     /// Shows the comments of the part of the set that starts here; not while a search hides some of it.
     var showsPart = true
+    /// Told when its name or a comment begins to be typed and when that ends.
+    var typing: (Bool) -> Void = { _ in }
     let remove: () -> Void
     @State private var revealed = false
     @State private var writing: Writing?
+    @FocusState private var isNaming: Bool
 
     /// A comment being typed: which one, and the variable as it was, to put its comments back.
     private struct Writing {
@@ -678,6 +683,8 @@ struct VariableRow: View {
             comment(.atTheEnd, lines: variable.comment.isEmpty ? [] : ["# \(variable.comment)"])
         }
         .padding(.vertical, 6)
+        .onChange(of: isNaming || writing != nil) { _, now in typing(now) }
+        .onDisappear { typing(false) }
     }
 
     /// A comment to read, which a click opens to type in.
@@ -713,6 +720,7 @@ struct VariableRow: View {
         HStack(spacing: 8) {
             TextField("NAME", text: $variable.key)
                 .textFieldStyle(.code)
+                .focused($isNaming)
                 .frame(width: 230)
             Group {
                 if variable.isSecret && !revealed {

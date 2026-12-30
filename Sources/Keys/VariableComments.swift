@@ -101,10 +101,17 @@ struct CommentField: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             guard let view = notification.object as? CommentTextView else { return }
-            // Pasted with line breaks, where there is only one line.
-            if !field.severalLines, view.string.contains(where: \.isNewline) { view.string = DotEnv.oneLine(view.string) }
             field.text = view.string
             view.invalidateIntrinsicContentSize()
+        }
+
+        /// Pasted with line breaks where there is only one line, it goes in without them. Before the
+        /// change and not after it, or undoing would look for text that is no longer there.
+        func textView(_ view: NSTextView, shouldChangeTextIn range: NSRange, replacementString text: String?) -> Bool {
+            guard !field.severalLines, let text, text.contains(where: \.isNewline) else { return true }
+            let lines = text.components(separatedBy: .newlines).filter { !$0.isEmpty }
+            if !lines.isEmpty { view.insertText(lines.joined(separator: " "), replacementRange: range) }
+            return false
         }
 
         func textDidEndEditing(_ notification: Notification) { field.close() }

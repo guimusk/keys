@@ -11,8 +11,11 @@ extension EnvironmentSet {
 
     /// The variables `query` finds, by their own name, their comments or the set's title; all of
     /// them without one.
-    func variables(matching query: String) -> [Variable] {
-        variables.filter { Search.contains(query, in: [$0.key, name] + searchableComments(of: $0)) }
+    ///
+    /// Also `typing`, the one being typed in, if any: a search doesn't take the field away when what
+    /// it found is no longer there.
+    func variables(matching query: String, or typing: Variable.ID? = nil) -> [Variable] {
+        variables.filter { $0.id == typing || Search.contains(query, in: [$0.key, name] + searchableComments(of: $0)) }
     }
 
     /// A variable's own comments, for a search: without the secrets they give (see `secretPart`).
@@ -74,18 +77,38 @@ extension EnvironmentSet {
     /// Whether a variable called `name` is a secret here: as the set has it, or had it before it was
     /// commented out, or else by its name.
     func isSecret(_ name: String) -> Bool {
-        variables.last { $0.key == name }?.isSecret ?? (secretNames.contains(name) || Variable.looksSecret(name))
+        if secretNames.contains(name) { return true }
+        let named = variables.filter { $0.key == name }
+        return named.isEmpty ? Variable.looksSecret(name) : named.contains(where: \.isSecret)
     }
 
     /// Keeps in `secretNames` those of `before`, the variables until now, and those already there
-    /// that a comment gives a value to.
-    mutating func rememberSecrets(of before: [Variable]) {
+    /// that a comment gives a value to and nothing else tells are secrets.
+    mutating func rememberSecrets(of before: [Variable] = []) {
         let names = secretNames + before.filter { $0.isSecret && !Variable.looksSecret($0.key) }.map(\.key)
         guard !names.isEmpty else { return }
-        let comments = comments.joined().filter { $0.contains("=") }
-        secretNames = Set(names).filter { name in
-            comments.contains { DotEnv.secretPart(ofComment: $0, isSecret: { $0 == name }) != nil }
-        }.sorted()
+        let given = namesInComments, told = Set(variables.filter(\.isSecret).map(\.key))
+        secretNames = Set(names).filter { given.contains($0) && !told.contains($0) }.sorted()
+    }
+
+    private var namesInComments: Set<String> { Set(comments.joined().flatMap(DotEnv.names)) }
+
+    /// Changes a variable for `new`, the same one after an edit in the list. A value a comment gives
+    /// stays hidden whatever the variable is now called; only saying it isn't a secret shows it.
+    mutating func change(to new: Variable) {
+        guard let index = variables.firstIndex(where: { $0.id == new.id }) else { return }
+        let old = variables[index]
+        guard old.key != new.key || old.isSecret != new.isSecret else {
+            variables[index] = new
+            return
+        }
+        let hidden = namesInComments.filter(isSecret)
+        variables[index] = new
+        if old.key != new.key {
+            secretNames = Set(secretNames).union(hidden.filter { !isSecret($0) }).sorted()
+        } else if !new.isSecret {
+            secretNames.removeAll { $0 == new.key }
+        }
     }
 
     /// Only the variables `query` finds, with the comments that are theirs and not of a whole part
@@ -93,6 +116,8 @@ extension EnvironmentSet {
     func found(by query: String) -> EnvironmentSet {
         var result = self
         result.below = []
+        // Those left out still tell which comments have a secret.
+        result.secretNames = Set(secretNames + variables.filter(\.isSecret).map(\.key)).sorted()
         result.variables = variables(matching: query).map { variable in
             var variable = variable
             variable.above = variable.ownComments
@@ -106,13 +131,26 @@ extension EnvironmentSet {
         below = DotEnv.trimmedBelow(below.isEmpty ? lines : below + lines.filter { !$0.isEmpty && !below.contains($0) })
     }
 
-    /// Brings in what `draft` changed since it began, removing nothing. Where only a comment
-    /// changed, the value stays as it is now.
+    /// Brings in what `draft` changed since it began, removing nothing. What it didn't change, a
+    /// value or a comment, stays as it is now.
     @discardableResult
     mutating func join(_ draft: EnvironmentDraft) -> (added: Int, updated: Int) {
-        let result = merge(draft.changes, below: draft.commentsAddedBelow)
-        for entry in draft.commentChanges {
-            if let index = variables.lastIndex(where: { $0.key == entry.key }) { variables[index].takeComments(from: entry) }
+        let began = draft.began
+        let here = Set(variables.map(\.key))
+        let changes = draft.changes
+        let result = merge(changes.map { here.contains($0.key) ? DotEnv.Entry(key: $0.key, value: $0.value) : $0 }, below: draft.commentsAddedBelow)
+        for entry in changes + draft.commentChanges {
+            if !here.contains(entry.key) {
+                // Deleted meanwhile, and not brought back by a new value: what was written about it
+                // goes to the end.
+                guard !variables.contains(where: { $0.key == entry.key }) else { continue }
+                var written = Variable(key: entry.key)
+                written.joinComments(of: entry, since: began[entry.key])
+                let before = began[entry.key]?.above ?? []
+                addBelow(written.above.filter { !before.contains($0) } + (written.comment.isEmpty ? [] : ["# \(written.comment)"]))
+            } else if let index = variables.lastIndex(where: { $0.key == entry.key }) {
+                variables[index].joinComments(of: entry, since: began[entry.key])
+            }
         }
         return result
     }
@@ -121,13 +159,14 @@ extension EnvironmentSet {
     /// the title of a part of the set, stay for what comes next.
     mutating func removeVariable(_ id: Variable.ID) -> RemovedVariable? {
         guard let index = variables.firstIndex(where: { $0.id == id }) else { return nil }
+        let names = secretNames
         let variable = variables.remove(at: index)
         defer { rememberSecrets(of: [variable]) }
         let before = linesAbove(index)
         var staying = Array(variable.above.dropLast(variable.ownComments.count))
         if before.first == "", staying.last == "" { staying.removeLast() }
         setLines(staying + before, above: index)
-        return RemovedVariable(variable: variable, index: index, before: before, after: linesAbove(index))
+        return RemovedVariable(variable: variable, index: index, before: before, after: linesAbove(index), secretNames: names)
     }
 
     /// Puts a variable back where it was, once, with its comments.
@@ -142,6 +181,8 @@ extension EnvironmentSet {
             variable.above = variable.ownComments
         }
         variables.insert(variable, at: index)
+        secretNames += removed.secretNames
+        rememberSecrets()
     }
 
     /// The lines above the variable at `index`, or below them all.
@@ -189,10 +230,35 @@ extension Variable {
         comment = DotEnv.oneLine(String(text.trimmingCharacters(in: .whitespacesAndNewlines).drop { $0 == "#" }))
     }
 
-    /// Changes its comments for those of `entry`, where it has any.
+    /// Changes its comments for those of `entry`, where it has any: the part's, its own and the one
+    /// at the end of the line, each by itself.
     mutating func takeComments(from entry: DotEnv.Entry) {
-        if entry.above.contains(where: { !$0.isEmpty }) { above = entry.above }
+        if entry.above.contains(where: { !$0.isEmpty }) {
+            let theirs = Variable(entry, isSecret: false)
+            // Never twice, when what was of the part is now its own, or the other way around.
+            let part = linesOfPart.filter { $0.isEmpty || !theirs.ownComments.contains($0) }
+            let own = ownComments.filter { !theirs.above.contains($0) }
+            let keepsPart = !theirs.linesOfPart.contains { !$0.isEmpty } && part.contains { !$0.isEmpty }
+            above = (keepsPart ? part : theirs.linesOfPart) + (theirs.ownComments.isEmpty ? own : theirs.ownComments)
+        }
         if !entry.comment.isEmpty { comment = entry.comment }
+    }
+
+    /// Brings in the comments of `entry`, a draft's, that aren't as in `old`, what the draft began
+    /// with. Where they were changed here too, both stay.
+    mutating func joinComments(of entry: DotEnv.Entry, since old: DotEnv.Entry?) {
+        let before = old?.above ?? []
+        if above == before {
+            if entry.above.contains(where: { !$0.isEmpty }) { above = entry.above }
+        } else {
+            above += entry.above.filter { !$0.isEmpty && !before.contains($0) && !above.contains($0) }
+        }
+        guard !entry.comment.isEmpty, entry.comment != old?.comment, entry.comment != comment else { return }
+        if comment.isEmpty || comment == old?.comment {
+            comment = entry.comment
+        } else {
+            above.append("# \(entry.comment)")
+        }
     }
 }
 
@@ -209,6 +275,8 @@ struct RemovedVariable: Equatable {
     /// The lines above what came after it, before it was taken out and after.
     let before: [String]
     let after: [String]
+    /// The set's `secretNames` before it was taken out.
+    let secretNames: [String]
 }
 
 /// A set taken out of a project, to put it back.

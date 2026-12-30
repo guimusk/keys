@@ -249,6 +249,29 @@ enum DotEnv {
         return lines.joined(separator: "\n") + (lines.isEmpty ? "" : "\n")
     }
 
+    /// `entries` with each key once, where it first shows up: the last value wins, as dotenv loaders
+    /// do, and no comment is lost with the line that goes.
+    static func unrepeated(_ entries: [Entry]) -> [Entry] {
+        var order: [String] = []
+        var last: [String: Entry] = [:]
+        for var entry in entries {
+            if let earlier = last[entry.key] {
+                entry.above = earlier.above + entry.above
+                if entry.comment.isEmpty { entry.comment = earlier.comment }
+            } else {
+                order.append(entry.key)
+            }
+            last[entry.key] = entry
+        }
+        return order.compactMap { last[$0] }
+    }
+
+    /// The names a comment gives a value to, as `# OLD_TOKEN=…` does.
+    static func names(inComment comment: String) -> [String] {
+        guard comment.contains("=") else { return [] }
+        return comment.matches(of: #/([A-Za-z_][A-Za-z0-9_.\-]*)\s*=\s*/#).filter { $0.range.upperBound < comment.endIndex }.map { String($0.output.1) }
+    }
+
     /// The part of a comment that gives a secret's value, as in `# OLD_TOKEN=…`: what is after the
     /// "=" of the first name `isSecret` says is one, to the end. A secret written any other way
     /// can't be told from the rest.
@@ -276,13 +299,18 @@ enum DotEnv {
     static func quoted(_ value: String) -> String {
         let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-./:@,+=%")
         if value.unicodeScalars.allSatisfy(plain.contains) { return value }
-        if !value.contains("'"), !value.contains("\n"), !value.contains("\r") { return "'\(value)'" }
-        let escaped = value
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-            .replacingOccurrences(of: "\n", with: "\\n")
-            .replacingOccurrences(of: "\r", with: "\\r")
-        return "\"\(escaped)\""
+        // By scalar: a Windows line break is one character, neither "\n" nor "\r".
+        if !value.unicodeScalars.contains(where: { $0 == "'" || $0 == "\n" || $0 == "\r" }) { return "'\(value)'" }
+        var escaped = String.UnicodeScalarView()
+        for scalar in value.unicodeScalars {
+            switch scalar {
+            case "\\", "\"": escaped.append(contentsOf: ["\\", scalar])
+            case "\n": escaped.append(contentsOf: ["\\", "n"])
+            case "\r": escaped.append(contentsOf: ["\\", "r"])
+            default: escaped.append(scalar)
+            }
+        }
+        return "\"\(String(escaped))\""
     }
 
     /// One line of an environment shown as a `.env` file: the key, and the value as it would be
@@ -351,7 +379,13 @@ enum DotEnv {
         while place <= last {
             let end = min(long[place] ?? end(ofLineAt: place), last)
             let line = string.substring(with: NSRange(location: place, length: end - place))
-            lines.append(long[place] == nil ? line : String(format(parse(line)).dropLast()))
+            if long[place] == nil {
+                lines.append(line)
+            } else {
+                // A "\r" left at the end, half of a Windows line break, isn't part of the variable.
+                let half = line.utf16.last == 13
+                lines.append(format(parse(half ? String(line.dropLast()) : line)).dropLast() + (half ? "\r" : ""))
+            }
             place = end + 1
         }
         func isBlank(_ line: String) -> Bool { line.allSatisfy(\.isWhitespace) }
@@ -460,18 +494,14 @@ extension EnvironmentDraft {
         return DotEnv.linesBelow(text).filter { !before.contains($0) }
     }
 
-    /// The last entry of each key, where it first shows up in the text, that is `different` from
-    /// the one the draft began with.
+    /// What the draft began with, by name.
+    var began: [String: DotEnv.Entry] {
+        Dictionary(uniqueKeysWithValues: DotEnv.unrepeated(DotEnv.parse(base)).map { ($0.key, $0) })
+    }
+
+    /// The entries that are `different` from the ones the draft began with.
     private func changedEntries(_ different: (DotEnv.Entry, DotEnv.Entry?) -> Bool) -> [DotEnv.Entry] {
-        func last(_ entries: [DotEnv.Entry]) -> [String: DotEnv.Entry] {
-            entries.reduce(into: [:]) { $0[$1.key] = $1 }
-        }
-        let entries = DotEnv.parse(text)
-        let before = last(DotEnv.parse(base)), after = last(entries)
-        var seen: Set<String> = []
-        return entries.compactMap { entry in
-            guard seen.insert(entry.key).inserted, let latest = after[entry.key], different(latest, before[entry.key]) else { return nil }
-            return latest
-        }
+        let before = began
+        return DotEnv.unrepeated(DotEnv.parse(text)).filter { different($0, before[$0.key]) }
     }
 }

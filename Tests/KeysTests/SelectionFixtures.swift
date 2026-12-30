@@ -234,3 +234,21 @@ func pressedInComment(_ key: CommentKey, severalLines: Bool = true) -> String {
     }
     return text + ended
 }
+
+/// The comment "ask Ana ", at the end of a line, after pasting `text` in it and undoing that.
+@MainActor
+func undonePasteInComment(_ text: String) -> String {
+    let view = comment("ask Ana ")
+    let field = CommentField(text: .constant(""), severalLines: false, isSecret: { _ in false }, close: {}, cancel: {})
+    let coordinator = CommentField.Coordinator(field: field)
+    view.delegate = coordinator
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: .titled, backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    window.contentView = view
+    window.makeFirstResponder(view)
+    view.setSelectedRange(NSRange(location: view.string.utf16.count, length: 0))
+    view.insertText(text, replacementRange: view.selectedRange())
+    guard !view.string.contains(where: \.isNewline) else { return "a line break" }
+    if view.undoManager?.canUndo == true { view.undoManager?.undo() }
+    return view.string
+}
