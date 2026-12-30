@@ -152,14 +152,16 @@ struct Variable: Codable, Identifiable, Hashable {
     var id = UUID()
     var key = ""
     var value = ""
-    /// Secret values are hidden on screen and copied as concealed, so clipboard managers skip them.
-    var isSecret = false
+    /// Hidden on screen and copied as concealed, so clipboard managers skip it. Every variable is,
+    /// whatever its name, until the person says this one can be seen.
+    var isSecret = true
     /// The lines right above it in its set's text: comments with their "#", and "" for a blank one.
     var above: [String] = []
     /// The comment at the end of its line, without the "#".
     var comment = ""
 
-    /// Whether a variable called `key` most likely holds a secret, for variables that arrive by import.
+    /// Whether `key` most likely names a secret, for one that only a comment gives a value to: most
+    /// comments with a "=" are there to be read.
     static func looksSecret(_ key: String) -> Bool {
         let key = key.uppercased()
         return ["SECRET", "TOKEN", "PASSWORD", "PASSWD", "PASS", "KEY", "PRIVATE", "CREDENTIAL", "AUTH", "DSN", "DATABASE_URL"]
@@ -248,9 +250,9 @@ struct Credential: Codable, Identifiable, Hashable {
 
 extension EnvironmentSet {
     /// Adds `entries` (from a .env file) to the set: a key it already has takes the new value, a
-    /// new key is added at the end, marked secret when its name suggests one. When a file repeats
-    /// a key, the last value wins, as dotenv loaders do. Their comments come too, in place of the
-    /// variable's; where they have none, the variable keeps its own.
+    /// new key is added at the end, hidden. When a file repeats a key, the last value wins, as
+    /// dotenv loaders do. Their comments come too, in place of the variable's; where they have
+    /// none, the variable keeps its own.
     @discardableResult
     mutating func merge(_ entries: [DotEnv.Entry], below: [String] = []) -> (added: Int, updated: Int) {
         var added = 0
@@ -264,7 +266,7 @@ extension EnvironmentSet {
                 }
                 variables[index].takeComments(from: entry)
             } else {
-                variables.append(Variable(entry, isSecret: isSecret(entry.key)))
+                variables.append(Variable(entry))
                 added += 1
             }
         }
@@ -273,10 +275,10 @@ extension EnvironmentSet {
     }
 
     /// Makes the set what `entries` (an edited .env file) say, in their order: a key it already had
-    /// keeps its variable (and whether it's secret) with the new value, a new key is added and
-    /// marked secret when its name suggests one, and a key no longer there is removed. When the
-    /// text repeats a key, the last value wins, as dotenv loaders do. Variables still without a
-    /// name aren't in the text, so they stay, at the end. Comments become those of the text.
+    /// keeps its variable (and whether it's hidden) with the new value, a new key is added, hidden,
+    /// and a key no longer there is removed. When the text repeats a key, the last value wins, as
+    /// dotenv loaders do. Variables still without a name aren't in the text, so they stay, at the
+    /// end. Comments become those of the text.
     @discardableResult
     mutating func replaceVariables(with entries: [DotEnv.Entry], below: [String] = []) -> (added: Int, updated: Int, removed: Int) {
         let entries = DotEnv.unrepeated(entries)
@@ -294,7 +296,7 @@ extension EnvironmentSet {
                 return variable
             }
             added += 1
-            return Variable(entry, isSecret: isSecret(entry.key))
+            return Variable(entry)
         }
         let named = variables.filter { !$0.key.isEmpty }
         let removed = named.filter { !names.contains($0.key) }.count
@@ -776,12 +778,28 @@ extension EnvironmentSet {
 }
 
 extension Variable {
+    /// `isOpen` says the person chose to see it. Before there was one, a variable whose name didn't
+    /// look secret was saved as not being one with nobody saying so: those are hidden now.
+    /// `isSecret` is still written, for the apps that go by it.
+    private enum CodingKeys: String, CodingKey { case id, key, value, isSecret, isOpen, above, comment }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(key, forKey: .key)
+        try container.encode(value, forKey: .value)
+        try container.encode(isSecret, forKey: .isSecret)
+        try container.encode(!isSecret, forKey: .isOpen)
+        try container.encode(above, forKey: .above)
+        try container.encode(comment, forKey: .comment)
+    }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.value(.id, or: UUID())
         key = try container.value(.key, or: "")
         value = try container.value(.value, or: "")
-        isSecret = try container.value(.isSecret, or: false)
+        isSecret = try !container.value(.isOpen, or: false)
         above = try container.value(.above, or: [])
         comment = try container.value(.comment, or: "")
     }

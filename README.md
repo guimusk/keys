@@ -97,15 +97,18 @@ Its icon is a solid key pointing down.
 - Each set is edited in place as a list or as the text of its `.env`. Text you haven't saved stays as
   a draft, sealed with the vault: it is there after you switch projects or the vault locks, and
   changes nothing until you save it.
-- Import a `.env` file or paste one; values already there are updated, new keys added, and names
-  like `*_TOKEN`, `*_SECRET` or `DATABASE_URL` are marked secret on the way in. A line that can't be
-  read, such as one with an unmatched quote, is pointed out by its number: the text editor won't save
-  until you fix it, and an import brings in the rest, so look at those lines before deleting the file.
+- Import a `.env` file or paste one; values already there are updated, new keys added. A line that
+  can't be read, such as one with an unmatched quote, is pointed out by its number: the text editor
+  won't save until you fix it, and an import brings in the rest, so look at those lines before
+  deleting the file.
+- **Every value is hidden** (••••) until you ask to see it, whatever the variable's name. The padlock
+  of a variable keeps that one always in sight, for a port or a public address.
 - **Comments stay where you wrote them**: what comes after a `#`, on a line of its own or at the end of
   one, and the blank lines. They follow their variable when it changes, is copied with its set or is
   deleted and put back, and go along when the set is copied or saved as `.env`. Importing a file over
-  a set brings the file's comments, and keeps yours where it has none. A secret commented out
-  (`# API_TOKEN=…`) is hidden like the others, and so is a variable you had marked secret.
+  a set brings the file's comments, and keeps yours where it has none. A variable commented
+  out stays hidden, and so does a comment that gives a value to a name like `*_TOKEN`, `*_SECRET` or
+  `DATABASE_URL`.
 - **Write them anywhere**: in the list, the `#` button of a variable adds or edits its comment, shown
   above it; in the text, ⌘/ turns the selected lines into comments and back. For tools that trip on a
   `#`, the set's menu has a copy without comments.

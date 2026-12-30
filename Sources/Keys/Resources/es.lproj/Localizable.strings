@@ -135,8 +135,8 @@
 "Adicionar variável" = "Añadir variable";
 "valor" = "valor";
 "Copiar o valor" = "Copiar el valor";
-"Secreta: oculta na tela" = "Secreta: oculta en pantalla";
-"Marcar como secreta" = "Marcar como secreta";
+"Oculta. Clique para deixar sempre à mostra" = "Oculta. Haz clic para mostrarla siempre";
+"Sempre à mostra. Clique para ocultar" = "Siempre visible. Haz clic para ocultarla";
 
 /* Accesses */
 "Nenhum acesso" = "Ningún acceso";

@@ -74,8 +74,14 @@ extension EnvironmentSet {
         return (named, DotEnv.trimmedBelow(waiting + below))
     }
 
-    /// Whether a variable called `name` is a secret here: as the set has it, or had it before it was
-    /// commented out, or else by its name.
+    /// Whether the value of a variable called `name` is hidden here: unless the person chose to see it.
+    func hidesValue(of name: String) -> Bool {
+        let named = variables.filter { $0.key == name }
+        return named.isEmpty || named.contains(where: \.isSecret)
+    }
+
+    /// Whether what a comment gives `name` is a secret here: as the set has it, or had it before it
+    /// was commented out, or else by its name.
     func isSecret(_ name: String) -> Bool {
         if secretNames.contains(name) { return true }
         let named = variables.filter { $0.key == name }
@@ -196,8 +202,8 @@ extension EnvironmentSet {
 }
 
 extension Variable {
-    init(_ entry: DotEnv.Entry, isSecret: Bool) {
-        self.init(key: entry.key, value: entry.value, isSecret: isSecret, above: entry.above, comment: entry.comment)
+    init(_ entry: DotEnv.Entry) {
+        self.init(key: entry.key, value: entry.value, above: entry.above, comment: entry.comment)
     }
 
     var hasComments: Bool { !comment.isEmpty || above.contains { !$0.isEmpty } }
@@ -234,7 +240,7 @@ extension Variable {
     /// at the end of the line, each by itself.
     mutating func takeComments(from entry: DotEnv.Entry) {
         if entry.above.contains(where: { !$0.isEmpty }) {
-            let theirs = Variable(entry, isSecret: false)
+            let theirs = Variable(entry)
             // Never twice, when what was of the part is now its own, or the other way around.
             let part = linesOfPart.filter { $0.isEmpty || !theirs.ownComments.contains($0) }
             let own = ownComments.filter { !theirs.above.contains($0) }
@@ -264,7 +270,7 @@ extension Variable {
 
 extension EnvironmentDraft {
     var hasComments: Bool {
-        DotEnv.parse(text).contains { Variable($0, isSecret: false).hasComments } || !DotEnv.linesBelow(text).isEmpty
+        DotEnv.parse(text).contains { Variable($0).hasComments } || !DotEnv.linesBelow(text).isEmpty
     }
 }
 

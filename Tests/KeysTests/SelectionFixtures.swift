@@ -113,15 +113,16 @@ func guardedField(_ text: String) -> (copied: [String], others: [String], left: 
 // MARK: The editor
 
 @MainActor
-private func editor(_ text: String) -> DotEnvEditorView {
+private func editor(_ text: String, showing open: [String] = []) -> DotEnvEditorView {
     let view = DotEnvEditorView()
+    view.hidesValue = { !open.contains($0) }
     view.show(text, in: .dark)
     return view
 }
 
 @MainActor
-func copiedInEditor(_ part: String, of text: String) -> String? {
-    let view = editor(text)
+func copiedInEditor(_ part: String, of text: String, showing open: [String] = []) -> String? {
+    let view = editor(text, showing: open)
     var copied: String?
     view.copyOut = { copied = said($0) }
     view.setSelectedRange((view.string as NSString).range(of: part))

@@ -174,7 +174,7 @@ struct VariableCommentTests {
 
     @Test func aCommentFollowsWhatThePersonSaysIsSecret() {
         let set = EnvironmentSet(name: "", variables: [
-            Variable(key: "PUBLIC_KEY", value: "x", above: ["# PUBLIC_KEY=y"]),
+            Variable(key: "PUBLIC_KEY", value: "x", isSecret: false, above: ["# PUBLIC_KEY=y"]),
             Variable(key: "CITY", value: "x", isSecret: true, above: ["# CITY=y"]),
         ])
         #expect(DotEnvText(set, revealing: false).string == "# PUBLIC_KEY=y\nPUBLIC_KEY=x\n# CITY=\(DotEnv.mask)\nCITY=\(DotEnv.mask)")
@@ -186,12 +186,14 @@ struct VariableCommentTests {
         let text = DotEnvText(set("# a\n\nA=1\n"), revealing: false)
         #expect(text.lines.map { $0?.key } == [nil, nil, "A"])
         #expect(text.wholeLine(1) == nil)
-        #expect(text.wholeLine(2) == DotEnvText.Copy(text: "A=1", secret: false))
+        #expect(text.wholeLine(2) == DotEnvText.Copy(text: "A=1", secret: true))
     }
 
     @Test @MainActor func theEditorCopiesASecretAsOneAndTheRestAsText() {
         let text = "# TOKEN=old\nPORT=3000\nPIX_TOKEN=made-up # note\n"
-        #expect(copiedInEditor("PORT=3000", of: text) == "PORT=3000")
+        #expect(copiedInEditor("PORT=3000", of: text) == "PORT=3000 secret")
+        #expect(copiedInEditor("PORT=3000", of: text, showing: ["PORT"]) == "PORT=3000")
+        #expect(copiedInEditor("PORT=", of: text) == "PORT=")
         #expect(copiedInEditor("# note", of: text) == "# note")
         #expect(copiedInEditor("made", of: text) == "made secret")
         #expect(copiedInEditor("ld", of: text) == "ld secret")

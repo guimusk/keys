@@ -179,10 +179,10 @@ func variableNames(_ matches: [QuickMatch]) -> [String] {
 /// How a set shows a comment with a value of PIN, a secret only the older copy knew of, after a
 /// backup brings back the variable the comment is of.
 func commentHiddenAfterMerging() throws -> String {
-    var set = EnvironmentSet(name: "production", variables: [Variable(key: "B", value: "1")])
+    var set = EnvironmentSet(name: "production", variables: [Variable(key: "B", value: "1", isSecret: false)])
     var project = Project(name: "Shop", environments: [set], updatedAt: Date(timeIntervalSinceReferenceDate: 100))
     let newer = VaultContents(projects: [project])
-    set.variables.append(Variable(key: "A", value: "1", above: ["# PIN=1111"]))
+    set.variables.append(Variable(key: "A", value: "1", isSecret: false, above: ["# PIN=1111"]))
     set.secretNames = ["PIN"]
     project.environments = [set]
     project.updatedAt = Date(timeIntervalSinceReferenceDate: 0)

@@ -5,7 +5,9 @@ import SwiftUI
 /// (see `GuardedTextView`): the secrets are all on screen here.
 struct DotEnvEditor: NSViewRepresentable {
     @Binding var text: String
-    /// Whether a variable of this name is a secret in the set being edited.
+    /// Whether a variable of this name is hidden in the set being edited, and whether a comment that
+    /// gives it a value has a secret.
+    let hidesValue: (String) -> Bool
     let isSecret: (String) -> Bool
     /// Ready to type as soon as it shows.
     let takesFocus: Bool
@@ -26,6 +28,7 @@ struct DotEnvEditor: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.text = $text
         guard let view = scroll.documentView as? DotEnvEditorView else { return }
+        view.hidesValue = hidesValue
         view.isSecret = isSecret
         view.show(text, in: colorScheme)
     }
@@ -47,6 +50,7 @@ struct DotEnvEditor: NSViewRepresentable {
 }
 
 final class DotEnvEditorView: GuardedEditorView {
+    var hidesValue: (String) -> Bool = { _ in true }
     var isSecret: (String) -> Bool = Variable.looksSecret
     private var scheme: ColorScheme?
     /// Where the secrets are.
@@ -93,7 +97,7 @@ final class DotEnvEditorView: GuardedEditorView {
             case .comment: .comment
             }
             storage.addAttribute(.foregroundColor, value: DotEnvStyle.color(of: kind, text), range: place)
-            if token.kind == .value, isSecret(token.key) { secrets.append(place) }
+            if token.kind == .value, hidesValue(token.key) { secrets.append(place) }
             if token.kind == .comment, let part = DotEnv.secretPart(ofComment: text, isSecret: isSecret) {
                 let inside = NSRange(part, in: text)
                 secrets.append(NSRange(location: place.location + inside.location, length: inside.length))

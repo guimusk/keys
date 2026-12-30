@@ -575,7 +575,7 @@ struct DotEnvView: View {
     private var editor: some View {
         VStack(alignment: .leading, spacing: 10) {
             // Just opened, and not a draft from before: ready to type.
-            DotEnvEditor(text: text, isSecret: set.isSecret, takesFocus: draft.wrappedValue?.isChanged == false)
+            DotEnvEditor(text: text, hidesValue: set.hidesValue, isSecret: set.isSecret, takesFocus: draft.wrappedValue?.isChanged == false)
                 // About as tall as the lines, with room to add a few, up to a screenful.
                 .frame(height: min(max(CGFloat(text.wrappedValue.split(separator: "\n", omittingEmptySubsequences: false).count + 2) * 19, 120), 420))
                 .onChange(of: text.wrappedValue) { problem = nil }
@@ -752,7 +752,7 @@ struct VariableRow: View {
             }
             IconButton(
                 symbol: variable.isSecret ? "lock.fill" : "lock.open",
-                help: variable.isSecret ? localized("Secreta: oculta na tela") : localized("Marcar como secreta"),
+                help: variable.isSecret ? localized("Oculta. Clique para deixar sempre à mostra") : localized("Sempre à mostra. Clique para ocultar"),
                 color: variable.isSecret ? Theme.accent : Theme.paper.opacity(0.7)
             ) {
                 variable.isSecret.toggle()
