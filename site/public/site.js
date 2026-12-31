@@ -93,6 +93,7 @@ addEventListener('click', (e) => {
 
 /* ---------- Um .env, lido e escrito como no app (DotEnv.swift) ---------- */
 // A set: its variables, each with the comments and blank lines above it, and the lines below the last one.
+// Every value is hidden, whatever its name. Only a name that a comment gives a value to is judged by how it looks.
 function looksSecret(k) { return ['SECRET','TOKEN','PASSWORD','PASSWD','PASS','KEY','PRIVATE','CREDENTIAL','AUTH','DSN','DATABASE_URL'].some((w) => k.toUpperCase().includes(w)); }
 function readEnv(text) {
 	const vars = []; let above = [];
@@ -102,7 +103,7 @@ function readEnv(text) {
 		const m = line.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=(.*)$/); if (!m) continue;
 		const quoted = m[2].trim().match(/^(['"`])(.*?)\1\s*;?\s*(#.*)?$/), at = m[2].search(/\s#/);
 		const v = quoted ? quoted[2] : (at < 0 ? m[2] : m[2].slice(0, at)).trim(), c = quoted ? quoted[3] || '' : at < 0 ? '' : m[2].slice(at + 1);
-		vars.push({ k:m[1], v, c:c.replace(/^#+/, '').trim(), s:looksSecret(m[1]), above }); above = [];
+		vars.push({ k:m[1], v, c:c.replace(/^#+/, '').trim(), above }); above = [];
 	}
 	while (above.length && !above[above.length - 1]) above.pop();
 	return { vars, below:above };
@@ -115,22 +116,22 @@ function envText(set, bare) {
 }
 // The comments right above a variable are its own; a blank line keeps the title of a part apart.
 const ownNotes = (x) => x.above.slice(x.above.lastIndexOf('') + 1);
-// The value of a secret in a comment, as in "# OLD_TOKEN=…": what comes before it, and it.
-function splitNote(text) {
-	for (const m of text.matchAll(/([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*/g)) { const end = m.index + m[0].length; if (end < text.length && looksSecret(m[1])) return [text.slice(0, end), text.slice(end)]; }
+// The value of a secret in a comment, as in "# OLD_TOKEN=…" or of a variable of the set: what comes before it, and it.
+function splitNote(text, set) {
+	for (const m of text.matchAll(/([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*/g)) { const end = m.index + m[0].length; if (end < text.length && (looksSecret(m[1]) || (set.whole || set).vars.some((x) => x.k === m[1]))) return [text.slice(0, end), text.slice(end)]; }
 	return [text, ''];
 }
 // A set as the app shows it. Each line copies its value or all of it; a mask knows what it hides, for a selection to take.
 function envHTML(set, on, mark = {}) {
 	let n = 0;
 	const hide = (v, cls) => on ? `<span class="${cls}">${esc(v)}</span>` : `<span class="dots" data-v="${esc(v)}">${MASK}</span>`;
-	const note = (text) => { const [a, b] = splitNote(text); return `<span class="nt">${esc(a)}</span>${b ? hide(b, 'nt') : ''}`; };
+	const note = (text) => { const [a, b] = splitNote(text, set); return `<span class="nt">${esc(a)}</span>${b ? hide(b, 'nt') : ''}`; };
 	const but = (label, name, text, secret) => `<button type="button" ${secret ? 'data-cp' : 'data-cl'}="${esc(text)}" aria-label="${esc(name)}" title="${esc(name)}">${ic('copy')}${label}</button>`;
 	const row = (html, buts, cls = '') => `<div class="cl${cls}"><i>${++n}</i>${html}${buts ? `<span class="lc">${buts}</span>` : ''}</div>`;
-	const noteRow = (text) => row(text ? note(text) : '', text ? but('Linha', 'Copiar a linha do comentário', text, !!splitNote(text)[1]) : '');
+	const noteRow = (text) => row(text ? note(text) : '', text ? but('Linha', 'Copiar a linha do comentário', text, !!splitNote(text, set)[1]) : '');
 	return set.vars.map((x) => x.above.map(noteRow).join('')
-		+ row(`<span class="k1">${esc(x.k)}</span><span class="eq">=</span>${x.v ? x.s ? hide(quote(x.v), 'v1') : `<span class="v1">${esc(quote(x.v))}</span>` : ''}${x.c ? note(` # ${x.c}`) : ''}${mark[x.k] ? `<em>${mark[x.k]}</em>` : ''}`,
-			(x.v ? but('Valor', `Copiar o valor de ${x.k}`, x.v, x.s) : '') + but('Linha', `Copiar a linha de ${x.k}`, varLine(x), x.s && x.v))).join('') + set.below.map(noteRow).join('');
+		+ row(`<span class="k1">${esc(x.k)}</span><span class="eq">=</span>${x.v ? hide(quote(x.v), 'v1') : ''}${x.c ? note(` # ${x.c}`) : ''}${mark[x.k] ? `<em>${mark[x.k]}</em>` : ''}`,
+			(x.v ? but('Valor', `Copiar o valor de ${x.k}`, x.v, true) : '') + but('Linha', `Copiar a linha de ${x.k}`, varLine(x), x.v))).join('') + set.below.map(noteRow).join('');
 }
 // A part of it selected and copied: whole values instead of the masks, and no line numbers. A double click takes a whole name or value.
 const inCode = (node) => (node.nodeType === 1 ? node : node.parentElement)?.closest('.code');
@@ -282,7 +283,7 @@ function page() {
 	const hit = (...f) => words.every((w) => f.join(' ').toLowerCase().includes(w));
 	const acc = p.acc.filter((a) => hit(a.title, a.user, a.addr));
 	// A search shows only the variables it finds, by name or comment, with the comments that are theirs.
-	const envs = !words.length ? p.envs : p.envs.map((e) => ({ name:e.name, below:[], vars:e.vars.filter((x) => hit(x.k, e.name, ...[...ownNotes(x), x.c].map((c) => splitNote(c)[0]))).map((x) => ({ ...x, above:ownNotes(x) })) })).filter((e) => e.vars.length);
+	const envs = !words.length ? p.envs : p.envs.map((e) => ({ name:e.name, whole:e, below:[], vars:e.vars.filter((x) => hit(x.k, e.name, ...[...ownNotes(x), x.c].map((c) => splitNote(c, e)[0]))).map((x) => ({ ...x, above:ownNotes(x) })) })).filter((e) => e.vars.length);
 	const links = p.links.filter((l) => hit(l.title, l.url));
 	const own = p.keys || [], keys = own.filter((k) => hit(k.name, k.kind, k.alg));
 	const nVar = nVars(p), total = p.acc.length + nVar + own.length + p.links.length;
@@ -739,7 +740,7 @@ drawSeg(); drawEnv();
 const items = [];
 for (const p of projects) {
 	for (const a of p.acc) items.push({ pid:p.id, kind:'acc', name:a.title, detail:[a.folder, a.user || a.label].filter(Boolean).join(' · '), user:a.user, hay:`${p.name} ${a.folder || ''} ${a.title} ${a.user} ${a.addr} ${a.kind === 'db' ? 'database banco' : ''}`, val:a.pass, prod:/produção/i.test(a.title) });
-	for (const e of p.envs) for (const x of e.vars) items.push({ pid:p.id, kind:'var', name:x.k, detail:e.name, hay:`${p.name} ${x.k} ${e.name}`, val:x.v, secret:x.s });
+	for (const e of p.envs) for (const x of e.vars) items.push({ pid:p.id, kind:'var', name:x.k, detail:e.name, hay:`${p.name} ${x.k} ${e.name}`, val:x.v });
 }
 const norm = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const subtree = (id) => [id, ...kidsOf(id).flatMap((k) => subtree(k.id))];
@@ -773,7 +774,7 @@ $('#mpanel').addEventListener('click', (e) => {
 	if (b.dataset.mp) { mbIn = b.dataset.mp; $('#mb-q').value = ''; drawMb(); return; }
 	if (b.hasAttribute('data-back')) { mbIn = byId[mbIn]?.parent || ''; $('#mb-q').value = ''; drawMb(); return; }
 	if (b.dataset.mu) return copy(items[+b.dataset.mu].user, '', false);
-	if (b.dataset.mi) { const x = items[+b.dataset.mi]; return copy(x.val, '', x.kind === 'acc' || x.secret); }
+	if (b.dataset.mi) return copy(items[+b.dataset.mi].val, '', true);
 });
 const typeIn = new IntersectionObserver(([e]) => {
 	if (!e.isIntersecting) return; typeIn.disconnect();
