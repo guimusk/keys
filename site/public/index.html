@@ -730,8 +730,8 @@ footer.band{padding-block:48px}
 	<section class="band light" id="variaveis">
 		<div class="wrap">
 			<div class="head">
-				<h2>Cole o .env. O Keys sabe o que é segredo.</h2>
-				<p class="lead">Um conjunto para cada ambiente ou serviço, com o título que você quiser. Ao importar, o que já existe é atualizado, o que é novo entra, e nomes com cara de segredo, como TOKEN e PASSWORD, já chegam escondidos.</p>
+				<h2>Cole o .env. Os valores chegam escondidos.</h2>
+				<p class="lead">Um conjunto para cada ambiente ou serviço, com o título que você quiser. Ao importar, o que já existe é atualizado, o que é novo entra, e nenhum valor aparece até você pedir. No app, um cadeado deixa à mostra o que não é segredo, como uma porta.</p>
 			</div>
 			<div class="imp">
 				<div class="card paste">
@@ -739,7 +739,7 @@ footer.band{padding-block:48px}
 					<label for="env-in" class="cap" style="margin:0">Cole ou edite um .env de exemplo</label>
 					<textarea id="env-in" spellcheck="false" autocapitalize="off"># Loja Aurora, produção
 NEXT_PUBLIC_SITE_URL=https://aurora.example.com
-LOG_LEVEL=warn # debug, só por um dia
+LOG_LEVEL=warn # debug só hoje
 
 # A senha muda em janeiro
 DATABASE_URL=postgres://app:exemplo@db.example.com:5432/loja
